@@ -188,6 +188,15 @@ impl State {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }
+            Some(
+                action @ (MultiplexerAction::IncreaseFontSize
+                | MultiplexerAction::DecreaseFontSize
+                | MultiplexerAction::ResetFontSize),
+            ) => {
+                if let Err(error) = self.change_font_size(action) {
+                    self.stop_with_error(error.context("change terminal font size"));
+                }
+            }
             None => {}
         }
     }

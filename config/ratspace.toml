@@ -14,6 +14,9 @@ keys = [
   { key = "h", with = "Alt", action = "FocusPreviousPane" },
   { key = "l", with = "Alt", action = "FocusNextPane" },
   { key = "Enter", with = "Alt", action = "ToggleTerminalFocus" },
+  { key = "=", with = "Alt", action = "IncreaseFontSize" },
+  { key = "-", with = "Alt", action = "DecreaseFontSize" },
+  { key = "0", with = "Alt", action = "ResetFontSize" },
 ]
 
 [compositor.style]

@@ -81,6 +81,14 @@ impl RatatuiSmithay {
         self.needs_full_redraw = true;
     }
 
+    /// Rebuilds font metrics and clears the pixel buffer for a full repaint.
+    pub fn set_font_size(&mut self, font_size: f32) -> Result<()> {
+        let font = FontRenderer::new(font_size, self.font.font_family().to_owned())?;
+        self.font = font;
+        self.resize(self.width, self.height);
+        Ok(())
+    }
+
     /// Draws changed cell rows and updates the cursor overlay.
     pub fn draw(
         &mut self,

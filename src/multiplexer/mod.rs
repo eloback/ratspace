@@ -25,6 +25,12 @@ pub(crate) enum MultiplexerAction {
     FocusNextPane,
     /// Focus the previous pane and its app, when available.
     FocusPreviousPane,
+    /// Increase the terminal font size.
+    IncreaseFontSize,
+    /// Decrease the terminal font size.
+    DecreaseFontSize,
+    /// Restore the configured terminal font size.
+    ResetFontSize,
 }
 
 /// Identifies a pane independently of its position in the layout tree.

@@ -12,12 +12,18 @@ use crate::{
 
 use super::{palette::Palette, pane_style::PaneStyle};
 
+pub(super) const FONT_SIZE_STEP: f32 = 1.0;
+const MIN_FONT_SIZE: f32 = 8.0;
+const MAX_FONT_SIZE: f32 = 72.0;
+
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
     cells: RatatuiBuffer,
     palette: Palette,
     pane_style: PaneStyle,
+    font_size: f32,
+    default_font_size: f32,
 }
 
 impl TerminalRenderer {
@@ -45,7 +51,31 @@ impl TerminalRenderer {
             cells,
             palette,
             pane_style,
+            font_size: font.size,
+            default_font_size: font.size,
         })
+    }
+
+    /// Changes the terminal font size within its supported range.
+    pub(super) fn adjust_font_size(&mut self, amount: f32) -> Result<bool> {
+        self.set_font_size(self.font_size + amount)
+    }
+
+    /// Restores the font size loaded from configuration.
+    pub(super) fn reset_font_size(&mut self) -> Result<bool> {
+        self.set_font_size(self.default_font_size)
+    }
+
+    fn set_font_size(&mut self, size: f32) -> Result<bool> {
+        let size = size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+        if size == self.font_size {
+            return Ok(false);
+        }
+
+        self.renderer.set_font_size(size)?;
+        self.font_size = size;
+        self.cells = RatatuiBuffer::empty(Self::area(&self.renderer));
+        Ok(true)
     }
 
     /// Returns the output size in terminal cells.

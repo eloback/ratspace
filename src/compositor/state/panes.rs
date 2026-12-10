@@ -8,13 +8,33 @@ use smithay::{
 };
 
 use crate::{
-    multiplexer::{Multiplexer, Pane, PaneId, SplitAxis},
+    multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId, SplitAxis},
     terminal::pty::OutputPoll,
 };
 
+use super::super::renderer::FONT_SIZE_STEP;
 use super::State;
 
 impl State {
+    /// Applies a configured terminal font-size action and resizes pane contents.
+    pub(super) fn change_font_size(&mut self, action: MultiplexerAction) -> Result<()> {
+        let renderer = self
+            .terminal_renderer
+            .as_mut()
+            .context("terminal renderer not initialized")?;
+        let changed = match action {
+            MultiplexerAction::IncreaseFontSize => renderer.adjust_font_size(FONT_SIZE_STEP)?,
+            MultiplexerAction::DecreaseFontSize => renderer.adjust_font_size(-FONT_SIZE_STEP)?,
+            MultiplexerAction::ResetFontSize => renderer.reset_font_size()?,
+            _ => return Ok(()),
+        };
+        if changed {
+            self.resize_terminal()?;
+            self.request_redraw();
+        }
+        Ok(())
+    }
+
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
         let mut changed = false;
