@@ -176,10 +176,15 @@ impl TtyOutput {
             .udev_assign_seat(&seat_name)
             .map_err(|_| anyhow!("assign libinput to seat {seat_name}"))?;
         let input_backend = LibinputInputBackend::new(libinput.clone());
+        let mut switch_session = session.clone();
         event_loop
             .handle()
-            .insert_source(input_backend, |event, _, state| {
-                state.process_input_event(event);
+            .insert_source(input_backend, move |event, _, state| {
+                if let Some(vt) = state.process_tty_input_event(event)
+                    && let Err(error) = switch_session.change_vt(i32::from(vt))
+                {
+                    state.stop_with_error(anyhow!("switch to VT {vt}: {error}"));
+                }
             })
             .map_err(|error| anyhow!("register TTY input backend: {error:?}"))?;
 

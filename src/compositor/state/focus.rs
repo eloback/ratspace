@@ -77,11 +77,28 @@ impl State {
         &mut self,
         event: smithay::backend::input::InputEvent<I>,
     ) {
+        let _ = self.process_input_event_inner(event, false);
+    }
+
+    /// Routes TTY keyboard events and returns a requested virtual terminal switch.
+    #[cfg(feature = "tty")]
+    pub(crate) fn process_tty_input_event<I: smithay::backend::input::InputBackend>(
+        &mut self,
+        event: smithay::backend::input::InputEvent<I>,
+    ) -> Option<u8> {
+        self.process_input_event_inner(event, true)
+    }
+
+    fn process_input_event_inner<I: smithay::backend::input::InputBackend>(
+        &mut self,
+        event: smithay::backend::input::InputEvent<I>,
+        allow_vt_switch: bool,
+    ) -> Option<u8> {
         use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent};
         use smithay::input::keyboard::FilterResult;
 
         let InputEvent::Keyboard { event, .. } = event else {
-            return;
+            return None;
         };
         let serial = SERIAL_COUNTER.next_serial();
         let time = Event::time(&event) as u32;
@@ -90,6 +107,7 @@ impl State {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
         let mut binding_action = None;
+        let mut vt_switch = None;
         keyboard.input::<(), _>(
             self,
             key_code,
@@ -99,6 +117,18 @@ impl State {
             |state, modifiers, sym| {
                 // Consume the release for any shortcut press intercepted earlier.
                 if key_state == KeyState::Released && state.suppressed_keys.remove(&key_code) {
+                    return FilterResult::Intercept(());
+                }
+                if key_state == KeyState::Pressed
+                    && allow_vt_switch
+                    && let Some(vt) = compositor_input::vt_switch_target(
+                        sym.raw_latin_sym_or_raw_current_sym(),
+                        modifiers.ctrl,
+                        modifiers.alt,
+                    )
+                {
+                    state.suppressed_keys.insert(key_code);
+                    vt_switch = Some(vt);
                     return FilterResult::Intercept(());
                 }
                 let key_event = compositor_input::crossterm_key(sym.modified_sym()).map(|key| {
@@ -199,6 +229,7 @@ impl State {
             }
             None => {}
         }
+        vt_switch
     }
 
     /// Moves keyboard focus between a Wayland app and the shell.

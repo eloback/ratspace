@@ -119,3 +119,15 @@ pub(super) fn crossterm_key(sym: Keysym) -> Option<KeyCode> {
         _ => KeyCode::Char(sym.key_char()?),
     })
 }
+
+/// Returns the target VT for a Ctrl+Alt+F1–F12 key combination.
+pub(super) fn vt_switch_target(sym: Option<Keysym>, ctrl: bool, alt: bool) -> Option<u8> {
+    if !ctrl || !alt {
+        return None;
+    }
+
+    let raw = sym?.raw();
+    (keysyms::KEY_F1..=keysyms::KEY_F12)
+        .contains(&raw)
+        .then_some((raw - keysyms::KEY_F1 + 1) as u8)
+}
