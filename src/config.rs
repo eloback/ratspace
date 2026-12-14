@@ -18,6 +18,9 @@ pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
 pub(crate) struct Config {
     /// Font settings for the terminal renderer.
     pub(crate) font: FontConfig,
+    /// Keyboard repeat behavior.
+    #[serde(default)]
+    pub(crate) keyboard: KeyboardConfig,
     /// Environment variables passed to shell processes.
     #[serde(default)]
     pub(crate) env: HashMap<String, String>,
@@ -50,6 +53,25 @@ pub(crate) struct FontConfig {
     pub(crate) family: String,
     /// Font size in logical pixels.
     pub(crate) size: f32,
+}
+
+/// Keyboard key-repeat settings.
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub(crate) struct KeyboardConfig {
+    /// Delay in milliseconds before a held key begins repeating.
+    pub(crate) repeat_delay: i32,
+    /// Repeated key events per second; zero disables key repeat.
+    pub(crate) repeat_rate: i32,
+}
+
+impl Default for KeyboardConfig {
+    fn default() -> Self {
+        Self {
+            repeat_delay: 200,
+            repeat_rate: 25,
+        }
+    }
 }
 
 /// Default and ANSI terminal colors.

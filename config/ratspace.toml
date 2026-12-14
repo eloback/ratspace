@@ -2,6 +2,10 @@
 family = "JetBrainsMono Nerd Font Mono"
 size = 32.0
 
+[keyboard]
+repeat_delay = 180
+repeat_rate = 80
+
 [env]
 TERM = "xterm-256color"
 

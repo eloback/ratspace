@@ -125,8 +125,12 @@ impl State {
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
-        seat.add_keyboard(Default::default(), 200, 25)
-            .context("create Wayland keyboard")?;
+        seat.add_keyboard(
+            Default::default(),
+            config.keyboard.repeat_delay,
+            config.keyboard.repeat_rate,
+        )
+        .context("create Wayland keyboard")?;
 
         let listening_socket =
             ListeningSocketSource::new_auto().context("create Wayland listening socket")?;
