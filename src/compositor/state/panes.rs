@@ -9,6 +9,7 @@ use smithay::{
 
 use crate::{
     multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId, SplitAxis},
+    terminal::input,
     terminal::pty::OutputPoll,
 };
 
@@ -37,6 +38,34 @@ impl State {
 
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
+        if self.app_focus.is_none() {
+            let now = std::time::Instant::now();
+            let repeat_event = self.shell_key_repeat.as_mut().and_then(|repeat| {
+                if now >= repeat.next_repeat {
+                    repeat.next_repeat += repeat.interval;
+                    Some(repeat.event)
+                } else {
+                    None
+                }
+            });
+            if let Some(event) = repeat_event {
+                let bytes = self
+                    .multiplexer
+                    .as_ref()
+                    .and_then(Multiplexer::active_pane)
+                    .filter(|pane| pane.is_open())
+                    .and_then(|pane| input::encode_key(event, pane.terminal()));
+                if let Some(bytes) = bytes {
+                    self.multiplexer
+                        .as_mut()
+                        .and_then(Multiplexer::active_pane_mut)
+                        .context("active pane disappeared")?
+                        .write_to_shell(&bytes)
+                        .context("write repeated keyboard input to shell")?;
+                }
+            }
+        }
+
         let mut changed = false;
         let mut layout_changed = false;
         let pane_ids: Vec<_> = self

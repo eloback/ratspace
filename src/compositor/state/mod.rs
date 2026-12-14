@@ -3,7 +3,7 @@ use std::{
     ffi::OsString,
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -85,6 +85,12 @@ pub(crate) struct State {
     terminal_on_top: bool,
     /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
     suppressed_keys: HashSet<smithay::backend::input::Keycode>,
+    /// Shell key currently repeating while it remains held.
+    shell_key_repeat: Option<ShellKeyRepeat>,
+    /// Delay before a held shell key starts repeating.
+    keyboard_repeat_delay: Duration,
+    /// Repeated shell key events per second; zero disables repetition.
+    keyboard_repeat_rate: i32,
     /// Callback that requests a frame from the host window.
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
@@ -101,6 +107,14 @@ pub(crate) struct State {
     pub(super) shell_closed: bool,
     /// First compositor or shell error raised by an event callback.
     pub(super) failure: Option<anyhow::Error>,
+}
+
+/// Timing and translated key for repeating shell input.
+struct ShellKeyRepeat {
+    key_code: smithay::backend::input::Keycode,
+    event: crossterm::event::KeyEvent,
+    next_repeat: Instant,
+    interval: Duration,
 }
 
 /// Creates Wayland globals and routes output, input, and shell events.
@@ -181,6 +195,9 @@ impl State {
             app_focus: None,
             terminal_on_top: false,
             suppressed_keys: HashSet::new(),
+            shell_key_repeat: None,
+            keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
+            keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             multiplexer_bindings,
             pane_style,

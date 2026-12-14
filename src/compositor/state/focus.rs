@@ -119,6 +119,14 @@ impl State {
                 if key_state == KeyState::Released && state.suppressed_keys.remove(&key_code) {
                     return FilterResult::Intercept(());
                 }
+                if key_state == KeyState::Released
+                    && state
+                        .shell_key_repeat
+                        .as_ref()
+                        .is_some_and(|repeat| repeat.key_code == key_code)
+                {
+                    state.shell_key_repeat = None;
+                }
                 if key_state == KeyState::Pressed
                     && allow_vt_switch
                     && let Some(vt) = compositor_input::vt_switch_target(
@@ -169,6 +177,7 @@ impl State {
                 if key_state == KeyState::Pressed {
                     if let Some(action) = action {
                         state.suppressed_keys.insert(key_code);
+                        state.shell_key_repeat = None;
                         binding_action = Some(action);
                         return FilterResult::Intercept(());
                     }
@@ -180,6 +189,7 @@ impl State {
                             .filter(|pane| pane.is_open())
                             .and_then(|pane| input::encode_key(event, pane.terminal()))
                     });
+                    let should_repeat = encoded.is_some();
                     let write_error = if let Some(bytes) = encoded {
                         state
                             .multiplexer
@@ -189,6 +199,25 @@ impl State {
                     } else {
                         None
                     };
+                    if write_error.is_none()
+                        && should_repeat
+                        && state.keyboard_repeat_rate > 0
+                        && let Some(event) = key_event
+                        && state
+                            .multiplexer
+                            .as_ref()
+                            .and_then(Multiplexer::active_pane)
+                            .is_some_and(|pane| pane.is_open())
+                    {
+                        state.shell_key_repeat = Some(super::ShellKeyRepeat {
+                            key_code,
+                            event,
+                            next_repeat: std::time::Instant::now() + state.keyboard_repeat_delay,
+                            interval: std::time::Duration::from_secs_f64(
+                                1.0 / f64::from(state.keyboard_repeat_rate),
+                            ),
+                        });
+                    }
                     if let Some(error) = write_error {
                         state.stop_with_error(error.context("write keyboard input to shell"));
                     }
@@ -236,6 +265,7 @@ impl State {
 
     /// Moves keyboard focus between a Wayland app and the shell.
     pub(super) fn set_app_focus(&mut self, surface: Option<WlSurface>) {
+        self.shell_key_repeat = None;
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         keyboard.set_focus(self, surface.clone(), SERIAL_COUNTER.next_serial());
         if surface.is_some() {
