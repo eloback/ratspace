@@ -140,6 +140,11 @@ impl State {
                     return FilterResult::Intercept(());
                 }
                 let key_event = compositor_input::crossterm_key(sym.modified_sym()).map(|key| {
+                    let key = compositor_input::apply_caps_lock(
+                        key,
+                        modifiers.caps_lock,
+                        modifiers.shift,
+                    );
                     let mut key_modifiers = crossterm::event::KeyModifiers::empty();
                     if modifiers.shift {
                         key_modifiers |= crossterm::event::KeyModifiers::SHIFT;
