@@ -126,9 +126,11 @@ impl State {
         display: Display<Self>,
         config: &Config,
     ) -> Result<Self> {
-        let multiplexer_bindings =
-            compositor_input::resolve_multiplexer_bindings(&config.multiplexer.bindings.keys)
-                .context("load multiplexer key bindings")?;
+        let multiplexer_bindings = compositor_input::resolve_multiplexer_bindings(
+            &config.multiplexer.bindings.keys,
+            &config.multiplexer.bindings.leader,
+        )
+        .context("load multiplexer key bindings")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);

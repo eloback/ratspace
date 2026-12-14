@@ -1,6 +1,6 @@
 //! Manages shell panes, layout and keyboard navigation.
 //!
-//! Key bindings use key names such as `F2`, `Enter`, or `t`, with optional modifiers.
+//! Key bindings use key names such as `F2`, `Enter`, or `t`, prefixed by a configured leader modifier.
 
 mod layout;
 mod pane;

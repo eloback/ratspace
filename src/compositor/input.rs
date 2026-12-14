@@ -17,13 +17,25 @@ pub(super) struct KeyBinding {
 /// Parses the configured multiplexer bindings and rejects unknown keys or modifiers.
 pub(super) fn resolve_multiplexer_bindings(
     bindings: &[MultiplexerBinding],
+    leader: &str,
 ) -> Result<Vec<KeyBinding>> {
+    let modifiers = parse_modifiers(leader).context("invalid multiplexer leader modifier")?;
+    if modifiers.is_empty() {
+        bail!("multiplexer leader modifier must not be empty");
+    }
+
     let mut resolved = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let key = parse_key(&binding.key)
             .with_context(|| format!("unknown key {:?} in multiplexer binding", binding.key))?;
-        let modifiers = parse_modifiers(&binding.with)
-            .with_context(|| format!("invalid modifiers for multiplexer key {:?}", binding.key))?;
+        let additional_modifiers = if binding.with.trim().is_empty() {
+            KeyModifiers::empty()
+        } else {
+            parse_modifiers(&binding.with).with_context(|| {
+                format!("invalid modifiers for multiplexer key {:?}", binding.key)
+            })?
+        };
+        let modifiers = modifiers | additional_modifiers;
 
         if resolved
             .iter()

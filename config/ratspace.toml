@@ -13,14 +13,15 @@ TERM = "xterm-256color"
 keys = []
 
 [multiplexer.bindings]
+leader = "alt"
 keys = [
-  { key = "n", with = "Alt", action = "NewPane" },
-  { key = "h", with = "Alt", action = "FocusPreviousPane" },
-  { key = "l", with = "Alt", action = "FocusNextPane" },
-  { key = "Enter", with = "Alt", action = "ToggleTerminalFocus" },
-  { key = "=", with = "Alt", action = "IncreaseFontSize" },
-  { key = "-", with = "Alt", action = "DecreaseFontSize" },
-  { key = "0", with = "Alt", action = "ResetFontSize" },
+  { key = "n", action = "NewPane" },
+  { key = "h", action = "FocusPreviousPane" },
+  { key = "l", action = "FocusNextPane" },
+  { key = "Enter", action = "ToggleTerminalFocus" },
+  { key = "=", action = "IncreaseFontSize" },
+  { key = "-", action = "DecreaseFontSize" },
+  { key = "0", action = "ResetFontSize" },
 ]
 
 [compositor.style]

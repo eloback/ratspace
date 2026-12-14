@@ -164,19 +164,35 @@ pub(crate) enum PaneBorder {
 }
 
 /// Configured multiplexer key bindings.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct MultiplexerBindings {
-    /// Key to modifier and action mappings.
+    /// Modifier that prefixes every multiplexer binding.
+    #[serde(default = "default_multiplexer_leader")]
+    pub(crate) leader: String,
+    /// Key to action mappings activated by the leader modifier.
     #[serde(default)]
     pub(crate) keys: Vec<MultiplexerBinding>,
 }
 
-/// A key and optional modifiers assigned to a multiplexer action.
+fn default_multiplexer_leader() -> String {
+    "Super".to_owned()
+}
+
+impl Default for MultiplexerBindings {
+    fn default() -> Self {
+        Self {
+            leader: default_multiplexer_leader(),
+            keys: Vec::new(),
+        }
+    }
+}
+
+/// A key assigned to a multiplexer action.
 #[derive(Debug, Deserialize)]
 pub(crate) struct MultiplexerBinding {
     /// Key that triggers the configured action.
     pub(crate) key: String,
-    /// Optional modifiers separated by `|`, for example `Control | Shift`.
+    /// Optional per-binding modifier override for older configurations.
     #[serde(default)]
     pub(crate) with: String,
     /// Action to invoke when this key combination is pressed.
