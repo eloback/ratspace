@@ -149,6 +149,7 @@ impl State {
                 |_, display, state| {
                     // This event source owns the display for the compositor lifetime.
                     unsafe { display.get_mut().dispatch_clients(state)? };
+                    state.display_handle.flush_clients()?;
                     Ok(PostAction::Continue)
                 },
             )
