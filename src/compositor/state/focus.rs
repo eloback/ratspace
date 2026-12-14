@@ -229,6 +229,8 @@ impl State {
             }
             None => {}
         }
+        // Keyboard and focus events can be queued without triggering a frame.
+        let _ = self.display_handle.flush_clients();
         vt_switch
     }
 
