@@ -246,6 +246,9 @@ impl State {
             self.resize_terminal()?;
         }
         self.space.refresh();
+        self.display_handle
+            .flush_clients()
+            .context("flush Wayland clients after output resize")?;
         Ok(())
     }
 
