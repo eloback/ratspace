@@ -50,11 +50,6 @@ impl PaneStyle {
         )
     }
 
-    /// Indicates whether pane splits should use a shared border cell.
-    pub(super) fn shares_borders(self) -> bool {
-        self.border.is_some()
-    }
-
     /// Creates a pane frame widget with the selected focus color.
     pub(super) fn frame(self, active: bool) -> PaneFrame {
         PaneFrame {

@@ -174,7 +174,7 @@ impl State {
         let (cols, rows) = self.terminal_size();
         let area = Rect::new(0, 0, cols, rows);
         let panes: Vec<_> = multiplexer
-            .arrange(area, self.pane_style.shares_borders())
+            .arrange(area)
             .into_iter()
             .filter_map(|(id, pane_area)| {
                 multiplexer
@@ -196,12 +196,7 @@ impl State {
         let pane_areas = self
             .multiplexer
             .as_ref()
-            .map(|multiplexer| {
-                multiplexer.arrange(
-                    Rect::new(0, 0, cols, rows),
-                    self.pane_style.shares_borders(),
-                )
-            })
+            .map(|multiplexer| multiplexer.arrange(Rect::new(0, 0, cols, rows)))
             .unwrap_or_default();
         for (pane_id, area) in pane_areas {
             let content_area = self.pane_style.inner_area(area);
@@ -233,10 +228,7 @@ impl State {
             return None;
         }
         let pane_area = multiplexer
-            .arrange(
-                Rect::new(0, 0, cols, rows),
-                self.pane_style.shares_borders(),
-            )
+            .arrange(Rect::new(0, 0, cols, rows))
             .into_iter()
             .find_map(|(id, area)| (id == pane_id).then_some(self.pane_style.inner_area(area)))?;
         let project = |start_cell: u16, length: u16, cells: u16, extent: i32| {
@@ -352,7 +344,7 @@ impl State {
         };
         let active_id = multiplexer.active_pane_id();
         let Some((_, active_area)) = multiplexer
-            .arrange(area, self.pane_style.shares_borders())
+            .arrange(area)
             .into_iter()
             .find(|(pane_id, _)| *pane_id == active_id)
         else {
@@ -367,8 +359,7 @@ impl State {
             return Ok(());
         }
 
-        let share_border = self.pane_style.shares_borders();
-        let (existing_pane_area, new_pane_area) = axis.divide(active_area, share_border);
+        let (existing_pane_area, new_pane_area) = axis.divide(active_area);
         let existing_content_area = self.pane_style.inner_area(existing_pane_area);
         let new_content_area = self.pane_style.inner_area(new_pane_area);
         if existing_content_area.width == 0

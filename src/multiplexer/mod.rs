@@ -92,8 +92,8 @@ impl Multiplexer {
     }
 
     /// Returns every pane identifier with its terminal-cell rectangle.
-    pub(crate) fn arrange(&self, area: Rect, share_borders: bool) -> Vec<(PaneId, Rect)> {
-        self.layout.arrange(area, share_borders)
+    pub(crate) fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
+        self.layout.arrange(area)
     }
 
     /// Adds a pane along the selected axis and focuses it.
