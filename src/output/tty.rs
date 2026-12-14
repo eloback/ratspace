@@ -16,15 +16,12 @@ use smithay::{
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             ImportEgl, ImportMemWl,
-            element::{
-                Kind, memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement,
-            },
+            element::{Kind, memory::MemoryRenderBufferRenderElement},
             gles::GlesRenderer,
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::primary_gpu,
     },
-    desktop::space::{SpaceRenderElements, space_render_elements},
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{EventLoop, LoopHandle},
@@ -40,7 +37,7 @@ use crate::compositor::state::State;
 smithay::backend::renderer::element::render_elements! {
     OutputElement<=GlesRenderer>;
     Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Space=SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
+    Window=crate::compositor::state::PaneWindowRenderElement<GlesRenderer>,
 }
 
 type TtyDrmOutput =
@@ -423,9 +420,10 @@ impl TtyBackend {
         self.needs_redraw = false;
 
         let mut elements = Vec::new();
-        let space_elements =
-            space_render_elements(&mut self.renderer, [state.space()], &self.output, 1.0)
-                .context("render Wayland surfaces for TTY output")?;
+        let app_elements = state.render_window_elements(
+            &mut self.renderer,
+            self.output.current_scale().fractional_scale(),
+        );
         let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
             Some(OutputElement::Terminal(
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -445,9 +443,9 @@ impl TtyBackend {
         // Render elements are front-to-back, so place the terminal first when it is on top.
         if state.terminal_on_top() {
             elements.extend(terminal_element);
-            elements.extend(space_elements.into_iter().map(OutputElement::Space));
+            elements.extend(app_elements.into_iter().map(OutputElement::Window));
         } else {
-            elements.extend(space_elements.into_iter().map(OutputElement::Space));
+            elements.extend(app_elements.into_iter().map(OutputElement::Window));
             elements.extend(terminal_element);
         }
 

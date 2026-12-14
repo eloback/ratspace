@@ -11,13 +11,11 @@ use smithay::{
         renderer::{
             ImportDma, ImportEgl, ImportMemWl,
             damage::OutputDamageTracker,
-            element::surface::WaylandSurfaceRenderElement,
             element::{Kind, memory::MemoryRenderBufferRenderElement},
             gles::GlesRenderer,
         },
         winit::{self, WinitEvent, WinitGraphicsBackend},
     },
-    desktop::space::{SpaceRenderElements, space_render_elements},
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::calloop::EventLoop,
     utils::{Rectangle, Transform},
@@ -29,7 +27,7 @@ use crate::compositor::state::State;
 smithay::backend::renderer::element::render_elements! {
     OutputElement<=GlesRenderer>;
     Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Space=SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
+    Window=crate::compositor::state::PaneWindowRenderElement<GlesRenderer>,
 }
 
 const OUTPUT_NAME: &str = env!("CARGO_PKG_NAME");
@@ -201,9 +199,9 @@ impl WinitOutput {
         let damage = {
             let (renderer, mut framebuffer) = backend.bind().context("bind Winit framebuffer")?;
             let mut elements = Vec::new();
-            // Smithay's output element list is front-to-back, so application surfaces come first.
-            let space_elements = space_render_elements(renderer, [state.space()], output, 1.0)
-                .context("render Wayland application surfaces")?;
+            // App surfaces are front-to-back, with each window contained in its pane.
+            let app_elements =
+                state.render_window_elements(renderer, output.current_scale().fractional_scale());
             let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
                 let physical_size = output
                     .current_mode()
@@ -233,9 +231,9 @@ impl WinitOutput {
             // Render elements are front-to-back, so place the terminal first when it is on top.
             if state.terminal_on_top() {
                 elements.extend(terminal_element);
-                elements.extend(space_elements.into_iter().map(OutputElement::Space));
+                elements.extend(app_elements.into_iter().map(OutputElement::Window));
             } else {
-                elements.extend(space_elements.into_iter().map(OutputElement::Space));
+                elements.extend(app_elements.into_iter().map(OutputElement::Window));
                 elements.extend(terminal_element);
             }
             let rendered = damage_tracker

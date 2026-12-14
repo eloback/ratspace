@@ -38,6 +38,7 @@ mod panes;
 mod xdg_shell;
 
 use self::handlers::ClientState;
+pub(crate) use self::panes::PaneWindowRenderElement;
 
 pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 
@@ -246,9 +247,6 @@ impl State {
             self.resize_terminal()?;
         }
         self.space.refresh();
-        self.display_handle
-            .flush_clients()
-            .context("flush Wayland clients after output resize")?;
         Ok(())
     }
 
@@ -300,11 +298,6 @@ impl State {
     /// Returns the Wayland display handle used to publish backend globals.
     pub(crate) fn display_handle(&self) -> &DisplayHandle {
         &self.display_handle
-    }
-
-    /// Returns the mapped application windows for backend rendering.
-    pub(crate) fn space(&self) -> &Space<Window> {
-        &self.space
     }
 
     /// Returns the terminal's Smithay memory buffer when terminal rendering is ready.
