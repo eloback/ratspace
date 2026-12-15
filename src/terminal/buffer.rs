@@ -24,13 +24,26 @@ impl<'a> Buffer<'a> {
             if row >= self.area.height || row >= window.rows() {
                 continue;
             }
-            for col in 0..self.area.width {
-                buffer[(self.area.x + col, self.area.y + row)].reset();
+            let buffer_x_end = buffer.area.x.saturating_add(buffer.area.width);
+            let visible_x_start = self.area.x.max(buffer.area.x);
+            let visible_x_end = self
+                .area
+                .x
+                .saturating_add(self.area.width)
+                .min(buffer_x_end);
+            let y = self.area.y.saturating_add(row);
+            if y < buffer.area.y || y >= buffer.area.y.saturating_add(buffer.area.height) {
+                continue;
+            }
+            for x in visible_x_start..visible_x_end {
+                buffer[(x, y)].reset();
             }
             let Some(screen_row) = window.row(row) else {
                 continue;
             };
-            for col in 0..self.area.width.min(window.cols()) {
+            let first_col = visible_x_start.saturating_sub(self.area.x);
+            let last_col = visible_x_end.saturating_sub(self.area.x).min(window.cols());
+            for col in first_col..last_col {
                 let Some(cell) = screen_row.cell(usize::from(col)) else {
                     continue;
                 };
@@ -45,8 +58,8 @@ impl<'a> Buffer<'a> {
                     cell.shown()
                 };
                 buffer.set_stringn(
-                    self.area.x + col,
-                    self.area.y + row,
+                    self.area.x.saturating_add(col),
+                    y,
                     symbol,
                     if cell.is_wide() { 2 } else { 1 },
                     Self::cell_style(attributes, self.screen.mode(Mode::ReverseVideo)),

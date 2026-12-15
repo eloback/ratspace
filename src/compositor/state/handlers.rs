@@ -66,7 +66,7 @@ impl CompositorHandler for State {
         }
         let pane_size = self
             .window_pane_id(surface)
-            .and_then(|pane_id| self.pane_bounds(pane_id).map(|(_, size)| size));
+            .and_then(|pane_id| self.pane_bounds_target(pane_id).map(|(_, size)| size));
         super::xdg_shell::handle_commit(&self.space, surface, pane_size);
         self.space.refresh();
         self.request_redraw();
@@ -185,7 +185,10 @@ impl XdgShellHandler for State {
         let wl_surface = surface.wl_surface().clone();
         let pane_id = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
         let location = pane_id
-            .and_then(|pane_id| self.pane_bounds(pane_id).map(|(location, _)| location))
+            .and_then(|pane_id| {
+                self.pane_bounds_target(pane_id)
+                    .map(|(location, _)| location)
+            })
             .unwrap_or((0, 0));
         let window = Window::new_wayland_window(surface.clone());
         self.space.map_element(window, location, true);
@@ -194,6 +197,10 @@ impl XdgShellHandler for State {
         }
         self.set_app_focus(Some(wl_surface));
         self.space.refresh();
+        if let Err(error) = self.redraw_terminal() {
+            self.stop_with_error(error.context("hide shell behind graphical app"));
+            return;
+        }
         self.request_redraw();
     }
 
@@ -243,6 +250,10 @@ impl XdgShellHandler for State {
             self.set_app_focus(None);
         }
         self.space.refresh();
+        if let Err(error) = self.redraw_terminal() {
+            self.stop_with_error(error.context("restore shell after graphical app closed"));
+            return;
+        }
         self.request_redraw();
     }
 }

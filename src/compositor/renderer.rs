@@ -1,12 +1,13 @@
 use anyhow::Result;
 use fux_vt::{Mode, Screen};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect, widgets::Widget};
 use ratatui_smithay::RatatuiSmithay;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 use crate::{
     config::{FontConfig, ThemeConfig},
-    multiplexer::PaneId,
+    multiplexer::{LayoutMode, PaneId},
     terminal::buffer::Buffer,
 };
 
@@ -94,11 +95,20 @@ impl TerminalRenderer {
         &mut self,
         panes: &[(PaneId, &Screen, Rect)],
         active_pane: PaneId,
+        floating_panes: &[PaneId],
+        hidden_panes: &[PaneId],
+        grabbed_pane: Option<PaneId>,
         cursor_pane: Option<PaneId>,
+        tabs: &[(usize, String)],
+        active_tab: usize,
+        layout_mode: LayoutMode,
     ) -> Result<()> {
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
-        for (_, screen, pane_area) in panes {
+        for (_, screen, pane_area) in panes
+            .iter()
+            .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
+        {
             let content_area = self.pane_style.inner_area(*pane_area);
             let rows: Vec<_> = (0..content_area.height).collect();
             Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
@@ -106,10 +116,79 @@ impl TerminalRenderer {
 
         let changed_rows: Vec<_> = (0..area.height).collect();
         self.palette.resolve_rows(&mut self.cells, &changed_rows);
-        for (pane_id, _, pane_area) in panes {
+        for (pane_id, _, pane_area) in panes
+            .iter()
+            .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
+        {
             self.pane_style
-                .frame(*pane_id == active_pane)
+                .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
                 .render(*pane_area, &mut self.cells);
+        }
+        for (pane_id, screen, pane_area) in panes
+            .iter()
+            .filter(|(pane_id, _, _)| floating_panes.contains(pane_id))
+        {
+            let content_area = self.pane_style.inner_area(*pane_area);
+            let rows: Vec<_> = (0..content_area.height).collect();
+            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
+            let visible_rows: Vec<_> = (content_area.y
+                ..content_area.y.saturating_add(content_area.height))
+                .filter(|row| *row < area.height)
+                .collect();
+            self.palette.resolve_rows(&mut self.cells, &visible_rows);
+            self.pane_style
+                .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
+                .render(*pane_area, &mut self.cells);
+        }
+        let mut hidden_rows = Vec::new();
+        for (_, _, pane_area) in panes
+            .iter()
+            .filter(|(pane_id, _, _)| hidden_panes.contains(pane_id))
+        {
+            let clipped = pane_area.intersection(area);
+            for y in clipped.y..clipped.y.saturating_add(clipped.height) {
+                hidden_rows.push(y);
+                for x in clipped.x..clipped.x.saturating_add(clipped.width) {
+                    self.cells[(x, y)].reset();
+                }
+            }
+        }
+        hidden_rows.sort_unstable();
+        hidden_rows.dedup();
+        self.palette.resolve_rows(&mut self.cells, &hidden_rows);
+
+        let tab_style = Style::default().fg(Color::DarkGray);
+        let active_style = Style::default()
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD);
+        let mut x = 0u16;
+        for (index, name) in tabs {
+            let marker = format!(" {}{} ", if *index == active_tab { "●" } else { "○" }, name);
+            if x.saturating_add(marker.chars().count() as u16) >= area.width {
+                break;
+            }
+            self.cells.set_string(
+                x,
+                area.height.saturating_sub(1),
+                marker,
+                if *index == active_tab {
+                    active_style
+                } else {
+                    tab_style
+                },
+            );
+            x = x.saturating_add(name.chars().count() as u16 + 3);
+        }
+        let label = match layout_mode {
+            LayoutMode::Bsp => "BSP",
+            LayoutMode::MasterStack => "MS",
+            LayoutMode::Grid => "Grid",
+            LayoutMode::Scrolling => "Scroll",
+        };
+        let label_x = area.width.saturating_sub(label.len() as u16);
+        if label_x > x {
+            self.cells
+                .set_string(label_x, area.height.saturating_sub(1), label, tab_style);
         }
         let cursor = cursor_pane.and_then(|active| {
             panes

@@ -92,7 +92,7 @@ fn parse_key(key: &str) -> Option<KeyCode> {
 }
 
 /// Parses the modifier expression used by a key binding.
-fn parse_modifiers(expression: &str) -> Result<KeyModifiers> {
+pub(super) fn parse_modifiers(expression: &str) -> Result<KeyModifiers> {
     let mut modifiers = KeyModifiers::empty();
     for modifier in expression
         .split('|')

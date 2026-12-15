@@ -94,12 +94,77 @@ impl PaneLayout {
     }
 
     /// Returns a non-overlapping rectangle for each pane.
+    #[cfg(test)]
     pub(crate) fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
         let mut panes = Vec::new();
         if let Some(root) = &self.root {
             Self::arrange_node(root, area, &mut panes);
         }
         panes
+    }
+
+    /// Arranges the remaining panes after excluding detached floating panes.
+    pub(crate) fn arrange_excluding(
+        &self,
+        area: Rect,
+        excluded: impl Fn(PaneId) -> bool,
+    ) -> Vec<(PaneId, Rect)> {
+        let mut panes = Vec::new();
+        if let Some(root) = &self.root {
+            Self::arrange_node_excluding(root, area, &excluded, &mut panes);
+        }
+        panes
+    }
+
+    /// Returns pane IDs in stable depth-first order.
+    pub(crate) fn pane_ids(&self) -> Vec<PaneId> {
+        let mut panes = Vec::new();
+        if let Some(root) = &self.root {
+            Self::collect_ids(root, &mut panes);
+        }
+        panes
+    }
+
+    /// Checks whether a pane belongs to this tree.
+    pub(crate) fn contains(&self, pane: PaneId) -> bool {
+        self.pane_ids().contains(&pane)
+    }
+
+    /// Swaps two pane identities while keeping their layout positions.
+    pub(crate) fn swap(&mut self, first: PaneId, second: PaneId) -> bool {
+        if first == second || !self.contains(first) || !self.contains(second) {
+            return false;
+        }
+        if let Some(root) = self.root.as_mut() {
+            Self::swap_nodes(root, first, second);
+        }
+        true
+    }
+
+    fn collect_ids(node: &Node, panes: &mut Vec<PaneId>) {
+        match node {
+            Node::Pane(id) => panes.push(*id),
+            Node::Split { first, second, .. } => {
+                Self::collect_ids(first, panes);
+                Self::collect_ids(second, panes);
+            }
+        }
+    }
+
+    fn swap_nodes(node: &mut Node, first: PaneId, second: PaneId) {
+        match node {
+            Node::Pane(id) if *id == first => *id = second,
+            Node::Pane(id) if *id == second => *id = first,
+            Node::Pane(_) => {}
+            Node::Split {
+                first: left,
+                second: right,
+                ..
+            } => {
+                Self::swap_nodes(left, first, second);
+                Self::swap_nodes(right, first, second);
+            }
+        }
     }
 
     /// Replaces the matching leaf with a pair of leaves.
@@ -176,6 +241,7 @@ impl PaneLayout {
     }
 
     /// Recursively assigns a rectangle to every pane leaf.
+    #[cfg(test)]
     fn arrange_node(node: &Node, area: Rect, panes: &mut Vec<(PaneId, Rect)>) {
         match node {
             Node::Pane(id) => panes.push((*id, area)),
@@ -187,6 +253,48 @@ impl PaneLayout {
                 let (first_area, second_area) = axis.divide(area);
                 Self::arrange_node(first, first_area, panes);
                 Self::arrange_node(second, second_area, panes);
+            }
+        }
+    }
+
+    fn arrange_node_excluding(
+        node: &Node,
+        area: Rect,
+        excluded: &impl Fn(PaneId) -> bool,
+        panes: &mut Vec<(PaneId, Rect)>,
+    ) -> bool {
+        match node {
+            Node::Pane(id) if excluded(*id) => false,
+            Node::Pane(id) => {
+                panes.push((*id, area));
+                true
+            }
+            Node::Split { first, second, .. } => {
+                let first_visible = Self::has_visible_pane(first, excluded);
+                let second_visible = Self::has_visible_pane(second, excluded);
+                match (first_visible, second_visible) {
+                    (false, false) => false,
+                    (true, false) => Self::arrange_node_excluding(first, area, excluded, panes),
+                    (false, true) => Self::arrange_node_excluding(second, area, excluded, panes),
+                    (true, true) => {
+                        let (first_area, second_area) = match node {
+                            Node::Split { axis, .. } => axis.divide(area),
+                            Node::Pane(_) => unreachable!(),
+                        };
+                        Self::arrange_node_excluding(first, first_area, excluded, panes);
+                        Self::arrange_node_excluding(second, second_area, excluded, panes);
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    fn has_visible_pane(node: &Node, excluded: &impl Fn(PaneId) -> bool) -> bool {
+        match node {
+            Node::Pane(id) => !excluded(*id),
+            Node::Split { first, second, .. } => {
+                Self::has_visible_pane(first, excluded) || Self::has_visible_pane(second, excluded)
             }
         }
     }

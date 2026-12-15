@@ -51,10 +51,11 @@ impl PaneStyle {
     }
 
     /// Creates a pane frame widget with the selected focus color.
-    pub(super) fn frame(self, active: bool) -> PaneFrame {
+    pub(super) fn frame(self, active: bool, grabbed: bool) -> PaneFrame {
         PaneFrame {
             style: self,
             active,
+            grabbed,
         }
     }
 
@@ -76,6 +77,7 @@ impl PaneStyle {
 pub(super) struct PaneFrame {
     style: PaneStyle,
     active: bool,
+    grabbed: bool,
 }
 
 impl Widget for PaneFrame {
@@ -83,7 +85,9 @@ impl Widget for PaneFrame {
         let Some(border) = self.style.frame_border(area) else {
             return;
         };
-        let color = if self.active {
+        let color = if self.grabbed {
+            Color::Cyan
+        } else if self.active {
             self.style.active_border_color
         } else {
             self.style.inactive_border_color

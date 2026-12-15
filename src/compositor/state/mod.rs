@@ -7,6 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
+use crossterm::event::KeyModifiers;
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     backend::renderer::element::memory::MemoryRenderBuffer,
@@ -84,6 +85,22 @@ pub(crate) struct State {
     app_focus: Option<WlSurface>,
     /// Whether terminal cells render in front of application surfaces.
     terminal_on_top: bool,
+    /// Most recent pointer position in output logical coordinates.
+    pointer_location: Option<(f64, f64)>,
+    /// Pane being dragged from its border, if any.
+    dragged_pane: Option<PaneId>,
+    /// Pane currently highlighted as the border-drag drop target.
+    drag_target_pane: Option<PaneId>,
+    /// Floating pane geometry preview following the pointer during a drag.
+    drag_preview_area: Option<ratatui::layout::Rect>,
+    /// A tab indicator press is consumed until its matching release.
+    mouse_tab_press: bool,
+    /// Active pane geometry transitions, keyed by stable pane ID.
+    pane_animations: HashMap<PaneId, PaneTransition>,
+    /// Last rendered animation frame, to avoid repainting above display refresh rates.
+    last_pane_animation_frame: Option<Instant>,
+    /// Current pane geometry captured before a layout mutation.
+    pending_pane_geometry: Option<HashMap<PaneId, ratatui::layout::Rect>>,
     /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
     suppressed_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
@@ -96,6 +113,8 @@ pub(crate) struct State {
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
     multiplexer_bindings: Vec<compositor_input::KeyBinding>,
+    /// Modifier held with the mouse to drag a pane.
+    mouse_drag_leader: KeyModifiers,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
     /// Environment variables passed to every shell pane.
@@ -118,6 +137,12 @@ struct ShellKeyRepeat {
     interval: Duration,
 }
 
+struct PaneTransition {
+    from: ratatui::layout::Rect,
+    to: ratatui::layout::Rect,
+    started: Instant,
+}
+
 /// Creates Wayland globals and routes output, input, and shell events.
 impl State {
     /// Builds the protocol state, client socket, and display event source.
@@ -131,6 +156,9 @@ impl State {
             &config.multiplexer.bindings.leader,
         )
         .context("load multiplexer key bindings")?;
+        let mouse_drag_leader =
+            compositor_input::parse_modifiers(&config.multiplexer.bindings.leader)
+                .context("load multiplexer mouse-drag leader")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
@@ -148,6 +176,7 @@ impl State {
             config.keyboard.repeat_rate,
         )
         .context("create Wayland keyboard")?;
+        seat.add_pointer();
 
         let listening_socket =
             ListeningSocketSource::new_auto().context("create Wayland listening socket")?;
@@ -197,12 +226,21 @@ impl State {
             window_panes: Vec::new(),
             app_focus: None,
             terminal_on_top: false,
+            pointer_location: None,
+            dragged_pane: None,
+            drag_target_pane: None,
+            drag_preview_area: None,
+            mouse_tab_press: false,
+            pane_animations: HashMap::new(),
+            last_pane_animation_frame: None,
+            pending_pane_geometry: None,
             suppressed_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             multiplexer_bindings,
+            mouse_drag_leader,
             pane_style,
             environment: config.env.clone(),
             multiplexer: None,
@@ -233,6 +271,12 @@ impl State {
         scale_factor: f64,
     ) -> Result<()> {
         self.output_size = (width.max(1), height.max(1));
+        self.pane_animations.clear();
+        self.pending_pane_geometry = None;
+        self.dragged_pane = None;
+        self.drag_target_pane = None;
+        self.drag_preview_area = None;
+        self.mouse_tab_press = false;
         if let Some(output) = &self.output {
             output.change_current_state(
                 Some(smithay::output::Mode {

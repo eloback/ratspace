@@ -16,6 +16,11 @@ keys = []
 leader = "alt"
 keys = [
   { key = "n", action = "NewPane" },
+  { key = "t", action = "NewTab" },
+  { key = "]", action = "NextTab" },
+  { key = "[", action = "PreviousTab" },
+  { key = "\\", action = "CycleLayout" },
+  { key = "f", action = "ToggleFloatingPane" },
   { key = "h", action = "FocusPreviousPane" },
   { key = "l", action = "FocusNextPane" },
   { key = "Enter", action = "ToggleTerminalFocus" },

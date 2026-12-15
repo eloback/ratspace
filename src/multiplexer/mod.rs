@@ -7,6 +7,7 @@ mod pane;
 
 use ratatui::layout::Rect;
 use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
 
 use self::layout::PaneLayout;
 
@@ -31,6 +32,16 @@ pub(crate) enum MultiplexerAction {
     DecreaseFontSize,
     /// Restore the configured terminal font size.
     ResetFontSize,
+    /// Create another multiplexer tab.
+    NewTab,
+    /// Select the next multiplexer tab.
+    NextTab,
+    /// Select the previous multiplexer tab.
+    PreviousTab,
+    /// Cycle between BSP, master-stack, grid, and scrolling layouts.
+    CycleLayout,
+    /// Toggle the active pane between tiled and floating placement.
+    ToggleFloatingPane,
 }
 
 /// Identifies a pane independently of its position in the layout tree.
@@ -41,10 +52,39 @@ pub(crate) struct PaneId(usize);
 pub(crate) struct Multiplexer {
     /// Shell processes and terminal state indexed by stable pane ID.
     panes: Vec<Option<Pane>>,
-    /// Recursive pane geometry.
+    /// Independent pane layout and focus state for each tab.
+    tabs: Vec<Tab>,
+    /// Tab receiving keyboard input and displayed on the output.
+    active_tab: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum LayoutMode {
+    #[default]
+    Bsp,
+    MasterStack,
+    Grid,
+    Scrolling,
+}
+
+impl LayoutMode {
+    fn next(self) -> Self {
+        match self {
+            Self::Bsp => Self::MasterStack,
+            Self::MasterStack => Self::Grid,
+            Self::Grid => Self::Scrolling,
+            Self::Scrolling => Self::Bsp,
+        }
+    }
+}
+
+struct Tab {
+    name: String,
     layout: PaneLayout,
-    /// Pane receiving keyboard input.
     active_pane: PaneId,
+    mode: LayoutMode,
+    floating: HashSet<PaneId>,
+    floating_positions: HashMap<PaneId, (u16, u16)>,
 }
 
 impl Multiplexer {
@@ -53,24 +93,31 @@ impl Multiplexer {
         let first_pane = PaneId(0);
         Self {
             panes: vec![Some(pane)],
-            layout: PaneLayout::new(first_pane),
-            active_pane: first_pane,
+            tabs: vec![Tab {
+                name: "1".to_owned(),
+                layout: PaneLayout::new(first_pane),
+                active_pane: first_pane,
+                mode: LayoutMode::Bsp,
+                floating: HashSet::new(),
+                floating_positions: HashMap::new(),
+            }],
+            active_tab: 0,
         }
     }
 
     /// Returns the pane currently receiving keyboard input.
     pub(crate) fn active_pane(&self) -> Option<&Pane> {
-        self.pane(self.active_pane)
+        self.pane(self.active_pane_id())
     }
 
     /// Returns the active pane mutably.
     pub(crate) fn active_pane_mut(&mut self) -> Option<&mut Pane> {
-        self.pane_mut(self.active_pane)
+        self.pane_mut(self.active_pane_id())
     }
 
     /// Returns the active pane's stable identifier.
     pub(crate) fn active_pane_id(&self) -> PaneId {
-        self.active_pane
+        self.active_tab().active_pane
     }
 
     /// Returns a pane by its stable identifier.
@@ -93,43 +140,178 @@ impl Multiplexer {
 
     /// Returns every pane identifier with its terminal-cell rectangle.
     pub(crate) fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
-        self.layout.arrange(area)
+        self.active_tab().arrange(area)
+    }
+
+    /// Returns the visible pane IDs and names in tab order.
+    pub(crate) fn tabs(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| (index, tab.name.as_str()))
+    }
+
+    pub(crate) fn active_tab_index(&self) -> usize {
+        self.active_tab
+    }
+
+    /// Returns whether a pane is part of the active tab.
+    pub(crate) fn pane_is_visible(&self, pane: PaneId) -> bool {
+        self.active_tab().layout.contains(pane)
+    }
+
+    /// Returns the selected layout strategy.
+    pub(crate) fn layout_mode(&self) -> LayoutMode {
+        self.active_tab().mode
+    }
+
+    pub(crate) fn floating_pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+        self.active_tab().floating.iter().copied()
+    }
+
+    /// Cycles the active tab's layout strategy.
+    pub(crate) fn cycle_layout(&mut self) {
+        let tab = self.active_tab_mut();
+        tab.mode = tab.mode.next();
+    }
+
+    pub(crate) fn toggle_active_floating(&mut self) -> bool {
+        let tab = self.active_tab_mut();
+        let pane = tab.active_pane;
+        if !tab.floating.insert(pane) {
+            tab.floating.remove(&pane);
+        }
+        true
+    }
+
+    pub(crate) fn pane_is_floating(&self, pane: PaneId) -> bool {
+        self.active_tab().floating.contains(&pane)
+    }
+
+    pub(crate) fn move_floating_pane(&mut self, pane: PaneId, x: u16, y: u16) -> bool {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.floating.contains(&pane))
+        else {
+            return false;
+        };
+        tab.floating_positions.insert(pane, (x, y));
+        true
+    }
+
+    /// Creates a tab containing a newly allocated pane and selects it.
+    pub(crate) fn add_tab(&mut self, pane: Pane) -> PaneId {
+        let pane_id = PaneId(self.panes.len());
+        self.panes.push(Some(pane));
+        self.tabs.push(Tab {
+            name: (self.tabs.len() + 1).to_string(),
+            layout: PaneLayout::new(pane_id),
+            active_pane: pane_id,
+            mode: LayoutMode::Bsp,
+            floating: HashSet::new(),
+            floating_positions: HashMap::new(),
+        });
+        self.active_tab = self.tabs.len() - 1;
+        pane_id
+    }
+
+    /// Selects the adjacent tab, wrapping around the tab list.
+    pub(crate) fn switch_tab(&mut self, direction: isize) -> bool {
+        if self.tabs.len() < 2 {
+            return false;
+        }
+        let old = self.active_tab;
+        self.active_tab =
+            (self.active_tab as isize + direction).rem_euclid(self.tabs.len() as isize) as usize;
+        old != self.active_tab
+    }
+
+    pub(crate) fn select_tab(&mut self, index: usize) -> bool {
+        if index >= self.tabs.len() || index == self.active_tab {
+            return false;
+        }
+        self.active_tab = index;
+        true
+    }
+
+    /// Swaps two pane positions within the active tab's layout.
+    pub(crate) fn swap_panes(&mut self, first: PaneId, second: PaneId) -> bool {
+        self.active_tab_mut().layout.swap(first, second)
+    }
+
+    pub(crate) fn focus_pane(&mut self, pane: PaneId) -> bool {
+        if !self.active_tab().layout.contains(pane) || self.pane(pane).is_none() {
+            return false;
+        }
+        let changed = self.active_pane_id() != pane;
+        self.active_tab_mut().active_pane = pane;
+        changed
     }
 
     /// Adds a pane along the selected axis and focuses it.
     pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
         let new_id = PaneId(self.panes.len());
-        if !self.layout.split(self.active_pane, new_id, axis) {
+        let tab = self.active_tab_mut();
+        if !tab.layout.split(tab.active_pane, new_id, axis) {
             return None;
         }
         self.panes.push(Some(pane));
-        self.active_pane = new_id;
+        self.active_tab_mut().active_pane = new_id;
         Some(new_id)
     }
 
     /// Removes a closed pane from the layout and returns its shell state.
-    pub(crate) fn remove_closed_pane(&mut self, id: PaneId) -> Option<Pane> {
-        if self.pane(id).is_none_or(Pane::is_open) || !self.layout.remove(id) {
+    pub(crate) fn remove_closed_pane(&mut self, id: PaneId) -> Option<(Pane, Option<PaneId>)> {
+        if self.pane(id).is_none_or(Pane::is_open) {
             return None;
         }
-        let pane = self.panes.get_mut(id.0)?.take()?;
-        if self.active_pane == id {
-            self.focus_previous_pane();
+        let tab_index = self.tabs.iter().position(|tab| tab.layout.contains(id));
+        let tab_index = tab_index?;
+        if !self.tabs[tab_index].layout.remove(id) {
+            return None;
         }
-        Some(pane)
+        self.tabs[tab_index].floating.remove(&id);
+        self.tabs[tab_index].floating_positions.remove(&id);
+        let was_active = tab_index == self.active_tab;
+        let replacement = self.tabs[tab_index].layout.pane_ids().first().copied();
+        if self.tabs[tab_index].active_pane == id {
+            if let Some(replacement) = replacement {
+                self.tabs[tab_index].active_pane = replacement;
+            }
+        }
+        if replacement.is_none() && self.tabs.len() > 1 {
+            self.tabs.remove(tab_index);
+            for (index, tab) in self.tabs.iter_mut().enumerate() {
+                tab.name = (index + 1).to_string();
+            }
+            if tab_index < self.active_tab {
+                self.active_tab -= 1;
+            } else if self.active_tab >= self.tabs.len() {
+                self.active_tab = self.tabs.len() - 1;
+            }
+        }
+        let replacement = replacement.or_else(|| {
+            (was_active && !self.active_tab().layout.pane_ids().is_empty())
+                .then(|| self.active_pane_id())
+        });
+        let pane = self.panes.get_mut(id.0)?.take()?;
+        Some((pane, replacement))
     }
 
     /// Focuses the next live pane in creation order.
     pub(crate) fn focus_next_pane(&mut self) -> bool {
-        if self.panes.is_empty() {
+        let active_pane = self.active_pane_id();
+        let ids: Vec<_> = self.active_tab().layout.pane_ids();
+        if ids.is_empty() {
             return false;
         }
-        for offset in 1..=self.panes.len() {
-            let index = (self.active_pane.0 + offset) % self.panes.len();
-            let id = PaneId(index);
+        for offset in 1..=ids.len() {
+            let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
+            let id = ids[(index + offset) % ids.len()];
             if self.pane(id).is_some_and(Pane::is_open) {
-                let changed = self.active_pane != id;
-                self.active_pane = id;
+                let changed = active_pane != id;
+                self.active_tab_mut().active_pane = id;
                 return changed;
             }
         }
@@ -138,15 +320,17 @@ impl Multiplexer {
 
     /// Focuses the previous live pane in creation order.
     pub(crate) fn focus_previous_pane(&mut self) -> bool {
-        if self.panes.is_empty() {
+        let active_pane = self.active_pane_id();
+        let ids: Vec<_> = self.active_tab().layout.pane_ids();
+        if ids.is_empty() {
             return false;
         }
-        for offset in 1..=self.panes.len() {
-            let index = (self.active_pane.0 + self.panes.len() - offset) % self.panes.len();
-            let id = PaneId(index);
+        for offset in 1..=ids.len() {
+            let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
+            let id = ids[(index + ids.len() - offset) % ids.len()];
             if self.pane(id).is_some_and(Pane::is_open) {
-                let changed = self.active_pane != id;
-                self.active_pane = id;
+                let changed = active_pane != id;
+                self.active_tab_mut().active_pane = id;
                 return changed;
             }
         }
@@ -165,4 +349,147 @@ impl Multiplexer {
         }
         Ok(())
     }
+
+    fn active_tab(&self) -> &Tab {
+        &self.tabs[self.active_tab]
+    }
+    fn active_tab_mut(&mut self) -> &mut Tab {
+        &mut self.tabs[self.active_tab]
+    }
+}
+
+impl Tab {
+    fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
+        let area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+        let ids = self.layout.pane_ids();
+        let tiled: Vec<_> = ids
+            .iter()
+            .copied()
+            .filter(|id| !self.floating.contains(id))
+            .collect();
+        let mut panes = match self.mode {
+            LayoutMode::Bsp => self
+                .layout
+                .arrange_excluding(area, |id| self.floating.contains(&id)),
+            LayoutMode::Grid => arrange_grid(&tiled, area),
+            LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
+            LayoutMode::Scrolling => arrange_scrolling(&tiled, area, self.active_pane),
+        };
+
+        let mut floating: Vec<_> = ids
+            .into_iter()
+            .filter(|id| self.floating.contains(id))
+            .collect();
+        floating.sort_by_key(|id| *id == self.active_pane);
+        let float_width = (area.width.saturating_mul(3) / 4).max(1);
+        let float_height = (area.height.saturating_mul(3) / 4).max(1);
+        for (index, id) in floating.into_iter().enumerate() {
+            let step = index as u16 * 2;
+            let default_x = area
+                .x
+                .saturating_add((area.width.saturating_sub(float_width)) / 2)
+                .saturating_add(step)
+                .min(
+                    area.x
+                        .saturating_add(area.width.saturating_sub(float_width)),
+                );
+            let default_y = area
+                .y
+                .saturating_add((area.height.saturating_sub(float_height)) / 2)
+                .saturating_add(step)
+                .min(
+                    area.y
+                        .saturating_add(area.height.saturating_sub(float_height)),
+                );
+            let (x, y) = self
+                .floating_positions
+                .get(&id)
+                .copied()
+                .unwrap_or((default_x, default_y));
+            let x = x.clamp(
+                area.x,
+                area.x
+                    .saturating_add(area.width.saturating_sub(float_width)),
+            );
+            let y = y.clamp(
+                area.y,
+                area.y
+                    .saturating_add(area.height.saturating_sub(float_height)),
+            );
+            panes.push((id, Rect::new(x, y, float_width, float_height)));
+        }
+        panes
+    }
+}
+
+fn arrange_scrolling(ids: &[PaneId], area: Rect, active: PaneId) -> Vec<(PaneId, Rect)> {
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    if ids.len() == 1 {
+        return vec![(ids[0], area)];
+    }
+    let start = ids.iter().position(|id| *id == active).unwrap_or(0);
+    let width = (area.width.saturating_mul(2) / 3).max(1);
+    ids.iter()
+        .cycle()
+        .skip(start)
+        .take(ids.len())
+        .enumerate()
+        .map(|(index, id)| {
+            let x = area.x.saturating_add((index as u16).saturating_mul(width));
+            (*id, Rect::new(x, area.y, width, area.height))
+        })
+        .collect()
+}
+
+fn arrange_grid(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let cols = (ids.len() as f64).sqrt().ceil() as u16;
+    let rows = ids.len().div_ceil(usize::from(cols)) as u16;
+    ids.iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let col = index as u16 % cols;
+            let row = index as u16 / cols;
+            let x0 = u32::from(area.width) * u32::from(col) / u32::from(cols);
+            let x1 = u32::from(area.width) * u32::from(col + 1) / u32::from(cols);
+            let y0 = u32::from(area.height) * u32::from(row) / u32::from(rows);
+            let y1 = u32::from(area.height) * u32::from((row + 1).min(rows)) / u32::from(rows);
+            (
+                *id,
+                Rect::new(
+                    area.x + x0 as u16,
+                    area.y + y0 as u16,
+                    (x1 - x0) as u16,
+                    (y1 - y0) as u16,
+                ),
+            )
+        })
+        .collect()
+}
+
+fn arrange_master_stack(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
+    if ids.len() < 2 {
+        return arrange_grid(ids, area);
+    }
+    let (master, rest) = SplitAxis::LeftRight.divide(area);
+    let mut panes = vec![(ids[0], master)];
+    let stack_area = Rect::new(rest.x, rest.y, rest.width, rest.height);
+    for (index, id) in ids[1..].iter().enumerate() {
+        let y0 = u32::from(stack_area.height) * index as u32 / (ids.len() - 1) as u32;
+        let y1 = u32::from(stack_area.height) * (index as u32 + 1) / (ids.len() - 1) as u32;
+        panes.push((
+            *id,
+            Rect::new(
+                stack_area.x,
+                stack_area.y + y0 as u16,
+                stack_area.width,
+                (y1 - y0) as u16,
+            ),
+        ));
+    }
+    panes
 }

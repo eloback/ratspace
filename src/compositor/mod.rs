@@ -84,6 +84,9 @@ impl Compositor {
                     if let Err(error) = state.poll_shell() {
                         state.stop_with_error(error.context("shell PTY failed"));
                     }
+                    if let Err(error) = state.animate_panes() {
+                        state.stop_with_error(error.context("animate pane layout"));
+                    }
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
                         Duration::from_millis(10),
                     )
