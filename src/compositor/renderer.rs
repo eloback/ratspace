@@ -7,7 +7,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 use crate::{
     config::{FontConfig, ThemeConfig},
-    multiplexer::{LayoutMode, PaneId},
+    multiplexer::PaneId,
     terminal::buffer::Buffer,
 };
 
@@ -16,6 +16,49 @@ use super::{palette::Palette, pane_style::PaneStyle};
 pub(super) const FONT_SIZE_STEP: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 8.0;
 const MAX_FONT_SIZE: f32 = 72.0;
+
+/// Cell ranges for workspace numbers; shared with mouse hit testing.
+pub(super) fn tab_positions(
+    tabs: &[(usize, String)],
+    active: usize,
+    width: u16,
+) -> Vec<(usize, u16, u16)> {
+    if width == 0 || tabs.is_empty() {
+        return Vec::new();
+    }
+    let budget = width;
+    let active = tabs.iter().position(|(id, _)| *id == active).unwrap_or(0);
+    let item_width = |i: usize| -> u16 {
+        (ratatui::text::Line::from(tabs[i].1.as_str())
+            .width()
+            .saturating_add(2))
+        .min(u16::MAX as usize) as u16
+    };
+    let mut start = active;
+    let mut used = item_width(active).min(budget);
+    while start > 0 && used.saturating_add(item_width(start - 1)) <= budget / 2 {
+        start -= 1;
+        used += item_width(start);
+    }
+    let mut end = active + 1;
+    while end < tabs.len() && used.saturating_add(item_width(end)) <= budget {
+        used += item_width(end);
+        end += 1;
+    }
+    while start > 0 && used.saturating_add(item_width(start - 1)) <= budget {
+        start -= 1;
+        used += item_width(start);
+    }
+    let mut x = 0u16;
+    (start..end)
+        .filter_map(|i| {
+            let w = item_width(i).min(budget.saturating_sub(x));
+            let item = (tabs[i].0, x, w);
+            x += w;
+            (w > 0).then_some(item)
+        })
+        .collect()
+}
 
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
@@ -101,7 +144,6 @@ impl TerminalRenderer {
         cursor_pane: Option<PaneId>,
         tabs: &[(usize, String)],
         active_tab: usize,
-        layout_mode: LayoutMode,
     ) -> Result<()> {
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
@@ -157,38 +199,27 @@ impl TerminalRenderer {
         hidden_rows.dedup();
         self.palette.resolve_rows(&mut self.cells, &hidden_rows);
 
-        let tab_style = Style::default().fg(Color::DarkGray);
-        let active_style = Style::default()
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD);
-        let mut x = 0u16;
-        for (index, name) in tabs {
-            let marker = format!(" {}{} ", if *index == active_tab { "●" } else { "○" }, name);
-            if x.saturating_add(marker.chars().count() as u16) >= area.width {
-                break;
-            }
-            self.cells.set_string(
-                x,
-                area.height.saturating_sub(1),
-                marker,
-                if *index == active_tab {
-                    active_style
-                } else {
-                    tab_style
-                },
+        if area.height > 0 {
+            let y = area.height - 1;
+            self.cells.set_style(
+                Rect::new(0, y, area.width, 1),
+                Style::default().bg(Color::Rgb(28, 35, 44)),
             );
-            x = x.saturating_add(name.chars().count() as u16 + 3);
-        }
-        let label = match layout_mode {
-            LayoutMode::Bsp => "BSP",
-            LayoutMode::MasterStack => "MS",
-            LayoutMode::Grid => "Grid",
-            LayoutMode::Scrolling => "Scroll",
-        };
-        let label_x = area.width.saturating_sub(label.len() as u16);
-        if label_x > x {
-            self.cells
-                .set_string(label_x, area.height.saturating_sub(1), label, tab_style);
+            for (index, start, width) in tab_positions(tabs, active_tab, area.width) {
+                let Some((_, name)) = tabs.iter().find(|(tab, _)| *tab == index) else {
+                    continue;
+                };
+                let style = if index == active_tab {
+                    Style::default()
+                        .fg(Color::White)
+                        .bg(Color::Rgb(71, 100, 120))
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(Color::Rgb(150, 165, 180))
+                };
+                self.cells
+                    .set_stringn(start, y, format!(" {name} "), usize::from(width), style);
+            }
         }
         let cursor = cursor_pane.and_then(|active| {
             panes

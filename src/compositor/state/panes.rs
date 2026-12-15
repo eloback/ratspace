@@ -25,7 +25,7 @@ use crate::{
     terminal::pty::OutputPoll,
 };
 
-use super::super::renderer::FONT_SIZE_STEP;
+use super::super::renderer::{FONT_SIZE_STEP, tab_positions};
 use super::{PaneTransition, State};
 
 /// App surface elements scaled and clipped to their assigned pane.
@@ -344,7 +344,6 @@ impl State {
                 cursor_pane,
                 &tabs,
                 multiplexer.active_tab_index(),
-                multiplexer.layout_mode(),
             )
     }
 
@@ -442,16 +441,14 @@ impl State {
         if row != rows.saturating_sub(1) {
             return None;
         }
-        let mut start = 0u16;
-        for (index, name) in multiplexer.tabs() {
-            let width = name.chars().count() as u16 + 3;
-            if start.saturating_add(width) >= cols {
-                return None;
-            }
+        let tabs: Vec<_> = multiplexer
+            .tabs()
+            .map(|(index, name)| (index, name.to_owned()))
+            .collect();
+        for (index, start, width) in tab_positions(&tabs, multiplexer.active_tab_index(), cols) {
             if col >= start && col < start.saturating_add(width) {
                 return Some(index);
             }
-            start = start.saturating_add(width);
         }
         None
     }
