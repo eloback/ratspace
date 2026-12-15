@@ -80,7 +80,7 @@ impl TerminalRenderer {
         pane_style: PaneStyle,
     ) -> Result<Self> {
         let palette = Palette::new(theme)?;
-        let renderer = RatatuiSmithay::new(
+        let mut renderer = RatatuiSmithay::new(
             width,
             height,
             font.size,
@@ -88,6 +88,7 @@ impl TerminalRenderer {
             palette.foreground_rgb(),
             palette.background_rgb(),
         )?;
+        renderer.set_bottom_margin_color(palette.background_rgb());
         let cells = RatatuiBuffer::empty(Self::area(&renderer));
 
         Ok(Self {

@@ -23,6 +23,7 @@ pub struct RatatuiSmithay {
     previous_cells: Buffer,
     font: FontRenderer,
     colors: ColorResolver,
+    bottom_margin_color: Option<[u8; 3]>,
     cursor: Option<(u16, u16)>,
     needs_full_redraw: bool,
 }
@@ -55,6 +56,7 @@ impl RatatuiSmithay {
             previous_cells: Buffer::empty(area),
             font,
             colors: ColorResolver::new(default_foreground, default_background),
+            bottom_margin_color: None,
             cursor: None,
             needs_full_redraw: true,
         })
@@ -63,6 +65,12 @@ impl RatatuiSmithay {
     /// Returns how many terminal cells fit in the output dimensions.
     pub fn cell_size(&self) -> (u16, u16) {
         self.font.cell_size(self.width, self.height)
+    }
+
+    /// Sets the color of pixels below the last complete terminal row.
+    pub fn set_bottom_margin_color(&mut self, color: [u8; 3]) {
+        self.bottom_margin_color = Some(color);
+        self.needs_full_redraw = true;
     }
 
     /// Resizes the pixel buffer and resets cell history for a full repaint.
@@ -214,7 +222,7 @@ impl RatatuiSmithay {
             return Ok(());
         }
 
-        let damage = pixels::damage_rectangles(
+        let mut damage = pixels::damage_rectangles(
             self.width,
             self.height,
             self.font.cell_height(),
@@ -224,6 +232,13 @@ impl RatatuiSmithay {
         let pixel_height = self.height as usize;
         let cell_width = self.font.cell_width();
         let cell_height = self.font.cell_height();
+        let grid_height = cell_height * usize::from(rows);
+        if damaged_rows.contains(&(rows - 1)) && grid_height < pixel_height {
+            damage.push(smithay::utils::Rectangle::new(
+                (0, grid_height as i32).into(),
+                (self.width, (pixel_height - grid_height) as i32).into(),
+            ));
+        }
         let right_edge_backgrounds: Vec<_> = damaged_rows
             .iter()
             .map(|&row| (row, self.colors.cell_colors(&cells[(cols - 1, row)]).1))
@@ -265,18 +280,32 @@ impl RatatuiSmithay {
                         *background,
                     );
                 }
-                let grid_height = cell_height * usize::from(rows);
-                for (col, background) in bottom_edge_backgrounds.iter().enumerate() {
-                    pixels::fill_rect(
-                        buffer,
-                        pixel_width,
-                        pixel_height,
-                        col * cell_width,
-                        grid_height,
-                        cell_width,
-                        pixel_height.saturating_sub(grid_height),
-                        *background,
-                    );
+                if !bottom_edge_backgrounds.is_empty() {
+                    if let Some(background) = self.bottom_margin_color {
+                        pixels::fill_rect(
+                            buffer,
+                            pixel_width,
+                            pixel_height,
+                            0,
+                            grid_height,
+                            pixel_width,
+                            pixel_height.saturating_sub(grid_height),
+                            background,
+                        );
+                    } else {
+                        for (col, background) in bottom_edge_backgrounds.iter().enumerate() {
+                            pixels::fill_rect(
+                                buffer,
+                                pixel_width,
+                                pixel_height,
+                                col * cell_width,
+                                grid_height,
+                                cell_width,
+                                pixel_height.saturating_sub(grid_height),
+                                *background,
+                            );
+                        }
+                    }
                 }
                 if cursor_changed || cursor_overwritten || full_redraw {
                     if let Some((x, y)) = cursor {
