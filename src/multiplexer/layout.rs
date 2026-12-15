@@ -127,7 +127,9 @@ impl PaneLayout {
 
     /// Checks whether a pane belongs to this tree.
     pub(crate) fn contains(&self, pane: PaneId) -> bool {
-        self.pane_ids().contains(&pane)
+        self.root
+            .as_ref()
+            .is_some_and(|root| Self::contains_node(root, pane))
     }
 
     /// Swaps two pane identities while keeping their layout positions.
@@ -147,6 +149,15 @@ impl PaneLayout {
             Node::Split { first, second, .. } => {
                 Self::collect_ids(first, panes);
                 Self::collect_ids(second, panes);
+            }
+        }
+    }
+
+    fn contains_node(node: &Node, pane: PaneId) -> bool {
+        match node {
+            Node::Pane(id) => *id == pane,
+            Node::Split { first, second, .. } => {
+                Self::contains_node(first, pane) || Self::contains_node(second, pane)
             }
         }
     }

@@ -634,8 +634,6 @@ impl State {
             self.drag_target_pane = target;
             self.drag_preview_area = preview;
             self.finish_pane_animation();
-            let _ = self.redraw_terminal();
-            self.request_redraw();
         }
     }
 

@@ -306,8 +306,8 @@ impl Multiplexer {
         if ids.is_empty() {
             return false;
         }
+        let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
         for offset in 1..=ids.len() {
-            let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
             let id = ids[(index + offset) % ids.len()];
             if self.pane(id).is_some_and(Pane::is_open) {
                 let changed = active_pane != id;
@@ -325,8 +325,8 @@ impl Multiplexer {
         if ids.is_empty() {
             return false;
         }
+        let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
         for offset in 1..=ids.len() {
-            let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
             let id = ids[(index + ids.len() - offset) % ids.len()];
             if self.pane(id).is_some_and(Pane::is_open) {
                 let changed = active_pane != id;
