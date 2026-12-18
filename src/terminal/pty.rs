@@ -33,6 +33,10 @@ pub enum OutputPoll {
 }
 
 impl PtySession {
+    pub fn process_id(&self) -> Option<u32> {
+        self.child.child.process_id()
+    }
+
     /// Starts the selected shell at the requested terminal size.
     pub fn new(
         cols: u16,

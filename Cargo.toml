@@ -24,6 +24,7 @@ fux-vt = "0.17.0"
 portable-pty = "0.9.0"
 ratatui = { version = "0.30.2", default-features = false }
 ratatui-smithay = { path = "ratatui-smithay" }
+rustc-hash = "2.1"
 serde = { version = "1.0", features = ["derive"] }
 smithay = { version = "0.7.0", default-features = false, features = ["backend_drm", "backend_winit", "wayland_frontend", "desktop", "use_system_lib"] }
 toml = "0.8"

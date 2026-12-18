@@ -8,6 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use crossterm::event::KeyModifiers;
+use rustc_hash::FxHashMap;
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     backend::renderer::element::memory::MemoryRenderBuffer,
@@ -33,13 +34,18 @@ use crate::{
 
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer};
 
+pub(super) mod canvas;
+mod canvas_input;
 mod focus;
 mod handlers;
+mod pane_geometry;
 mod panes;
+mod pointer;
+mod windows;
 mod xdg_shell;
 
 use self::handlers::ClientState;
-pub(crate) use self::panes::PaneWindowRenderElement;
+pub(crate) use self::windows::PaneWindowRenderElement;
 
 pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 
@@ -96,11 +102,11 @@ pub(crate) struct State {
     /// A tab indicator press is consumed until its matching release.
     mouse_tab_press: bool,
     /// Active pane geometry transitions, keyed by stable pane ID.
-    pane_animations: HashMap<PaneId, PaneTransition>,
+    pane_animations: FxHashMap<PaneId, PaneTransition>,
     /// Last rendered animation frame, to avoid repainting above display refresh rates.
     last_pane_animation_frame: Option<Instant>,
     /// Current pane geometry captured before a layout mutation.
-    pending_pane_geometry: Option<HashMap<PaneId, ratatui::layout::Rect>>,
+    pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
     /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
     suppressed_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
@@ -113,6 +119,7 @@ pub(crate) struct State {
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
     multiplexer_bindings: Vec<compositor_input::KeyBinding>,
+    canvas_bindings: Vec<compositor_input::KeyBinding>,
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
     /// Pane styling shared by terminal rendering and geometry calculations.
@@ -123,6 +130,7 @@ pub(crate) struct State {
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
     pub(super) terminal_renderer: Option<TerminalRenderer>,
+    canvas: canvas::Canvas,
     /// Whether every shell PTY closed and caused the event loop to stop.
     pub(super) shell_closed: bool,
     /// First compositor or shell error raised by an event callback.
@@ -151,14 +159,27 @@ impl State {
         display: Display<Self>,
         config: &Config,
     ) -> Result<Self> {
-        let multiplexer_bindings = compositor_input::resolve_multiplexer_bindings(
-            &config.multiplexer.bindings.keys,
-            &config.multiplexer.bindings.leader,
-        )
-        .context("load multiplexer key bindings")?;
-        let mouse_drag_leader =
-            compositor_input::parse_modifiers(&config.multiplexer.bindings.leader)
-                .context("load multiplexer mouse-drag leader")?;
+        let (leader, multiplexer_keys, canvas_keys) = config.bindings.as_ref().map_or_else(
+            || {
+                (
+                    &config.multiplexer.bindings.leader,
+                    &config.multiplexer.bindings.keys,
+                    &config.canvas.bindings.keys,
+                )
+            },
+            |bindings| {
+                (
+                    &bindings.leader,
+                    &bindings.multiplexer.keys,
+                    &bindings.canvas.keys,
+                )
+            },
+        );
+        let multiplexer_bindings =
+            compositor_input::resolve_multiplexer_bindings(multiplexer_keys, leader)
+                .context("load multiplexer key bindings")?;
+        let mouse_drag_leader = compositor_input::parse_modifiers(leader)
+            .context("load multiplexer mouse-drag leader")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
@@ -231,7 +252,7 @@ impl State {
             drag_target_pane: None,
             drag_preview_area: None,
             mouse_tab_press: false,
-            pane_animations: HashMap::new(),
+            pane_animations: FxHashMap::default(),
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
             suppressed_keys: HashSet::new(),
@@ -240,11 +261,13 @@ impl State {
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             multiplexer_bindings,
+            canvas_bindings: compositor_input::resolve_multiplexer_bindings(canvas_keys, leader)?,
             mouse_drag_leader,
             pane_style,
             environment: config.env.clone(),
             multiplexer: None,
             terminal_renderer: None,
+            canvas: canvas::Canvas::default(),
             shell_closed: false,
             failure: None,
         })

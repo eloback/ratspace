@@ -68,6 +68,55 @@ impl<'a> Buffer<'a> {
         }
     }
 
+    /// Render the visible portion of a screen directly into a clipped canvas.
+    pub(crate) fn render_clipped(
+        screen: &Screen,
+        origin: (i32, i32),
+        size: (u16, u16),
+        buffer: &mut RatatuiBuffer,
+    ) {
+        let window = screen.window();
+        let (x, y) = origin;
+        let width = i32::from(size.0.min(window.cols()));
+        let height = i32::from(size.1.min(window.rows()));
+        let left = x.max(i32::from(buffer.area.x));
+        let top = y.max(i32::from(buffer.area.y));
+        let right = x.saturating_add(width).min(i32::from(buffer.area.right()));
+        let bottom = y
+            .saturating_add(height)
+            .min(i32::from(buffer.area.bottom()));
+        if left >= right || top >= bottom {
+            return;
+        }
+        let reverse = screen.mode(Mode::ReverseVideo);
+        for dest_y in top..bottom {
+            let Some(row) = window.row((dest_y - y) as u16) else {
+                continue;
+            };
+            for dest_x in left..right {
+                let Some(cell) = row.cell((dest_x - x) as usize) else {
+                    continue;
+                };
+                if cell.is_wide_continuation() || (cell.is_wide() && dest_x + 1 >= right) {
+                    continue;
+                }
+                let attributes = cell.attributes();
+                let symbol = if attributes.hidden() {
+                    " "
+                } else {
+                    cell.shown()
+                };
+                buffer.set_stringn(
+                    dest_x as u16,
+                    dest_y as u16,
+                    symbol,
+                    if cell.is_wide() { 2 } else { 1 },
+                    Self::cell_style(attributes, reverse),
+                );
+            }
+        }
+    }
+
     fn cell_style(attributes: Attributes, reverse_video: bool) -> Style {
         let style = Style::default()
             .fg(Self::color(attributes.foreground()))

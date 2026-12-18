@@ -6,8 +6,8 @@ mod layout;
 mod pane;
 
 use ratatui::layout::Rect;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
 
 use self::layout::PaneLayout;
 
@@ -18,6 +18,10 @@ pub(crate) use pane::Pane;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
+    /// Switch between the multiplexer and the canvas overview.
+    ToggleCanvas,
+    /// Toggle between the canvas overview and the current tab.
+    ToggleCanvasOverview,
     /// Open a new shell pane beside the active pane.
     NewPane,
     /// Toggle focus between the active pane's app and its shell.
@@ -83,8 +87,8 @@ struct Tab {
     layout: PaneLayout,
     active_pane: PaneId,
     mode: LayoutMode,
-    floating: HashSet<PaneId>,
-    floating_positions: HashMap<PaneId, (u16, u16)>,
+    floating: FxHashSet<PaneId>,
+    floating_positions: FxHashMap<PaneId, (u16, u16)>,
 }
 
 impl Multiplexer {
@@ -98,8 +102,8 @@ impl Multiplexer {
                 layout: PaneLayout::new(first_pane),
                 active_pane: first_pane,
                 mode: LayoutMode::Bsp,
-                floating: HashSet::new(),
-                floating_positions: HashMap::new(),
+                floating: FxHashSet::default(),
+                floating_positions: FxHashMap::default(),
             }],
             active_tab: 0,
         }
@@ -143,6 +147,86 @@ impl Multiplexer {
         self.active_tab().arrange(area)
     }
 
+    /// Return the layout of every tab without changing the active tab.
+    pub(crate) fn canvas_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| (index, tab.arrange(area)))
+            .collect()
+    }
+
+    /// Select a pane in any tab.
+    pub(crate) fn select_pane_anywhere(&mut self, pane: PaneId) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.layout.contains(pane)) else {
+            return false;
+        };
+        if self.pane(pane).is_none() {
+            return false;
+        }
+        self.active_tab = index;
+        self.active_tab_mut().active_pane = pane;
+        true
+    }
+
+    /// Apply canvas placement to pane ordering, moving a pane between tabs on a drop.
+    pub(crate) fn reorder_canvas(
+        &mut self,
+        source: PaneId,
+        destination: Option<PaneId>,
+        positions: &[(PaneId, f64, f64)],
+    ) {
+        if let Some(target) = destination {
+            let source_tab = self.tabs.iter().position(|tab| tab.layout.contains(source));
+            let target_tab = self.tabs.iter().position(|tab| tab.layout.contains(target));
+            if let (Some(src), Some(dst)) = (source_tab, target_tab)
+                && src != dst
+            {
+                let floating = self.tabs[src].floating.remove(&source);
+                self.tabs[src].floating_positions.remove(&source);
+                self.tabs[src].layout.remove(source);
+                if let Some(replacement) = self.tabs[src].layout.pane_ids().first().copied() {
+                    if self.tabs[src].active_pane == source {
+                        self.tabs[src].active_pane = replacement;
+                    }
+                } else {
+                    self.tabs.remove(src);
+                    if self.active_tab > src {
+                        self.active_tab -= 1;
+                    } else if self.active_tab == src {
+                        self.active_tab = dst - usize::from(dst > src);
+                    }
+                    for (index, tab) in self.tabs.iter_mut().enumerate() {
+                        tab.name = (index + 1).to_string();
+                    }
+                }
+                if let Some(dst) = self.tabs.iter_mut().find(|tab| tab.layout.contains(target)) {
+                    dst.layout.split(target, source, SplitAxis::LeftRight);
+                    if floating {
+                        dst.floating.insert(source);
+                    }
+                }
+            }
+        }
+        for tab in &mut self.tabs {
+            if !tab.layout.contains(source) {
+                continue;
+            }
+            let ids = tab.layout.pane_ids();
+            let points: Vec<_> = positions
+                .iter()
+                .copied()
+                .filter(|(id, _, _)| ids.contains(id))
+                .collect();
+            if points.len() == ids.len()
+                && let Some(layout) = PaneLayout::from_positions(&points)
+            {
+                tab.layout = layout;
+                tab.mode = LayoutMode::Bsp;
+            }
+        }
+    }
+
     /// Returns the visible pane IDs and names in tab order.
     pub(crate) fn tabs(&self) -> impl Iterator<Item = (usize, &str)> {
         self.tabs
@@ -153,6 +237,10 @@ impl Multiplexer {
 
     pub(crate) fn active_tab_index(&self) -> usize {
         self.active_tab
+    }
+
+    pub(crate) fn tab_for_pane(&self, pane: PaneId) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.layout.contains(pane))
     }
 
     /// Returns whether a pane is part of the active tab.
@@ -209,8 +297,8 @@ impl Multiplexer {
             layout: PaneLayout::new(pane_id),
             active_pane: pane_id,
             mode: LayoutMode::Bsp,
-            floating: HashSet::new(),
-            floating_positions: HashMap::new(),
+            floating: FxHashSet::default(),
+            floating_positions: FxHashMap::default(),
         });
         self.active_tab = self.tabs.len() - 1;
         pane_id

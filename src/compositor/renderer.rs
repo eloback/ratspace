@@ -7,11 +7,11 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 use crate::{
     config::{FontConfig, ThemeConfig},
-    multiplexer::PaneId,
+    multiplexer::{Multiplexer, PaneId},
     terminal::buffer::Buffer,
 };
 
-use super::{palette::Palette, pane_style::PaneStyle};
+use super::{palette::Palette, pane_style::PaneStyle, state::canvas::Canvas};
 
 pub(super) const FONT_SIZE_STEP: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 8.0;
@@ -60,6 +60,39 @@ pub(super) fn tab_positions(
         .collect()
 }
 
+/// Draw a clipped box, including corners, without iterating over off-screen space.
+fn draw_canvas_frame(
+    cells: &mut RatatuiBuffer,
+    left: i64,
+    top: i64,
+    right: i64,
+    bottom: i64,
+    style: Style,
+) {
+    if right <= left || bottom <= top {
+        return;
+    }
+    let width = i64::from(cells.area.width);
+    let height = i64::from(cells.area.height);
+    let mut put = |x: i64, y: i64, symbol: &str| {
+        if x >= 0 && y >= 0 && x < width && y < height {
+            cells.set_string(x as u16, y as u16, symbol, style);
+        }
+    };
+    for x in (left + 1).max(0)..right.min(width) {
+        put(x, top, "━");
+        put(x, bottom, "─");
+    }
+    for y in (top + 1).max(0)..bottom.min(height) {
+        put(left, y, "│");
+        put(right, y, "│");
+    }
+    put(left, top, "┍");
+    put(right, top, "┑");
+    put(left, bottom, "└");
+    put(right, bottom, "┘");
+}
+
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
@@ -71,6 +104,123 @@ pub(super) struct TerminalRenderer {
 }
 
 impl TerminalRenderer {
+    /// Draw the canvas and all live terminal screens in world coordinates.
+    pub(super) fn draw_canvas(
+        &mut self,
+        canvas: &Canvas,
+        mux: &Multiplexer,
+        hidden: &[PaneId],
+    ) -> Result<()> {
+        use super::state::canvas::Target;
+        let area = Self::area(&self.renderer);
+        self.cells.reset();
+        let world_x = canvas.x.floor() as i32;
+        let world_y = canvas.y.floor() as i32;
+        let grid = Style::default().fg(Color::Rgb(48, 53, 58));
+        let first_x = (-world_x.rem_euclid(8)).rem_euclid(8) as usize;
+        let first_y = (-world_y.rem_euclid(4)).rem_euclid(4) as usize;
+        for y in (first_y..usize::from(area.height)).step_by(4) {
+            for x in (first_x..usize::from(area.width)).step_by(8) {
+                self.cells.set_string(x as u16, y as u16, "·", grid);
+            }
+        }
+        let mut cursor = None;
+        for item in &canvas.items {
+            let Target::Terminal(id) = &item.target else {
+                continue;
+            };
+            if hidden.contains(id) {
+                continue;
+            }
+            let (ix, iy, width, height) = canvas.geometry(item);
+            let x = ix.floor() as i32 - world_x;
+            let y = iy.floor() as i32 - world_y;
+            if x >= i32::from(area.width)
+                || y >= i32::from(area.height)
+                || x + i32::from(width) <= 0
+                || y + i32::from(height) <= 0
+            {
+                continue;
+            }
+            let focused = canvas.focus.as_ref() == Some(&item.target);
+            let selected = canvas.selected.as_ref() == Some(&item.target);
+            let header = if focused {
+                Style::default()
+                    .fg(Color::White)
+                    .bg(Color::Rgb(55, 93, 106))
+            } else if selected {
+                Style::default().fg(Color::White).bg(Color::Rgb(42, 55, 66))
+            } else {
+                Style::default()
+                    .fg(Color::Rgb(162, 177, 183))
+                    .bg(Color::Rgb(35, 41, 48))
+            };
+            // Paint a background and a small drag handle without reserving a pane layout.
+            let left = x.max(0);
+            let right = (x + i32::from(width)).min(i32::from(area.width));
+            let top = y.max(0);
+            let bottom = (y + i32::from(height)).min(i32::from(area.height));
+            for sy in top..bottom {
+                for sx in left..right {
+                    let cell = &mut self.cells[(sx as u16, sy as u16)];
+                    cell.reset();
+                    if sy == y {
+                        cell.set_style(header);
+                    }
+                }
+            }
+            let border = Style::default().fg(if focused {
+                Color::Rgb(150, 158, 164)
+            } else {
+                Color::Rgb(95, 101, 106)
+            });
+            draw_canvas_frame(
+                &mut self.cells,
+                i64::from(x),
+                i64::from(y),
+                i64::from(x) + i64::from(width) - 1,
+                i64::from(y) + i64::from(height) - 1,
+                border,
+            );
+            if y >= 0 && y < i32::from(area.height) && x >= 0 && x < i32::from(area.width) {
+                self.cells.set_stringn(
+                    (x as u16).saturating_add(1),
+                    y as u16,
+                    "⠿",
+                    usize::from(
+                        width
+                            .saturating_sub(2)
+                            .min(area.width.saturating_sub((x as u16).saturating_add(1))),
+                    ),
+                    header,
+                );
+            }
+            let Some(pane) = mux.pane(*id) else { continue };
+            let screen = pane.terminal().screen();
+            Buffer::render_clipped(
+                screen,
+                (x + 1, y + 1),
+                (width.saturating_sub(2), height.saturating_sub(2)),
+                &mut self.cells,
+            );
+            if focused && screen.mode(Mode::ShowCursor) {
+                let (row, col) = screen.cursor_position();
+                let (sx, sy) = (x + 1 + i32::from(col), y + 1 + i32::from(row));
+                if row < height.saturating_sub(2)
+                    && col < width.saturating_sub(2)
+                    && sx >= 0
+                    && sy >= 0
+                    && sx < i32::from(area.width)
+                    && sy < i32::from(area.height)
+                {
+                    cursor = Some((sx as u16, sy as u16));
+                }
+            }
+        }
+        let rows: Vec<_> = (0..area.height).collect();
+        self.palette.resolve_rows(&mut self.cells, &rows);
+        self.renderer.draw(&self.cells, &rows, cursor)
+    }
     /// Creates a font renderer and a cell buffer for one compositor output.
     pub(super) fn new(
         width: i32,
@@ -106,13 +256,26 @@ impl TerminalRenderer {
         self.set_font_size(self.font_size + amount)
     }
 
+    /// Zoom the canvas further out than the normal terminal font limit.
+    pub(super) fn adjust_canvas_font_size(&mut self, amount: f32) -> Result<bool> {
+        self.set_canvas_font_size(self.font_size + amount)
+    }
+
+    pub(super) fn set_canvas_font_size(&mut self, size: f32) -> Result<bool> {
+        self.set_font_size_with_minimum(size, 3.0)
+    }
+
     /// Restores the font size loaded from configuration.
     pub(super) fn reset_font_size(&mut self) -> Result<bool> {
         self.set_font_size(self.default_font_size)
     }
 
-    fn set_font_size(&mut self, size: f32) -> Result<bool> {
-        let size = size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+    pub(super) fn set_font_size(&mut self, size: f32) -> Result<bool> {
+        self.set_font_size_with_minimum(size, MIN_FONT_SIZE)
+    }
+
+    fn set_font_size_with_minimum(&mut self, size: f32, minimum: f32) -> Result<bool> {
+        let size = size.clamp(minimum, MAX_FONT_SIZE);
         if size == self.font_size {
             return Ok(false);
         }
@@ -123,9 +286,17 @@ impl TerminalRenderer {
         Ok(true)
     }
 
+    pub(super) fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
     /// Returns the output size in terminal cells.
     pub(super) fn cell_size(&self) -> (u16, u16) {
         self.renderer.cell_size()
+    }
+
+    pub(super) fn cell_pixel_size(&self) -> (usize, usize) {
+        self.renderer.cell_pixel_size()
     }
 
     /// Resizes the Smithay pixel buffer and resets the retained cell state.

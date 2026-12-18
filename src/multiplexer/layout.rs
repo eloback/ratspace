@@ -69,6 +69,60 @@ enum Node {
 }
 
 impl PaneLayout {
+    /// Build a split tree from canvas centers in physical coordinates.
+    pub(crate) fn from_positions(positions: &[(PaneId, f64, f64)]) -> Option<Self> {
+        fn build(mut positions: Vec<(PaneId, f64, f64)>) -> Option<Node> {
+            if positions.len() == 1 {
+                return Some(Node::Pane(positions[0].0));
+            }
+            if positions.is_empty() {
+                return None;
+            }
+            let span = |axis: usize| {
+                let values = positions.iter().map(|p| if axis == 0 { p.1 } else { p.2 });
+                let (min, max) = values
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), v| {
+                        (min.min(v), max.max(v))
+                    });
+                max - min
+            };
+            let horizontal = span(0) >= span(1);
+            positions.sort_by(|a, b| {
+                if horizontal {
+                    a.1.total_cmp(&b.1)
+                } else {
+                    a.2.total_cmp(&b.2)
+                }
+            });
+            let split = positions
+                .windows(2)
+                .enumerate()
+                .max_by(|(_, a), (_, b)| {
+                    let gap = |p: &[(PaneId, f64, f64)]| {
+                        if horizontal {
+                            p[1].1 - p[0].1
+                        } else {
+                            p[1].2 - p[0].2
+                        }
+                    };
+                    gap(a).total_cmp(&gap(b))
+                })
+                .map(|(index, _)| index + 1)?;
+            let second = positions.split_off(split);
+            Some(Node::Split {
+                axis: if horizontal {
+                    SplitAxis::LeftRight
+                } else {
+                    SplitAxis::TopBottom
+                },
+                first: Box::new(build(positions)?),
+                second: Box::new(build(second)?),
+            })
+        }
+        Some(Self {
+            root: Some(build(positions.to_vec())?),
+        })
+    }
     /// Creates a layout containing one pane.
     pub(crate) fn new(pane: PaneId) -> Self {
         Self {

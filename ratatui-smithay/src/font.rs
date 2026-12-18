@@ -1,19 +1,18 @@
-use std::{
-    borrow::Cow,
-    collections::{HashMap, VecDeque},
-};
+use std::{borrow::Cow, collections::VecDeque};
 
 use anyhow::{Context, Result, anyhow};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamilyName, FontStyle, FontWeight, GenericFamily,
     Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
 };
+use rustc_hash::FxHashMap;
 use swash::{
     FontRef,
     scale::{Render, ScaleContext, Source, StrikeWith, image::Content},
 };
 
 const GLYPH_CACHE_CAPACITY: usize = 4096;
+const FONT_SIZE_CACHE_CAPACITY: usize = 12;
 
 /// Identifies a terminal glyph independently of its cell colors.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -34,6 +33,13 @@ pub(super) struct GlyphMask {
     pub(super) alpha: Vec<u8>,
 }
 
+type CachedSize = (
+    usize,
+    usize,
+    FxHashMap<GlyphKey, GlyphMask>,
+    VecDeque<GlyphKey>,
+);
+
 /// Shapes text with Parley and rasterizes its glyphs with Swash.
 pub(super) struct FontRenderer {
     font_family: String,
@@ -44,8 +50,10 @@ pub(super) struct FontRenderer {
     font_context: FontContext,
     font_families: Vec<FontFamilyName<'static>>,
     scale_context: ScaleContext,
-    glyph_cache: HashMap<GlyphKey, GlyphMask>,
+    glyph_cache: FxHashMap<GlyphKey, GlyphMask>,
     glyph_order: VecDeque<GlyphKey>,
+    size_cache: FxHashMap<u32, CachedSize>,
+    size_order: VecDeque<u32>,
 }
 
 impl FontRenderer {
@@ -89,9 +97,69 @@ impl FontRenderer {
             font_context,
             font_families,
             scale_context: ScaleContext::new(),
-            glyph_cache: HashMap::new(),
+            glyph_cache: FxHashMap::default(),
             glyph_order: VecDeque::new(),
+            size_cache: FxHashMap::default(),
+            size_order: VecDeque::new(),
         })
+    }
+
+    /// Reuse font discovery and recently rasterized glyphs across zoom levels.
+    pub(super) fn set_size(&mut self, font_size: f32) -> Result<()> {
+        if !font_size.is_finite() || font_size <= 0.0 {
+            return Err(anyhow!("font size must be a positive finite number"));
+        }
+        if font_size == self.font_size {
+            return Ok(());
+        }
+        let key = font_size.to_bits();
+        let cached = self.size_cache.remove(&key);
+        self.size_order.retain(|size| *size != key);
+        // Measure before changing any state, so an error leaves the renderer usable.
+        let (width, height) = if let Some((width, height, _, _)) = &cached {
+            (*width, *height)
+        } else {
+            let metrics = Self::shape_layout(
+                &mut self.layout_context,
+                &mut self.font_context,
+                &self.font_families,
+                "M",
+                font_size,
+                false,
+                false,
+                None,
+            );
+            let line = metrics
+                .lines()
+                .next()
+                .context("measure terminal font cell")?;
+            (
+                metrics.full_width().round().max(1.0) as usize,
+                line.metrics().line_height.round().max(1.0) as usize,
+            )
+        };
+        let previous = self.font_size.to_bits();
+        let old = (
+            self.cell_width,
+            self.cell_height,
+            std::mem::take(&mut self.glyph_cache),
+            std::mem::take(&mut self.glyph_order),
+        );
+        self.size_cache.insert(previous, old);
+        self.size_order.push_back(previous);
+        if self.size_order.len() > FONT_SIZE_CACHE_CAPACITY
+            && let Some(expired) = self.size_order.pop_front()
+        {
+            self.size_cache.remove(&expired);
+        }
+        if let Some((_, _, glyphs, order)) = cached {
+            self.glyph_cache = glyphs;
+            self.glyph_order = order;
+        }
+        self.font_size = font_size;
+        self.cell_width = width;
+        self.cell_height = height;
+        Ok(())
     }
 
     /// Returns how many cells fit in the requested pixel dimensions.

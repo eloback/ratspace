@@ -30,7 +30,58 @@ pub(crate) struct Config {
     /// Default and ANSI terminal colors.
     pub(crate) theme: ThemeConfig,
     /// Shell pane behavior and key bindings.
+    #[serde(default)]
     pub(crate) multiplexer: MultiplexerConfig,
+    /// Canvas shortcuts use the multiplexer leader while the canvas is open.
+    #[serde(default)]
+    pub(crate) canvas: CanvasConfig,
+    /// Shared leader and view-specific shortcuts.
+    #[serde(default)]
+    pub(crate) bindings: Option<BindingsConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct BindingsConfig {
+    #[serde(default = "default_multiplexer_leader")]
+    pub(crate) leader: String,
+    #[serde(default)]
+    pub(crate) multiplexer: BindingList,
+    #[serde(default)]
+    pub(crate) canvas: CanvasBindings,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct BindingList {
+    #[serde(default)]
+    pub(crate) keys: Vec<MultiplexerBinding>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct CanvasConfig {
+    pub(crate) bindings: CanvasBindings,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CanvasBindings {
+    #[serde(default = "default_canvas_keys")]
+    pub(crate) keys: Vec<MultiplexerBinding>,
+}
+
+fn default_canvas_keys() -> Vec<MultiplexerBinding> {
+    vec![MultiplexerBinding {
+        key: "f".to_owned(),
+        with: String::new(),
+        action: MultiplexerAction::ToggleCanvasOverview,
+    }]
+}
+
+impl Default for CanvasBindings {
+    fn default() -> Self {
+        Self {
+            keys: default_canvas_keys(),
+        }
+    }
 }
 
 impl Config {
@@ -109,7 +160,7 @@ pub(crate) struct AnsiColors {
 }
 
 /// Shell pane settings and configured key bindings.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(crate) struct MultiplexerConfig {
     /// Key bindings for multiplexer actions.
     #[serde(default)]

@@ -67,6 +67,11 @@ impl RatatuiSmithay {
         self.font.cell_size(self.width, self.height)
     }
 
+    /// Returns the physical pixel dimensions of a terminal cell.
+    pub fn cell_pixel_size(&self) -> (usize, usize) {
+        (self.font.cell_width(), self.font.cell_height())
+    }
+
     /// Sets the color of pixels below the last complete terminal row.
     pub fn set_bottom_margin_color(&mut self, color: [u8; 3]) {
         self.bottom_margin_color = Some(color);
@@ -91,9 +96,16 @@ impl RatatuiSmithay {
 
     /// Rebuilds font metrics and clears the pixel buffer for a full repaint.
     pub fn set_font_size(&mut self, font_size: f32) -> Result<()> {
-        let font = FontRenderer::new(font_size, self.font.font_family().to_owned())?;
-        self.font = font;
-        self.resize(self.width, self.height);
+        self.font.set_size(font_size)?;
+        let area = pixels::cell_area(
+            self.width,
+            self.height,
+            self.font.cell_width(),
+            self.font.cell_height(),
+        );
+        self.previous_cells = Buffer::empty(area);
+        self.cursor = None;
+        self.needs_full_redraw = true;
         Ok(())
     }
 
@@ -141,6 +153,7 @@ impl RatatuiSmithay {
             if y >= rows {
                 continue;
             }
+            let mut row_damaged = false;
             for x in 0..cols {
                 let cell = &cells[(x, y)];
                 let cursor_cell = cursor_changed
@@ -167,7 +180,9 @@ impl RatatuiSmithay {
                 .min(cols.saturating_sub(x).max(1));
                 let (foreground, background) = self.colors.cell_colors(cell);
                 let modifiers = cell.modifier;
-                let glyph = if modifiers.contains(Modifier::HIDDEN) {
+                let blank = cell.symbol() == " "
+                    && !modifiers.intersects(Modifier::UNDERLINED | Modifier::CROSSED_OUT);
+                let glyph = if modifiers.contains(Modifier::HIDDEN) || blank {
                     None
                 } else {
                     Some(GlyphKey {
@@ -194,7 +209,10 @@ impl RatatuiSmithay {
                     foreground,
                     background,
                 });
-                pixels::add_row(&mut damaged_rows, y, rows);
+                row_damaged = true;
+            }
+            if row_damaged {
+                damaged_rows.push(y);
             }
         }
 

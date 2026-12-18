@@ -1,0 +1,296 @@
+//! The scratchpad's world coordinates and interaction state.
+
+use super::State;
+use crate::multiplexer::PaneId;
+use anyhow::{Context, Result};
+use rustc_hash::FxHashMap;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use std::time::Instant;
+
+mod camera;
+mod layout;
+mod view;
+
+/// Place equally sized tab groups in a compact grid, centering the last row.
+fn tab_grid_position(
+    index: usize,
+    count: usize,
+    columns: usize,
+    stride_x: f64,
+    stride_y: f64,
+) -> (f64, f64) {
+    let row = index / columns;
+    let column = index % columns;
+    let row_count = (count - row * columns).min(columns);
+    let inset = (columns - row_count) as f64 * stride_x / 2.0;
+    (inset + column as f64 * stride_x, row as f64 * stride_y)
+}
+
+pub(in crate::compositor) const WIDTH: u16 = 64;
+pub(in crate::compositor) const HEIGHT: u16 = 20;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(in crate::compositor) enum Target {
+    Terminal(PaneId),
+    App(WlSurface),
+}
+
+pub(in crate::compositor) struct CanvasItem {
+    pub(in crate::compositor) target: Target,
+    pub(in crate::compositor) x: f64,
+    pub(in crate::compositor) y: f64,
+    pub(in crate::compositor) width: u16,
+    pub(in crate::compositor) height: u16,
+    pub(in crate::compositor) from: (f64, f64, u16, u16),
+    pub(in crate::compositor) moved: bool,
+}
+
+pub(in crate::compositor) enum Drag {
+    Pan { button: u32 },
+    Item { target: Target, changed: bool },
+}
+
+pub(super) struct CameraAnimation {
+    start: Instant,
+    from_center: (f64, f64),
+    to_center: (f64, f64),
+    from_font: f32,
+    to_font: f32,
+}
+
+#[derive(Default)]
+pub(in crate::compositor) struct Canvas {
+    pub(in crate::compositor) items: Vec<CanvasItem>,
+    saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
+    pub(in crate::compositor) visible: bool,
+    pub(in crate::compositor) transition: Option<(Instant, bool)>,
+    pub(super) layout_dirty: bool,
+    pub(super) camera_animation: Option<CameraAnimation>,
+    overview_font_size: Option<f32>,
+    pub(in crate::compositor) mux_font_size: f32,
+    pub(in crate::compositor) canvas_font_size: f32,
+    pub(in crate::compositor) original_app_focus: Option<WlSurface>,
+    pub(in crate::compositor) original_terminal_on_top: bool,
+    pub(in crate::compositor) exit_focus: Option<Target>,
+    pub(in crate::compositor) layout_size: (u16, u16),
+    pub(in crate::compositor) x: f64,
+    pub(in crate::compositor) y: f64,
+    pub(in crate::compositor) focus: Option<Target>,
+    pub(in crate::compositor) selected: Option<Target>,
+    pub(in crate::compositor) drag: Option<Drag>,
+    pub(in crate::compositor) last_click: Option<(Instant, Target)>,
+    pub(in crate::compositor) last_blank_click: Option<(Instant, (f64, f64))>,
+    pub(in crate::compositor) pointer_to_app: rustc_hash::FxHashSet<u32>,
+    pub(super) pending_zoom: f32,
+    pub(super) zoom_anchor: (f64, f64),
+    pub(super) last_zoom_input: Option<Instant>,
+    pub(super) last_zoom_frame: Option<Instant>,
+    pub(super) app_resize_deferred: bool,
+}
+
+impl Canvas {
+    pub(super) fn forget(&mut self, target: &Target) {
+        self.items.retain(|item| &item.target != target);
+        if let Target::Terminal(id) = target {
+            self.saved.remove(id);
+        }
+        if self.focus.as_ref() == Some(target) {
+            self.focus = None;
+        }
+        if self.selected.as_ref() == Some(target) {
+            self.selected = None;
+        }
+        if self
+            .last_click
+            .as_ref()
+            .is_some_and(|(_, previous)| previous == target)
+        {
+            self.last_click = None;
+        }
+        if matches!(&self.drag, Some(Drag::Item { target: dragged, .. }) if dragged == target) {
+            self.drag = None;
+        }
+        if self.exit_focus.as_ref() == Some(target) {
+            self.exit_focus = None;
+        }
+    }
+
+    pub(in crate::compositor) fn geometry(&self, item: &CanvasItem) -> (f64, f64, u16, u16) {
+        let Some((start, _)) = self.transition else {
+            return (item.x, item.y, item.width, item.height);
+        };
+        let t = (start.elapsed().as_secs_f64() / 0.26).clamp(0.0, 1.0);
+        let t = t * t * (3.0 - 2.0 * t);
+        let lerp = |a: f64, b: f64| a + (b - a) * t;
+        (
+            lerp(item.from.0, item.x),
+            lerp(item.from.1, item.y),
+            lerp(f64::from(item.from.2), f64::from(item.width))
+                .round()
+                .max(1.0) as u16,
+            lerp(f64::from(item.from.3), f64::from(item.height))
+                .round()
+                .max(1.0) as u16,
+        )
+    }
+    pub(in crate::compositor) fn item(&self, target: &Target) -> Option<&CanvasItem> {
+        self.items.iter().find(|item| &item.target == target)
+    }
+    pub(in crate::compositor) fn at(
+        &self,
+        x: f64,
+        y: f64,
+        windows: &[(WlSurface, PaneId)],
+    ) -> Option<Target> {
+        self.items
+            .iter()
+            .rev()
+            .filter(|item| matches!(item.target, Target::App(_)))
+            .chain(
+                self.items
+                    .iter()
+                    .rev()
+                    .filter(|item| matches!(item.target, Target::Terminal(_))),
+            )
+            .find(|item| {
+                if let Target::App(surface) = &item.target
+                    && windows
+                        .iter()
+                        .find(|(window, _)| window == surface)
+                        .is_some_and(|(_, pane)| self.focus == Some(Target::Terminal(*pane)))
+                {
+                    return false;
+                }
+                let (left, top, width, height) = self.geometry(item);
+                x >= left.floor()
+                    && y >= top.floor()
+                    && x < left.floor() + f64::from(width)
+                    && y < top.floor() + f64::from(height)
+            })
+            .map(|item| item.target.clone())
+    }
+}
+
+impl State {
+    /// Whether a pane's terminal can affect the current canvas frame.
+    pub(super) fn canvas_terminal_visible(&self, pane: PaneId) -> bool {
+        if self.canvas.transition.is_some() {
+            return true;
+        }
+        if self.canvas.focus != Some(Target::Terminal(pane))
+            && self.window_panes.iter().any(|(_, id)| *id == pane)
+        {
+            return false;
+        }
+        let Some(item) = self.canvas.item(&Target::Terminal(pane)) else {
+            return false;
+        };
+        let (x, y, width, height) = self.canvas.geometry(item);
+        let (cols, rows) = self.terminal_size();
+        let (left, top) = (self.canvas.x.floor(), self.canvas.y.floor());
+        x.floor() < left + f64::from(cols)
+            && y.floor() < top + f64::from(rows)
+            && x.floor() + f64::from(width) > left
+            && y.floor() + f64::from(height) > top
+    }
+
+    /// Apply accumulated wheel input at most once per display frame.
+    pub(super) fn update_canvas_zoom(&mut self) -> Result<()> {
+        let now = Instant::now();
+        let ready = self
+            .canvas
+            .last_zoom_frame
+            .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16));
+        if ready && self.canvas.pending_zoom != 0.0 {
+            let amount = std::mem::take(&mut self.canvas.pending_zoom);
+            let anchor = self.canvas.zoom_anchor;
+            let before = self.canvas_point(anchor);
+            let changed = self
+                .terminal_renderer
+                .as_mut()
+                .context("terminal renderer not initialized")?
+                .adjust_canvas_font_size(amount)?;
+            if changed {
+                let after = self.canvas_point(anchor);
+                self.canvas.x += before.0 - after.0;
+                self.canvas.y += before.1 - after.1;
+                self.canvas.app_resize_deferred = true;
+                self.update_canvas_placements(false)?;
+                self.request_redraw();
+            }
+            self.canvas.last_zoom_frame = Some(now);
+        }
+        if self.canvas.app_resize_deferred
+            && self.canvas.pending_zoom == 0.0
+            && self.canvas.last_zoom_input.is_some_and(|last| {
+                now.duration_since(last) >= std::time::Duration::from_millis(120)
+            })
+        {
+            self.canvas.app_resize_deferred = false;
+            self.update_canvas_placements(true)?;
+            self.request_redraw();
+        }
+        Ok(())
+    }
+    pub(super) fn canvas_app_bounds(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<(
+        (i32, i32),
+        smithay::utils::Size<i32, smithay::utils::Logical>,
+    )> {
+        let item = self.canvas.item(&Target::App(surface.clone()))?;
+        let (item_x, item_y, item_width, item_height) = self.canvas.geometry(item);
+        let (cw, ch) = self.canvas_cell_size()?;
+        let x = (item_x.floor() - self.canvas.x.floor()) * cw;
+        let y = (item_y.floor() - self.canvas.y.floor()) * ch;
+        Some((
+            (x.round() as i32, y.round() as i32),
+            (
+                (f64::from(item_width) * cw).round() as i32,
+                (f64::from(item_height) * ch).round() as i32,
+            )
+                .into(),
+        ))
+    }
+    pub(super) fn canvas_focus(&mut self, target: Option<Target>) {
+        self.shell_key_repeat = None;
+        self.canvas.focus = target.clone();
+        match target {
+            Some(Target::Terminal(id)) => {
+                if let Some(mux) = &mut self.multiplexer {
+                    mux.select_pane_anywhere(id);
+                }
+                self.set_app_focus(None);
+            }
+            Some(Target::App(surface)) => {
+                if let Some(id) = self.window_pane_id(&surface)
+                    && let Some(mux) = &mut self.multiplexer
+                {
+                    mux.select_pane_anywhere(id);
+                }
+                self.set_app_focus(Some(surface));
+            }
+            None => self.set_app_focus(None),
+        }
+    }
+
+    /// Return cell dimensions in output logical coordinates.
+    fn canvas_cell_size(&self) -> Option<(f64, f64)> {
+        let size = self.space.output_geometry(self.output.as_ref()?)?.size;
+        let (width, height) = self.terminal_renderer.as_ref()?.cell_pixel_size();
+        Some((
+            width as f64 * f64::from(size.w.max(1)) / f64::from(self.output_size.0.max(1)),
+            height as f64 * f64::from(size.h.max(1)) / f64::from(self.output_size.1.max(1)),
+        ))
+    }
+
+    /// Convert logical pixels to canvas cells. Fractional pan is retained.
+    pub(super) fn canvas_point(&self, location: (f64, f64)) -> (f64, f64) {
+        let (width, height) = self.canvas_cell_size().unwrap_or((1.0, 1.0));
+        (
+            self.canvas.x.floor() + location.0 / width,
+            self.canvas.y.floor() + location.1 / height,
+        )
+    }
+}

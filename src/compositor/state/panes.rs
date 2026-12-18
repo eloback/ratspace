@@ -2,22 +2,7 @@
 
 use anyhow::{Context, Result};
 use ratatui::layout::Rect;
-use smithay::{
-    backend::renderer::{
-        ImportAll, Renderer,
-        element::{
-            AsRenderElements,
-            surface::WaylandSurfaceRenderElement,
-            utils::{
-                ConstrainAlign, ConstrainScaleBehavior, CropRenderElement, RelocateRenderElement,
-                RescaleRenderElement, constrain_as_render_elements,
-            },
-        },
-    },
-    desktop::Window,
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle, Scale, Size},
-};
+use smithay::utils::{Logical, Size};
 
 use crate::{
     multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId, SplitAxis},
@@ -26,145 +11,9 @@ use crate::{
 };
 
 use super::super::renderer::{FONT_SIZE_STEP, tab_positions};
-use super::{PaneTransition, State};
-
-/// App surface elements scaled and clipped to their assigned pane.
-pub(crate) type PaneWindowRenderElement<R> =
-    CropRenderElement<RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>;
+use super::State;
 
 impl State {
-    /// Captures current pane rectangles before a split, tab, or layout change.
-    pub(super) fn begin_pane_animation(&mut self) {
-        self.pending_pane_geometry = Some(self.pane_arrangement().into_iter().collect());
-    }
-
-    /// Builds short eased rectangle transitions from the captured to target layout.
-    pub(super) fn finish_pane_animation(&mut self) {
-        if self.multiplexer.is_none() {
-            return;
-        }
-        let (cols, rows) = self.terminal_size();
-        let target = self.target_pane_arrangement();
-        let old = self.pending_pane_geometry.take().unwrap_or_default();
-        let center = Rect::new(cols / 2, rows.saturating_sub(1) / 2, 0, 0);
-        let now = std::time::Instant::now();
-        if self.last_pane_animation_frame.is_none() {
-            self.last_pane_animation_frame = Some(now);
-        }
-        self.pane_animations = target
-            .into_iter()
-            .map(|(id, to)| {
-                (
-                    id,
-                    PaneTransition {
-                        from: old.get(&id).copied().unwrap_or(center),
-                        to,
-                        started: now,
-                    },
-                )
-            })
-            .collect();
-    }
-
-    /// Advances pane animation frames and redraws while a transition is active.
-    pub(in crate::compositor) fn animate_panes(&mut self) -> Result<()> {
-        if self.pane_animations.is_empty() {
-            self.last_pane_animation_frame = None;
-            return Ok(());
-        }
-        let now = std::time::Instant::now();
-        let frame_interval = std::time::Duration::from_millis(16);
-        if self
-            .last_pane_animation_frame
-            .is_some_and(|last| now.duration_since(last) < frame_interval)
-        {
-            return Ok(());
-        }
-        self.last_pane_animation_frame = Some(now);
-        if self.pane_animations.values().all(|animation| {
-            now.duration_since(animation.started) >= std::time::Duration::from_millis(220)
-        }) {
-            self.pane_animations.clear();
-            self.last_pane_animation_frame = None;
-        }
-        self.redraw_terminal()?;
-        self.request_redraw();
-        Ok(())
-    }
-
-    pub(super) fn pane_arrangement(&self) -> Vec<(PaneId, Rect)> {
-        if self.multiplexer.is_none() {
-            return Vec::new();
-        }
-        self.target_pane_arrangement()
-            .into_iter()
-            .map(|(id, target)| {
-                let Some(animation) = self.pane_animations.get(&id) else {
-                    return (id, target);
-                };
-                let t = (animation.started.elapsed().as_secs_f32() / 0.22).clamp(0.0, 1.0);
-                let eased = 1.0 - (1.0 - t).powi(3);
-                let lerp = |from: u16, to: u16| {
-                    (f32::from(from) + (f32::from(to) - f32::from(from)) * eased)
-                        .round()
-                        .max(0.0) as u16
-                };
-                (
-                    id,
-                    Rect::new(
-                        lerp(animation.from.x, animation.to.x),
-                        lerp(animation.from.y, animation.to.y),
-                        lerp(animation.from.width, animation.to.width),
-                        lerp(animation.from.height, animation.to.height),
-                    ),
-                )
-            })
-            .collect()
-    }
-
-    fn target_pane_arrangement(&self) -> Vec<(PaneId, Rect)> {
-        let Some(multiplexer) = &self.multiplexer else {
-            return Vec::new();
-        };
-        let (cols, rows) = self.terminal_size();
-        let mut arrangement = multiplexer.arrange(Rect::new(0, 0, cols, rows));
-        if let Some(source) = self.dragged_pane {
-            if multiplexer.pane_is_floating(source) {
-                if let Some(preview) = self.drag_preview_area
-                    && let Some((_, area)) =
-                        arrangement.iter_mut().find(|(pane, _)| *pane == source)
-                {
-                    area.x = preview.x;
-                    area.y = preview.y;
-                }
-            } else if let Some(target) = self.drag_target_pane
-                && source != target
-            {
-                let source_area = arrangement
-                    .iter()
-                    .find(|(pane, _)| *pane == source)
-                    .map(|(_, area)| *area);
-                let target_area = arrangement
-                    .iter()
-                    .find(|(pane, _)| *pane == target)
-                    .map(|(_, area)| *area);
-                if let (Some(source_area), Some(target_area)) = (source_area, target_area) {
-                    if let Some((_, area)) =
-                        arrangement.iter_mut().find(|(pane, _)| *pane == source)
-                    {
-                        *area = target_area;
-                    }
-                    if let Some((_, area)) =
-                        arrangement.iter_mut().find(|(pane, _)| *pane == target)
-                    {
-                        *area = source_area;
-                    }
-                }
-            }
-        }
-        arrangement
-    }
-
     /// Applies a configured terminal font-size action and resizes pane contents.
     pub(super) fn change_font_size(&mut self, action: MultiplexerAction) -> Result<()> {
         let renderer = self
@@ -186,6 +35,10 @@ impl State {
 
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
+        if self.canvas.visible {
+            self.update_canvas_zoom()?;
+            self.animate_canvas()?;
+        }
         if self.app_focus.is_none() {
             let now = std::time::Instant::now();
             let repeat_event = self.shell_key_repeat.as_mut().and_then(|repeat| {
@@ -224,6 +77,7 @@ impl State {
             .flatten()
             .collect();
         for pane_id in pane_ids {
+            let visible = !self.canvas.visible || self.canvas_terminal_visible(pane_id);
             loop {
                 let output = {
                     let Some(pane) = self
@@ -245,11 +99,13 @@ impl State {
                             .and_then(|multiplexer| multiplexer.pane_mut(pane_id))
                             .context("pane disappeared")?
                             .process_output(&bytes)?;
-                        changed = true;
+                        changed |= visible;
                     }
                     OutputPoll::Empty => break,
                     OutputPoll::Closed => {
                         let closed_pane_id = pane_id;
+                        self.canvas
+                            .forget(&super::canvas::Target::Terminal(closed_pane_id));
                         let previous_active =
                             self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
                         self.begin_pane_animation();
@@ -286,6 +142,9 @@ impl State {
         }
         if changed {
             if layout_changed {
+                if self.canvas.visible {
+                    self.sync_canvas_layout();
+                }
                 self.resize_terminal()?;
             } else {
                 self.redraw_terminal()?;
@@ -308,6 +167,19 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
+        if self.canvas.visible {
+            let hidden: Vec<_> = self
+                .window_panes
+                .iter()
+                .map(|(_, id)| *id)
+                .filter(|id| self.canvas.focus != Some(super::canvas::Target::Terminal(*id)))
+                .collect();
+            return self
+                .terminal_renderer
+                .as_mut()
+                .context("terminal renderer not initialized")?
+                .draw_canvas(&self.canvas, multiplexer, &hidden);
+        }
         let pane_areas = self.pane_arrangement();
         let panes: Vec<_> = pane_areas
             .into_iter()
@@ -349,6 +221,9 @@ impl State {
 
     /// Resizes every pane's VT screen and PTY to match its styled content area.
     pub(in crate::compositor) fn resize_terminal(&mut self) -> Result<()> {
+        if self.canvas.visible {
+            return self.update_canvas_placements(true);
+        }
         let (cols, rows) = self.terminal_size();
         let pane_areas = self
             .multiplexer
@@ -451,114 +326,6 @@ impl State {
             }
         }
         None
-    }
-
-    /// Renders each app and its popups contained within its assigned pane.
-    pub(crate) fn render_window_elements<R>(
-        &self,
-        renderer: &mut R,
-        output_scale: f64,
-    ) -> Vec<PaneWindowRenderElement<R>>
-    where
-        R: Renderer + ImportAll,
-        R::TextureId: Clone + 'static,
-        Window: AsRenderElements<R, RenderElement = WaylandSurfaceRenderElement<R>>,
-    {
-        let scale = Scale::from(output_scale);
-        let mut elements = Vec::new();
-        let mut windows: Vec<_> = self.space.elements().rev().cloned().collect();
-        windows.sort_by_key(|window| {
-            let is_floating = window
-                .toplevel()
-                .and_then(|toplevel| self.window_pane_id(toplevel.wl_surface()))
-                .is_some_and(|pane| {
-                    self.multiplexer
-                        .as_ref()
-                        .is_some_and(|multiplexer| multiplexer.pane_is_floating(pane))
-                });
-            !is_floating
-        });
-        for window in windows {
-            let Some(surface) = window
-                .toplevel()
-                .map(|toplevel| toplevel.wl_surface().clone())
-            else {
-                continue;
-            };
-            let Some(pane_id) = self.window_pane_id(&surface) else {
-                continue;
-            };
-            if !self
-                .multiplexer
-                .as_ref()
-                .is_some_and(|multiplexer| multiplexer.pane_is_visible(pane_id))
-            {
-                continue;
-            }
-            let Some((pane_location, pane_size)) = self.pane_bounds(pane_id) else {
-                continue;
-            };
-            let bounds = window.bbox();
-            if bounds.size.w <= 0 || bounds.size.h <= 0 || pane_size.w <= 0 || pane_size.h <= 0 {
-                continue;
-            }
-
-            let pane_location = Point::<i32, Logical>::from(pane_location);
-            let pane_location_physical = pane_location.to_physical_precise_round(scale);
-            let pane_size_physical = pane_size.to_physical_precise_round(scale);
-            let constrain = Rectangle::new(pane_location_physical, pane_size_physical);
-            // Use the full surface-tree bounds so client-side decorations and
-            // subsurfaces are included when fitting the window into its pane.
-            let reference = bounds.to_physical_precise_round(scale);
-            let render_location = (pane_location - bounds.loc).to_physical_precise_round(scale);
-            let scale_behavior = ConstrainScaleBehavior::Fit;
-
-            elements.extend(constrain_as_render_elements::<
-                R,
-                Window,
-                PaneWindowRenderElement<R>,
-            >(
-                &window,
-                renderer,
-                render_location,
-                1.0,
-                constrain,
-                reference,
-                scale_behavior,
-                ConstrainAlign::CENTER,
-                scale,
-            ));
-        }
-        elements
-    }
-
-    /// Finds the pane assigned to a Wayland surface.
-    pub(super) fn window_pane_id(&self, surface: &WlSurface) -> Option<PaneId> {
-        self.window_panes
-            .iter()
-            .find_map(|(window, pane_id)| (window == surface).then_some(*pane_id))
-    }
-
-    /// Moves and resizes each application window to cover its assigned pane.
-    fn update_window_placements(&mut self) {
-        let windows: Vec<_> = self.space.elements().cloned().collect();
-        for window in windows {
-            let Some(surface) = window
-                .toplevel()
-                .map(|toplevel| toplevel.wl_surface().clone())
-            else {
-                continue;
-            };
-            let Some(pane_id) = self.window_pane_id(&surface) else {
-                continue;
-            };
-            let Some((location, size)) = self.pane_bounds_target(pane_id) else {
-                continue;
-            };
-            self.space.map_element(window.clone(), location, false);
-            super::xdg_shell::resize_toplevel(&window, size);
-        }
-        self.space.refresh();
     }
 
     pub(super) fn pane_bounds_target(
@@ -719,7 +486,7 @@ impl State {
         Ok(())
     }
 
-    fn focused_window_for_active_pane(
+    pub(super) fn focused_window_for_active_pane(
         &self,
     ) -> Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> {
         let active = self.multiplexer.as_ref()?.active_pane_id();

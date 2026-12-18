@@ -20,6 +20,10 @@ pub(crate) struct Pane {
 }
 
 impl Pane {
+    pub(crate) fn process_id(&self) -> Option<u32> {
+        self.pty.process_id()
+    }
+
     /// Starts a shell and creates its terminal state at the requested size.
     pub(crate) fn new(
         cols: u16,
