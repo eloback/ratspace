@@ -8,7 +8,8 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
-            DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmNode, NodeType,
+            DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmError, DrmEvent, DrmNode, NodeType,
+            compositor::{FrameError, RenderFrameError},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
         },
@@ -348,7 +349,8 @@ impl TtyOutput {
                 DrmEvent::VBlank(crtc) => {
                     let output = {
                         let mut backend = drm_backend.borrow_mut();
-                        if crtc != backend.crtc || !backend.frame_pending {
+                        if crtc != backend.crtc || !backend.frame_pending || !backend.session_active
+                        {
                             return;
                         }
                         if let Err(error) = backend.drm_output.frame_submitted() {
@@ -409,6 +411,7 @@ impl TtyOutput {
                         }
                         backend.frame_pending = false;
                     }
+                    backend.drm_output.reset_buffers();
                     backend.session_active = true;
                     drop(backend);
                     Self::request_redraw(&redraw_handle, &redraw_backend);
@@ -620,15 +623,22 @@ impl TtyBackend {
             elements.extend(terminal_element);
         }
 
-        let frame = self
-            .drm_output
-            .render_frame(
-                &mut self.renderer,
-                &elements,
-                OUTPUT_CLEAR_COLOR,
-                smithay::backend::drm::compositor::FrameFlags::empty(),
-            )
-            .map_err(|error| anyhow!("render DRM frame: {error:?}"))?;
+        let frame = match self.drm_output.render_frame(
+            &mut self.renderer,
+            &elements,
+            OUTPUT_CLEAR_COLOR,
+            smithay::backend::drm::compositor::FrameFlags::empty(),
+        ) {
+            Ok(frame) => frame,
+            Err(RenderFrameError::PrepareFrame(FrameError::DrmError(DrmError::Access(error))))
+                if error.source.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                self.session_active = false;
+                self.needs_redraw = true;
+                return Ok(());
+            }
+            Err(error) => return Err(anyhow!("render DRM frame: {error:?}")),
+        };
         if frame.is_empty {
             drop(frame);
             state.send_frame_callbacks(&self.output);
@@ -644,9 +654,18 @@ impl TtyBackend {
                 .context("wait for DRM frame rendering")?;
         }
         drop(frame);
-        self.drm_output
-            .queue_frame(())
-            .map_err(|error| anyhow!("queue DRM frame: {error:?}"))?;
+        match self.drm_output.queue_frame(()) {
+            Ok(()) => {}
+            Err(FrameError::DrmError(DrmError::Access(error)))
+                if error.source.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                // DRM master can be revoked before libseat delivers PauseSession.
+                self.session_active = false;
+                self.needs_redraw = true;
+                return Ok(());
+            }
+            Err(error) => return Err(anyhow!("queue DRM frame: {error:?}")),
+        }
         self.frame_pending = true;
         Ok(())
     }
