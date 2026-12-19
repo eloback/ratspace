@@ -20,7 +20,7 @@ impl State {
         let (cols, rows) = self.terminal_size();
         let target = self.target_pane_arrangement();
         let old = self.pending_pane_geometry.take().unwrap_or_default();
-        let center = Rect::new(cols / 2, rows.saturating_sub(1) / 2, 0, 0);
+        let center = Rect::new(cols / 2, rows / 2, 0, 0);
         let now = std::time::Instant::now();
         if self.last_pane_animation_frame.is_none() {
             self.last_pane_animation_frame = Some(now);

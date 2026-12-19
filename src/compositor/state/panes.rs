@@ -35,6 +35,12 @@ impl State {
 
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
+        if self
+            .leader_pressed_at
+            .is_some_and(|start| start.elapsed().as_millis() < 180)
+        {
+            self.request_redraw();
+        }
         if self.canvas.visible {
             self.update_canvas_zoom()?;
             self.animate_canvas()?;
@@ -167,6 +173,16 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
+        if self.leader_pressed_at.is_some() {
+            let tabs: Vec<_> = multiplexer
+                .tabs()
+                .map(|(index, name)| (index, name.to_owned()))
+                .collect();
+            self.terminal_renderer
+                .as_mut()
+                .context("terminal renderer not initialized")?
+                .draw_tabs(&tabs, multiplexer.active_tab_index(), self.output_size.0)?;
+        }
         if self.canvas.visible {
             let hidden: Vec<_> = self
                 .window_panes
@@ -189,10 +205,6 @@ impl State {
                     .map(|pane| (id, pane.terminal().screen(), pane_area))
             })
             .collect();
-        let tabs: Vec<_> = multiplexer
-            .tabs()
-            .map(|(index, name)| (index, name.to_owned()))
-            .collect();
         let active_pane = multiplexer.active_pane_id();
         let floating_panes: Vec<_> = multiplexer.floating_pane_ids().collect();
         let mut hidden_panes = Vec::new();
@@ -214,8 +226,6 @@ impl State {
                 &hidden_panes,
                 self.dragged_pane,
                 cursor_pane,
-                &tabs,
-                multiplexer.active_tab_index(),
             )
     }
 
@@ -306,16 +316,14 @@ impl State {
     pub(super) fn tab_at_pointer(&self, location: (f64, f64)) -> Option<usize> {
         let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
-        let output_size = self.space.output_geometry(output)?.size;
-        let (cols, rows) = self.terminal_size();
-        if output_size.w <= 0 || output_size.h <= 0 || cols == 0 || rows == 0 {
+        let (_, (_, height), _) = self.tab_overlay()?;
+        let scale = output.current_scale().fractional_scale();
+        if location.1 * scale < f64::from(self.output_size.1) - height as f64 {
             return None;
         }
-        let col = (location.0 / f64::from(output_size.w) * f64::from(cols)).floor() as u16;
-        let row = (location.1 / f64::from(output_size.h) * f64::from(rows)).floor() as u16;
-        if row != rows.saturating_sub(1) {
-            return None;
-        }
+        let cell_width = self.terminal_renderer.as_ref()?.tab_cell_width();
+        let col = (location.0 * scale / cell_width as f64).floor() as u16;
+        let cols = self.terminal_renderer.as_ref()?.tab_budget();
         let tabs: Vec<_> = multiplexer
             .tabs()
             .map(|(index, name)| (index, name.to_owned()))
@@ -406,7 +414,7 @@ impl State {
     /// Starts a shell in a new tab and selects the tab.
     pub(super) fn create_tab(&mut self) -> Result<()> {
         let (cols, rows) = self.terminal_size();
-        let area = Rect::new(0, 0, cols, rows.saturating_sub(1));
+        let area = Rect::new(0, 0, cols, rows);
         let content_area = self.pane_style.inner_area(area);
         if content_area.width == 0 || content_area.height == 0 {
             return Ok(());

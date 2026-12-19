@@ -425,14 +425,18 @@ impl TtyBackend {
             self.output.current_scale().fractional_scale(),
         );
         let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
+            let source_size = state.terminal_source_size();
+            let logical_size = state
+                .output_geometry_size(&self.output)
+                .context("output is not mapped in the desktop space")?;
             Some(OutputElement::Terminal(
                 MemoryRenderBufferRenderElement::from_buffer(
                     &mut self.renderer,
                     (0.0, 0.0),
                     terminal_pixels,
                     None,
-                    None,
-                    None,
+                    Some(smithay::utils::Rectangle::from_size(source_size.into())),
+                    Some(logical_size),
                     Kind::Unspecified,
                 )
                 .context("upload terminal buffer to DRM output")?,
@@ -440,6 +444,32 @@ impl TtyBackend {
         } else {
             None
         };
+        if let Some((pixels, (width, height), opacity)) = state.tab_overlay() {
+            let physical = self
+                .output
+                .current_mode()
+                .context("output has no current mode")?
+                .size;
+            let scale = self.output.current_scale().fractional_scale();
+            let size = (
+                (width as f64 / scale).ceil() as i32,
+                (height as f64 / scale).ceil() as i32,
+            );
+            elements.push(OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    &mut self.renderer,
+                    (0.0, f64::from(physical.h) - height as f64),
+                    pixels,
+                    Some(opacity),
+                    Some(smithay::utils::Rectangle::from_size(
+                        (width as f64, height as f64).into(),
+                    )),
+                    Some(size.into()),
+                    Kind::Unspecified,
+                )
+                .context("upload workspace overlay")?,
+            ));
+        }
         // Render elements are front-to-back, so place the terminal first when it is on top.
         if state.terminal_on_top() {
             elements.extend(terminal_element);

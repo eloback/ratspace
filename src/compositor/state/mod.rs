@@ -122,6 +122,7 @@ pub(crate) struct State {
     canvas_bindings: Vec<compositor_input::KeyBinding>,
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
+    leader_pressed_at: Option<Instant>,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
     /// Environment variables passed to every shell pane.
@@ -263,6 +264,7 @@ impl State {
             multiplexer_bindings,
             canvas_bindings: compositor_input::resolve_multiplexer_bindings(canvas_keys, leader)?,
             mouse_drag_leader,
+            leader_pressed_at: None,
             pane_style,
             environment: config.env.clone(),
             multiplexer: None,
@@ -374,6 +376,31 @@ impl State {
         self.terminal_renderer
             .as_ref()
             .map(TerminalRenderer::pixels)
+    }
+
+    /// Pixel area occupied by the terminal grid before mapping it to the output.
+    pub(crate) fn terminal_source_size(&self) -> (f64, f64) {
+        if self.canvas.visible {
+            return (f64::from(self.output_size.0), f64::from(self.output_size.1));
+        }
+        let Some(renderer) = self.terminal_renderer.as_ref() else {
+            return (f64::from(self.output_size.0), f64::from(self.output_size.1));
+        };
+        let (cols, rows) = renderer.cell_size();
+        let (width, height) = renderer.cell_pixel_size();
+        (
+            (usize::from(cols) * width).min(self.output_size.0 as usize) as f64,
+            (usize::from(rows) * height).min(self.output_size.1 as usize) as f64,
+        )
+    }
+
+    /// The workspace overlay, its physical size, and fade-in opacity.
+    pub(crate) fn tab_overlay(&self) -> Option<(&MemoryRenderBuffer, (usize, usize), f32)> {
+        let started = self.leader_pressed_at?;
+        let renderer = self.terminal_renderer.as_ref()?;
+        let (buffer, size) = renderer.tab_pixels();
+        let opacity = (started.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
+        Some((buffer, size, opacity))
     }
 
     /// Returns the logical size of an output mapped into the compositor space.

@@ -82,7 +82,7 @@ impl State {
                         return None;
                     }
                     if event.state() == ButtonState::Pressed
-                        && !leader_down
+                        && leader_down
                         && let Some(tab) = self.tab_at_pointer(location)
                     {
                         self.mouse_tab_press = true;
@@ -404,13 +404,13 @@ impl State {
         let col = (location.0 / f64::from(output_size.w) * f64::from(cols)).floor() as u16;
         let row = (location.1 / f64::from(output_size.h) * f64::from(rows)).floor() as u16;
         let width = source_area.width.min(cols).max(1);
-        let height = source_area.height.min(rows.saturating_sub(1)).max(1);
+        let height = source_area.height.min(rows).max(1);
         let x = col
             .saturating_sub(width / 2)
             .min(cols.saturating_sub(width));
         let y = row
             .saturating_sub(height / 2)
-            .min(rows.saturating_sub(1).saturating_sub(height));
+            .min(rows.saturating_sub(height));
         Some(ratatui::layout::Rect::new(x, y, width, height))
     }
 }

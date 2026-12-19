@@ -448,7 +448,6 @@ impl Multiplexer {
 
 impl Tab {
     fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
-        let area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
         let ids = self.layout.pane_ids();
         let tiled: Vec<_> = ids
             .iter()

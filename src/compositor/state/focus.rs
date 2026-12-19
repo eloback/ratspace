@@ -145,6 +145,19 @@ impl State {
             serial,
             time,
             |state, modifiers, sym| {
+                let leader = state.mouse_drag_leader;
+                let down = (!leader.contains(crossterm::event::KeyModifiers::CONTROL)
+                    || modifiers.ctrl)
+                    && (!leader.contains(crossterm::event::KeyModifiers::ALT) || modifiers.alt)
+                    && (!leader.contains(crossterm::event::KeyModifiers::SHIFT) || modifiers.shift)
+                    && (!leader.contains(crossterm::event::KeyModifiers::SUPER) || modifiers.logo);
+                if down != state.leader_pressed_at.is_some() {
+                    state.leader_pressed_at = down.then(std::time::Instant::now);
+                    if let Err(error) = state.redraw_terminal() {
+                        state.stop_with_error(error);
+                    }
+                    state.request_redraw();
+                }
                 // Consume the release for any shortcut press intercepted earlier.
                 if key_state == KeyState::Released && state.suppressed_keys.remove(&key_code) {
                     return FilterResult::Intercept(());

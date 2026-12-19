@@ -96,6 +96,10 @@ fn draw_canvas_frame(
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
+    tab_renderer: RatatuiSmithay,
+    tab_cache: Option<(Vec<(usize, String)>, usize, i32)>,
+    tab_width: usize,
+    tab_budget: u16,
     cells: RatatuiBuffer,
     palette: Palette,
     pane_style: PaneStyle,
@@ -239,10 +243,22 @@ impl TerminalRenderer {
             palette.background_rgb(),
         )?;
         renderer.set_bottom_margin_color(palette.background_rgb());
+        let tab_renderer = RatatuiSmithay::new(
+            width,
+            height,
+            font.size,
+            &font.family,
+            palette.foreground_rgb(),
+            [28, 35, 44],
+        )?;
         let cells = RatatuiBuffer::empty(Self::area(&renderer));
 
         Ok(Self {
             renderer,
+            tab_renderer,
+            tab_cache: None,
+            tab_width: 0,
+            tab_budget: 0,
             cells,
             palette,
             pane_style,
@@ -314,8 +330,6 @@ impl TerminalRenderer {
         hidden_panes: &[PaneId],
         grabbed_pane: Option<PaneId>,
         cursor_pane: Option<PaneId>,
-        tabs: &[(usize, String)],
-        active_tab: usize,
     ) -> Result<()> {
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
@@ -371,28 +385,6 @@ impl TerminalRenderer {
         hidden_rows.dedup();
         self.palette.resolve_rows(&mut self.cells, &hidden_rows);
 
-        if area.height > 0 {
-            let y = area.height - 1;
-            self.cells.set_style(
-                Rect::new(0, y, area.width, 1),
-                Style::default().bg(Color::Rgb(28, 35, 44)),
-            );
-            for (index, start, width) in tab_positions(tabs, active_tab, area.width) {
-                let Some((_, name)) = tabs.iter().find(|(tab, _)| *tab == index) else {
-                    continue;
-                };
-                let style = if index == active_tab {
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Rgb(71, 100, 120))
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(Color::Rgb(150, 165, 180))
-                };
-                self.cells
-                    .set_stringn(start, y, format!(" {name} "), usize::from(width), style);
-            }
-        }
         let cursor = cursor_pane.and_then(|active| {
             panes
                 .iter()
@@ -403,6 +395,64 @@ impl TerminalRenderer {
         });
         self.renderer.draw(&self.cells, &changed_rows, cursor)?;
         Ok(())
+    }
+
+    /// Render the compact workspace overlay into its own buffer.
+    pub(super) fn draw_tabs(
+        &mut self,
+        tabs: &[(usize, String)],
+        active: usize,
+        output_width: i32,
+    ) -> Result<()> {
+        if self
+            .tab_cache
+            .as_ref()
+            .is_some_and(|(old_tabs, old_active, old_width)| {
+                old_tabs == tabs && *old_active == active && *old_width == output_width
+            })
+        {
+            return Ok(());
+        }
+        self.tab_cache = Some((tabs.to_vec(), active, output_width));
+        let (cell_width, cell_height) = self.tab_renderer.cell_pixel_size();
+        let max_cols = (output_width.max(1) as usize / cell_width).min(u16::MAX as usize) as u16;
+        self.tab_budget = max_cols;
+        let positions = tab_positions(tabs, active, self.tab_budget);
+        let cols = positions.last().map_or(1, |(_, x, width)| x + width);
+        self.tab_width = usize::from(cols) * cell_width;
+        self.tab_renderer
+            .resize((usize::from(cols) * cell_width) as i32, cell_height as i32);
+        let mut cells = RatatuiBuffer::empty(Self::area(&self.tab_renderer));
+        for (index, start, width) in positions {
+            let Some((_, name)) = tabs.iter().find(|(tab, _)| *tab == index) else {
+                continue;
+            };
+            let style = if index == active {
+                Style::default()
+                    .fg(Color::White)
+                    .bg(Color::Rgb(71, 100, 120))
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+                    .fg(Color::Rgb(180, 190, 200))
+                    .bg(Color::Rgb(28, 35, 44))
+            };
+            cells.set_stringn(start, 0, format!(" {name} "), usize::from(width), style);
+        }
+        self.tab_renderer.draw(&cells, &[0], None)
+    }
+
+    pub(super) fn tab_budget(&self) -> u16 {
+        self.tab_budget
+    }
+
+    pub(super) fn tab_cell_width(&self) -> usize {
+        self.tab_renderer.cell_pixel_size().0
+    }
+
+    pub(super) fn tab_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize)) {
+        let (_, height) = self.tab_renderer.cell_pixel_size();
+        (self.tab_renderer.pixels(), (self.tab_width, height))
     }
 
     /// Returns the memory buffer used by the compositor output.
