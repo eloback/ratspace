@@ -105,6 +105,7 @@ pub(in crate::compositor) struct Canvas {
     pub(super) layout_dirty: bool,
     pub(super) camera_animation: Option<CameraAnimation>,
     overview_font_size: Option<f32>,
+    saved_view: Option<(bool, f32)>,
     pub(in crate::compositor) mux_font_size: f32,
     pub(in crate::compositor) original_app_focus: Option<WlSurface>,
     pub(in crate::compositor) original_terminal_on_top: bool,

@@ -54,6 +54,8 @@ impl State {
             let stride_x = f64::from(group_width) + 16.0;
             let stride_y = f64::from(group_height) + 8.0;
             let active = mux.active_tab_index();
+            let active_pane = mux.active_pane_id();
+            let mut active_bounds = None;
             let mut all_left = f64::INFINITY;
             let mut all_top = f64::INFINITY;
             let mut all_right = f64::NEG_INFINITY;
@@ -72,11 +74,12 @@ impl State {
                     all_top = all_top.min(y);
                     all_right = all_right.max(x + f64::from(width));
                     all_bottom = all_bottom.max(y + f64::from(height));
+                    if *id == active_pane {
+                        active_bounds = Some((x, y, x + f64::from(width), y + f64::from(height)));
+                    }
                 }
             }
             let bounds = (all_left, all_top, all_right, all_bottom);
-            let center_x = (all_left + all_right) / 2.0;
-            let center_y = (all_top + all_bottom) / 2.0;
             let initial = self.pane_arrangement();
             let font = self
                 .terminal_renderer
@@ -84,8 +87,21 @@ impl State {
                 .context("renderer unavailable")?
                 .font_size();
             self.canvas.mux_font_size = font;
-            self.canvas.overview_font_size = Some(font);
-            self.fit_canvas_bounds(bounds, font)?;
+            let (overview, focused_font) = self.canvas.saved_view.unwrap_or((true, font));
+            let view_bounds = if overview {
+                self.canvas.overview_font_size = Some(focused_font);
+                self.fit_canvas_bounds(bounds, focused_font)?;
+                bounds
+            } else {
+                self.canvas.overview_font_size = None;
+                self.terminal_renderer
+                    .as_mut()
+                    .unwrap()
+                    .set_canvas_font_size(focused_font)?;
+                active_bounds.unwrap_or(bounds)
+            };
+            let center_x = (view_bounds.0 + view_bounds.2) / 2.0;
+            let center_y = (view_bounds.1 + view_bounds.3) / 2.0;
             let (canvas_cols, canvas_rows) = self.terminal_size();
             let sx = f64::from(canvas_cols) / f64::from(mux_cols.max(1));
             let sy = f64::from(canvas_rows) / f64::from(mux_rows.max(1));
@@ -158,6 +174,13 @@ impl State {
             self.set_app_focus(None);
             self.canvas.transition = Some((Instant::now(), false));
         } else {
+            let focused_font = self.canvas.overview_font_size.unwrap_or_else(|| {
+                self.canvas.camera_animation.as_ref().map_or_else(
+                    || self.terminal_renderer.as_ref().unwrap().font_size(),
+                    |animation| animation.to_font,
+                )
+            });
+            self.canvas.saved_view = Some((self.canvas.overview_font_size.is_some(), focused_font));
             self.canvas.camera_animation = None;
             self.canvas.saved = self
                 .canvas
