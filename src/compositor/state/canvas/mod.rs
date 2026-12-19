@@ -11,6 +11,43 @@ mod camera;
 mod layout;
 mod view;
 
+/// Add space at each split without changing the size of the terminal screens.
+fn spaced_tabs(
+    tabs: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
+) -> Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)> {
+    tabs.into_iter()
+        .map(|(tab, panes)| {
+            let mut xs: Vec<_> = panes
+                .iter()
+                .map(|(_, rect)| rect.x)
+                .filter(|x| *x > 0)
+                .collect();
+            let mut ys: Vec<_> = panes
+                .iter()
+                .map(|(_, rect)| rect.y)
+                .filter(|y| *y > 0)
+                .collect();
+            xs.sort_unstable();
+            xs.dedup();
+            ys.sort_unstable();
+            ys.dedup();
+            let panes = panes
+                .into_iter()
+                .map(|(id, mut rect)| {
+                    rect.x = rect.x.saturating_add(
+                        (xs.partition_point(|x| *x <= rect.x) as u16).saturating_mul(6),
+                    );
+                    rect.y = rect.y.saturating_add(
+                        (ys.partition_point(|y| *y <= rect.y) as u16).saturating_mul(3),
+                    );
+                    (id, rect)
+                })
+                .collect();
+            (tab, panes)
+        })
+        .collect()
+}
+
 /// Place equally sized tab groups in a compact grid, centering the last row.
 fn tab_grid_position(
     index: usize,

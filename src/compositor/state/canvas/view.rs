@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use std::time::Instant;
 
 use super::super::State;
-use super::{CanvasItem, Target, tab_grid_position};
+use super::{CanvasItem, Target, spaced_tabs, tab_grid_position};
 
 impl State {
     pub(in crate::compositor::state) fn toggle_canvas(&mut self) -> Result<()> {
@@ -20,7 +20,8 @@ impl State {
                 .multiplexer
                 .as_ref()
                 .context("multiplexer unavailable")?;
-            let tabs = mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, mux_cols, mux_rows));
+            let tabs =
+                spaced_tabs(mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, mux_cols, mux_rows)));
             let group_width = tabs
                 .iter()
                 .flat_map(|(_, panes)| panes.iter())
@@ -37,7 +38,7 @@ impl State {
                 .max(mux_rows);
             let tab_count = tabs.len().max(1);
             let grid_columns = (tab_count as f64).sqrt().ceil() as usize;
-            let stride_x = f64::from(group_width) + 8.0;
+            let stride_x = f64::from(group_width) + 16.0;
             let stride_y = f64::from(group_height) + 8.0;
             let active = mux.active_tab_index();
             let mut all_left = f64::INFINITY;

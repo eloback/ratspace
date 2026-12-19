@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::super::State;
-use super::{CanvasItem, HEIGHT, Target, WIDTH, tab_grid_position};
+use super::{CanvasItem, HEIGHT, Target, WIDTH, spaced_tabs, tab_grid_position};
 use crate::multiplexer::{Pane, PaneId, SplitAxis};
 
 impl State {
@@ -143,7 +143,7 @@ impl State {
         self.canvas.layout_dirty = false;
         let Some(mux) = &self.multiplexer else { return };
         let (cols, rows) = self.canvas.layout_size;
-        let tabs = mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, cols, rows));
+        let tabs = spaced_tabs(mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, cols, rows)));
         let group_width = tabs
             .iter()
             .flat_map(|(_, panes)| panes.iter())
@@ -160,7 +160,7 @@ impl State {
             .max(rows);
         let tab_count = tabs.len().max(1);
         let grid_columns = (tab_count as f64).sqrt().ceil() as usize;
-        let stride_x = f64::from(group_width) + 8.0;
+        let stride_x = f64::from(group_width) + 16.0;
         let stride_y = f64::from(group_height) + 8.0;
         let positions: rustc_hash::FxHashMap<_, _> = self
             .canvas

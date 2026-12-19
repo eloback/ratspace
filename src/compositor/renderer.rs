@@ -116,12 +116,12 @@ impl TerminalRenderer {
         self.cells.reset();
         let world_x = canvas.x.floor() as i32;
         let world_y = canvas.y.floor() as i32;
-        let grid = Style::default().fg(Color::Rgb(48, 53, 58));
+        let grid = Style::default().fg(Color::Rgb(84, 90, 98));
         let first_x = (-world_x.rem_euclid(8)).rem_euclid(8) as usize;
         let first_y = (-world_y.rem_euclid(4)).rem_euclid(4) as usize;
         for y in (first_y..usize::from(area.height)).step_by(4) {
             for x in (first_x..usize::from(area.width)).step_by(8) {
-                self.cells.set_string(x as u16, y as u16, "·", grid);
+                self.cells.set_string(x as u16, y as u16, "•", grid);
             }
         }
         let mut cursor = None;
