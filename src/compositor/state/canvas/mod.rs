@@ -120,6 +120,8 @@ pub(in crate::compositor) struct Canvas {
     pub(in crate::compositor) last_blank_click: Option<(Instant, (f64, f64))>,
     pub(in crate::compositor) pointer_to_app: rustc_hash::FxHashSet<u32>,
     pub(super) pending_zoom: f32,
+    pub(super) pinch_scale: Option<f64>,
+    pub(super) pinch_remainder: f64,
     pub(super) zoom_anchor: (f64, f64),
     pub(super) last_zoom_input: Option<Instant>,
     pub(super) last_zoom_frame: Option<Instant>,
@@ -340,7 +342,7 @@ impl State {
     }
 
     /// Return cell dimensions in output logical coordinates.
-    fn canvas_cell_size(&self) -> Option<(f64, f64)> {
+    pub(super) fn canvas_cell_size(&self) -> Option<(f64, f64)> {
         let size = self.space.output_geometry(self.output.as_ref()?)?.size;
         let (width, height) = self.terminal_renderer.as_ref()?.cell_pixel_size();
         Some((

@@ -23,7 +23,7 @@ impl State {
                     && let Some(geometry) = self.space.output_geometry(output)
                 {
                     let point = event.position_transformed(geometry.size);
-                    self.pointer_location = Some((point.x, point.y));
+                    self.set_pointer_location((point.x, point.y));
                     if self.dragged_pane.is_some() {
                         self.update_drag_target((point.x, point.y));
                     } else {
@@ -45,7 +45,7 @@ impl State {
                     (x + delta.x).clamp(0.0, width),
                     (y + delta.y).clamp(0.0, height),
                 ));
-                self.pointer_location = Some((point.x, point.y));
+                self.set_pointer_location((point.x, point.y));
                 if self.dragged_pane.is_some() {
                     self.update_drag_target((point.x, point.y));
                 } else {
@@ -200,29 +200,54 @@ impl State {
                 None
             }
             InputEvent::PointerAxis { event } => {
+                if event.source() == smithay::backend::input::AxisSource::Finger
+                    && event.amount(Axis::Vertical) == Some(0.0)
+                {
+                    self.terminal_scroll = (None, 0.0);
+                }
                 let point =
                     Point::<f64, Logical>::from(self.pointer_location.unwrap_or((0.0, 0.0)));
-                let scrolling_shell = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-                    multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-                }) && self.surface_at_pointer((point.x, point.y)).is_none();
-                let amount = event.amount(Axis::Vertical).unwrap_or(0.0)
-                    + event.amount(Axis::Horizontal).unwrap_or(0.0);
-                if scrolling_shell && amount != 0.0 {
-                    let result = if amount > 0.0 {
-                        self.focus_next_pane()
-                    } else {
-                        self.focus_previous_pane()
-                    };
-                    if let Err(error) = result {
-                        self.stop_with_error(error.context("scroll pane layout"));
-                    }
+                let modifiers = self
+                    .seat
+                    .get_keyboard()
+                    .expect("keyboard was created")
+                    .modifier_state();
+                let can_swipe = !modifiers.ctrl
+                    && !modifiers.alt
+                    && !modifiers.logo
+                    && !modifiers.shift
+                    && self.surface_at_pointer((point.x, point.y)).is_none()
+                    && self
+                        .multiplexer
+                        .as_ref()
+                        .is_some_and(|mux| mux.tabs().count() > 1);
+                if self.handle_tab_swipe(
+                    event.source(),
+                    event.amount(Axis::Horizontal),
+                    event.amount(Axis::Vertical),
+                    can_swipe,
+                ) {
+                    return None;
+                }
+                let vertical = event
+                    .amount_v120(Axis::Vertical)
+                    .map(|value| value / 120.0)
+                    .or_else(|| event.amount(Axis::Vertical).map(|value| value / 24.0))
+                    .unwrap_or(0.0);
+                if vertical != 0.0 && self.scroll_terminal((point.x, point.y), vertical) {
                     return None;
                 }
                 self.send_pointer_motion(point, Event::time(&event) as u32);
                 let mut frame = AxisFrame::new(Event::time(&event) as u32).source(event.source());
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     if let Some(value) = event.amount(axis) {
-                        frame = frame.value(axis, value);
+                        if value == 0.0
+                            && event.source() == smithay::backend::input::AxisSource::Finger
+                        {
+                            frame = frame.stop(axis);
+                        } else if value != 0.0 {
+                            frame = frame.value(axis, value);
+                        }
                     }
                     if let Some(steps) = event.amount_v120(axis) {
                         frame = frame.v120(axis, steps as i32);
@@ -243,6 +268,9 @@ impl State {
         location: (f64, f64),
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         if self.canvas.visible {
+            if !matches!(self.canvas.focus, Some(super::canvas::Target::App(_))) {
+                return None;
+            }
             let point = Point::<f64, Logical>::from(location);
             return self.space.elements().rev().find_map(|window| {
                 let surface = window.toplevel()?.wl_surface();
@@ -320,6 +348,14 @@ impl State {
 
     pub(super) fn send_pointer_motion(&mut self, location: Point<f64, Logical>, time: u32) {
         let focus = self.surface_at_pointer((location.x, location.y));
+        if focus.is_none() || self.terminal_mouse_button.is_some() {
+            self.terminal_pointer_motion((location.x, location.y));
+        }
+        let focus = if self.terminal_mouse_button.is_some() {
+            None
+        } else {
+            focus
+        };
         let location = if self.canvas.visible {
             self.canvas
                 .focus
@@ -356,6 +392,17 @@ impl State {
         state: smithay::backend::input::ButtonState,
         time: u32,
     ) {
+        let is_terminal = self
+            .pointer_location
+            .is_some_and(|location| self.surface_at_pointer(location).is_none());
+        if (is_terminal || self.terminal_mouse_button.is_some())
+            && self.terminal_pointer_button(
+                button,
+                state == smithay::backend::input::ButtonState::Pressed,
+            )
+        {
+            return;
+        }
         let pointer = self.seat.get_pointer().expect("pointer was created");
         pointer.button(
             self,

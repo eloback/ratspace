@@ -9,12 +9,17 @@ use ratatui::{
 pub(crate) struct Buffer<'a> {
     screen: &'a Screen,
     area: Rect,
+    offset: usize,
 }
 
 impl<'a> Buffer<'a> {
     /// Creates a row renderer for the given VT screen and area.
-    pub(crate) fn new(screen: &'a Screen, area: Rect) -> Self {
-        Self { screen, area }
+    pub(crate) fn new(screen: &'a Screen, area: Rect, offset: usize) -> Self {
+        Self {
+            screen,
+            area,
+            offset,
+        }
     }
 
     /// Writes selected VT rows and styles into a retained Ratatui buffer.
@@ -38,7 +43,8 @@ impl<'a> Buffer<'a> {
             for x in visible_x_start..visible_x_end {
                 buffer[(x, y)].reset();
             }
-            let Some(screen_row) = window.row(row) else {
+            let start = self.screen.history_len().saturating_sub(self.offset);
+            let Some(screen_row) = self.screen.rows().nth(start + usize::from(row)) else {
                 continue;
             };
             let first_col = visible_x_start.saturating_sub(self.area.x);
@@ -73,6 +79,7 @@ impl<'a> Buffer<'a> {
         screen: &Screen,
         origin: (i32, i32),
         size: (u16, u16),
+        offset: usize,
         buffer: &mut RatatuiBuffer,
     ) {
         let window = screen.window();
@@ -90,7 +97,8 @@ impl<'a> Buffer<'a> {
         }
         let reverse = screen.mode(Mode::ReverseVideo);
         for dest_y in top..bottom {
-            let Some(row) = window.row((dest_y - y) as u16) else {
+            let start = screen.history_len().saturating_sub(offset);
+            let Some(row) = screen.rows().nth(start + (dest_y - y) as usize) else {
                 continue;
             };
             for dest_x in left..right {

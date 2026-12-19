@@ -246,15 +246,25 @@ impl State {
                             .and_then(|pane| input::encode_key(event, pane.terminal()))
                     });
                     let should_repeat = encoded.is_some();
+                    let mut scrolled = false;
                     let write_error = if let Some(bytes) = encoded {
                         state
                             .multiplexer
                             .as_mut()
                             .and_then(Multiplexer::active_pane_mut)
-                            .and_then(|pane| pane.write_to_shell(&bytes).err())
+                            .and_then(|pane| {
+                                scrolled = pane.terminal_mut().scroll_to_bottom();
+                                pane.write_to_shell(&bytes).err()
+                            })
                     } else {
                         None
                     };
+                    if scrolled {
+                        if let Err(error) = state.redraw_terminal() {
+                            state.stop_with_error(error);
+                        }
+                        state.request_redraw();
+                    }
                     if write_error.is_none()
                         && should_repeat
                         && state.keyboard_repeat_rate > 0

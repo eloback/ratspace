@@ -44,7 +44,7 @@ impl Compositor {
     #[cfg(feature = "tty")]
     pub(crate) fn new_tty(config: &Config) -> Result<Self> {
         let (mut event_loop, mut state) = Self::initialize(config)?;
-        let (width, height) = TtyOutput::init(&mut event_loop, &mut state)?;
+        let (width, height) = TtyOutput::init(&mut event_loop, &mut state, &config.pointer)?;
         Self::finish(event_loop, state, width, height, 1.0, config)
     }
 

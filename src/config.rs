@@ -21,6 +21,10 @@ pub(crate) struct Config {
     /// Keyboard repeat behavior.
     #[serde(default)]
     pub(crate) keyboard: KeyboardConfig,
+    /// Cursor theme and libinput acceleration settings for TTY sessions.
+    #[serde(default)]
+    #[cfg_attr(not(feature = "tty"), allow(dead_code))]
+    pub(crate) pointer: PointerConfig,
     /// Environment variables passed to shell processes.
     #[serde(default)]
     pub(crate) env: HashMap<String, String>,
@@ -38,6 +42,31 @@ pub(crate) struct Config {
     /// Shared leader and view-specific shortcuts.
     #[serde(default)]
     pub(crate) bindings: Option<BindingsConfig>,
+}
+
+/// Cursor and pointer settings for the TTY backend.
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+#[cfg_attr(not(feature = "tty"), allow(dead_code))]
+pub(crate) struct PointerConfig {
+    /// Cursor theme; defaults to XCURSOR_THEME or the system default.
+    pub(crate) cursor_theme: Option<String>,
+    /// Cursor size in pixels; defaults to XCURSOR_SIZE or 32.
+    pub(crate) cursor_size: Option<u32>,
+    /// Libinput acceleration in the range -1.0 to 1.0.
+    pub(crate) touchpad_acceleration: f64,
+    pub(crate) mouse_acceleration: f64,
+}
+
+impl Default for PointerConfig {
+    fn default() -> Self {
+        Self {
+            cursor_theme: None,
+            cursor_size: None,
+            touchpad_acceleration: 0.3,
+            mouse_acceleration: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

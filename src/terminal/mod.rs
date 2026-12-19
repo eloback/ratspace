@@ -9,15 +9,19 @@ use fux_vt::{Parser, Screen, Sink, Size, keys::encode::KeyMode};
 /// Emulates the VT screen used by the shell running in Ratspace.
 pub struct Terminal {
     emulator: Parser,
+    scroll_offset: usize,
 }
 
 impl Terminal {
     /// Creates an empty VT screen with the given column and row counts.
     pub fn new(cols: u16, rows: u16) -> Result<Self> {
         let size = Size::new(rows.max(1), cols.max(1)).context("make terminal size")?;
-        let emulator = Parser::with_options(size, 0, fux_vt::Options::default())
+        let emulator = Parser::with_options(size, 8 * 1024 * 1024, fux_vt::Options::default())
             .context("create terminal emulator")?;
-        Ok(Self { emulator })
+        Ok(Self {
+            emulator,
+            scroll_offset: 0,
+        })
     }
 
     /// Returns the current emulated screen for rendering.
@@ -25,8 +29,24 @@ impl Terminal {
         self.emulator.screen()
     }
 
+    pub(crate) fn scroll_offset(&self) -> usize {
+        self.scroll_offset.min(self.screen().history_len())
+    }
+
+    pub(crate) fn scroll(&mut self, lines: isize) {
+        self.scroll_offset = self
+            .scroll_offset
+            .saturating_add_signed(lines)
+            .min(self.screen().history_len());
+    }
+
+    pub(crate) fn scroll_to_bottom(&mut self) -> bool {
+        std::mem::take(&mut self.scroll_offset) != 0
+    }
+
     /// Parses shell output and returns any terminal query replies.
     pub fn process_output(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
+        let history_before = self.screen().history_numbers().end;
         let mut sink = ReplySink::default();
         let mut remaining = bytes;
         while !remaining.is_empty() || self.emulator.has_work_left() {
@@ -39,6 +59,17 @@ impl Terminal {
             if consumed == 0 && !self.emulator.has_work_left() {
                 break;
             }
+        }
+        if self.scroll_offset > 0 {
+            let added = self
+                .screen()
+                .history_numbers()
+                .end
+                .saturating_sub(history_before) as usize;
+            self.scroll_offset = self
+                .scroll_offset
+                .saturating_add(added)
+                .min(self.screen().history_len());
         }
         Ok(sink.replies)
     }

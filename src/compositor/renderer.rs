@@ -8,7 +8,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use crate::{
     config::{FontConfig, ThemeConfig},
     multiplexer::{LayoutMode, Multiplexer, PaneId},
-    terminal::buffer::Buffer,
+    terminal::{Terminal, buffer::Buffer},
 };
 
 use super::{palette::Palette, pane_style::PaneStyle, state::canvas::Canvas};
@@ -206,9 +206,10 @@ impl TerminalRenderer {
                 screen,
                 (x + 1, y + 1),
                 (width.saturating_sub(2), height.saturating_sub(2)),
+                pane.terminal().scroll_offset(),
                 &mut self.cells,
             );
-            if focused && screen.mode(Mode::ShowCursor) {
+            if focused && pane.terminal().scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
                 let (row, col) = screen.cursor_position();
                 let (sx, sy) = (x + 1 + i32::from(col), y + 1 + i32::from(row));
                 if row < height.saturating_sub(2)
@@ -326,7 +327,7 @@ impl TerminalRenderer {
     /// Combines pane screens into one output buffer and repaints changed cells.
     pub(super) fn draw_panes(
         &mut self,
-        panes: &[(PaneId, &Screen, Rect)],
+        panes: &[(PaneId, &Terminal, Rect)],
         active_pane: PaneId,
         floating_panes: &[PaneId],
         hidden_panes: &[PaneId],
@@ -341,7 +342,8 @@ impl TerminalRenderer {
         {
             let content_area = self.pane_style.inner_area(*pane_area);
             let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
+            Buffer::new(screen.screen(), content_area, screen.scroll_offset())
+                .render_rows(&rows, &mut self.cells);
         }
 
         let changed_rows: Vec<_> = (0..area.height).collect();
@@ -360,7 +362,8 @@ impl TerminalRenderer {
         {
             let content_area = self.pane_style.inner_area(*pane_area);
             let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
+            Buffer::new(screen.screen(), content_area, screen.scroll_offset())
+                .render_rows(&rows, &mut self.cells);
             let visible_rows: Vec<_> = (content_area.y
                 ..content_area.y.saturating_add(content_area.height))
                 .filter(|row| *row < area.height)
@@ -392,7 +395,14 @@ impl TerminalRenderer {
                 .iter()
                 .find(|(id, _, _)| *id == active)
                 .and_then(|(_, screen, pane_area)| {
-                    Self::visible_cursor(screen, self.pane_style.inner_area(*pane_area))
+                    (screen.scroll_offset() == 0)
+                        .then(|| {
+                            Self::visible_cursor(
+                                screen.screen(),
+                                self.pane_style.inner_area(*pane_area),
+                            )
+                        })
+                        .flatten()
                 })
         });
         self.renderer.draw(&self.cells, &changed_rows, cursor)?;

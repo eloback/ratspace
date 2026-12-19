@@ -130,8 +130,12 @@ impl SeatHandler for State {
     fn cursor_image(
         &mut self,
         _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
+        image: smithay::input::pointer::CursorImageStatus,
     ) {
+        self.cursor_image = image;
+        if self.software_cursor {
+            self.request_redraw();
+        }
     }
 }
 

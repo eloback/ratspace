@@ -1,8 +1,8 @@
 //! Pointer interaction with the canvas.
 
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, InputEvent, MouseButton,
-    PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    AbsolutePositionEvent, Axis, ButtonState, Event, GesturePinchUpdateEvent, InputBackend,
+    InputEvent, MouseButton, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
 use smithay::input::pointer::AxisFrame;
 
@@ -97,11 +97,9 @@ impl State {
                             world.1 < self.canvas.geometry(item).1.floor() + 1.0
                         });
                     if self.canvas.focus.as_ref() == Some(&target) && !is_header {
-                        if matches!(target, super::canvas::Target::App(_)) {
-                            self.send_pointer_motion(location.into(), time);
-                            self.send_pointer_button(event.button_code(), event.state(), time);
-                            self.canvas.pointer_to_app.insert(event.button_code());
-                        }
+                        self.send_pointer_motion(location.into(), time);
+                        self.send_pointer_button(event.button_code(), event.state(), time);
+                        self.canvas.pointer_to_app.insert(event.button_code());
                         return None;
                     }
                     let double = self
@@ -149,7 +147,37 @@ impl State {
                 self.request_redraw();
                 None
             }
+            InputEvent::GesturePinchBegin { .. } => {
+                self.canvas.pinch_scale = Some(1.0);
+                self.canvas.pinch_remainder = 0.0;
+                self.cancel_canvas_camera();
+                None
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                let scale = event.scale();
+                if scale.is_finite() && scale > 0.0 {
+                    let previous = self.canvas.pinch_scale.replace(scale).unwrap_or(scale);
+                    self.canvas.pinch_remainder += (scale / previous).ln() * 12.0;
+                    // Reuse font sizes while retaining sub-step gesture movement.
+                    let step = (self.canvas.pinch_remainder / 0.5).trunc() * 0.5;
+                    self.canvas.pinch_remainder -= step;
+                    self.canvas.pending_zoom += step as f32;
+                    self.canvas.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
+                    self.canvas.last_zoom_input = Some(std::time::Instant::now());
+                }
+                None
+            }
+            InputEvent::GesturePinchEnd { .. } => {
+                self.canvas.pinch_scale = None;
+                self.canvas.pinch_remainder = 0.0;
+                None
+            }
             InputEvent::PointerAxis { event } => {
+                if event.source() == smithay::backend::input::AxisSource::Finger
+                    && event.amount(Axis::Vertical) == Some(0.0)
+                {
+                    self.terminal_scroll = (None, 0.0);
+                }
                 let vertical = event
                     .amount(Axis::Vertical)
                     .or_else(|| event.amount_v120(Axis::Vertical).map(|v| v / 8.0))
@@ -163,11 +191,50 @@ impl State {
                     .get_keyboard()
                     .expect("keyboard was created")
                     .modifier_state();
+                let location = self.pointer_location.unwrap_or((0.0, 0.0));
+                let point = self.canvas_point(location);
+                let over_terminal = matches!(
+                    self.canvas.at(point.0, point.1, &self.window_panes),
+                    Some(super::canvas::Target::Terminal(_))
+                );
+                let can_swipe = over_terminal
+                    && self.canvas.transition.is_none()
+                    && !modifiers.ctrl
+                    && !modifiers.alt
+                    && !modifiers.logo
+                    && !modifiers.shift
+                    && self
+                        .multiplexer
+                        .as_ref()
+                        .is_some_and(|mux| mux.tabs().count() > 1);
+                if self.handle_tab_swipe(
+                    event.source(),
+                    event.amount(Axis::Horizontal),
+                    event.amount(Axis::Vertical),
+                    can_swipe,
+                ) {
+                    return None;
+                }
                 if modifiers.ctrl && vertical != 0.0 {
                     self.cancel_canvas_camera();
                     self.canvas.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
-                    self.canvas.pending_zoom += if vertical > 0.0 { -1.0 } else { 1.0 };
+                    let zoom = event
+                        .amount_v120(Axis::Vertical)
+                        .map(|value| -value / 120.0)
+                        .unwrap_or(-vertical / 24.0);
+                    self.canvas.pending_zoom += zoom as f32;
                     self.canvas.last_zoom_input = Some(std::time::Instant::now());
+                    return None;
+                } else if matches!(self.canvas.focus, Some(super::canvas::Target::Terminal(_)))
+                    && vertical != 0.0
+                    && self.scroll_terminal(
+                        self.pointer_location.unwrap_or((0.0, 0.0)),
+                        event
+                            .amount_v120(Axis::Vertical)
+                            .map(|v| v / 120.0)
+                            .unwrap_or(vertical / 24.0),
+                    )
+                {
                     return None;
                 } else if matches!(self.canvas.focus, Some(super::canvas::Target::App(_)))
                     && self
@@ -178,7 +245,13 @@ impl State {
                         AxisFrame::new(Event::time(&event) as u32).source(event.source());
                     for axis in [Axis::Horizontal, Axis::Vertical] {
                         if let Some(value) = event.amount(axis) {
-                            frame = frame.value(axis, value);
+                            if value == 0.0
+                                && event.source() == smithay::backend::input::AxisSource::Finger
+                            {
+                                frame = frame.stop(axis);
+                            } else if value != 0.0 {
+                                frame = frame.value(axis, value);
+                            }
                         }
                         if let Some(steps) = event.amount_v120(axis) {
                             frame = frame.v120(axis, steps as i32);
@@ -192,8 +265,9 @@ impl State {
                 } else {
                     self.cancel_canvas_camera();
                     let before = (self.canvas.x.floor(), self.canvas.y.floor());
-                    self.canvas.x += horizontal / 10.0;
-                    self.canvas.y += vertical / 10.0;
+                    let (cw, ch) = self.canvas_cell_size().unwrap_or((10.0, 10.0));
+                    self.canvas.x += horizontal / cw;
+                    self.canvas.y += vertical / ch;
                     if before == (self.canvas.x.floor(), self.canvas.y.floor()) {
                         return None;
                     }
@@ -209,11 +283,12 @@ impl State {
     }
 
     fn canvas_motion(&mut self, location: (f64, f64), time: u32) {
-        let old = self.pointer_location.replace(location).unwrap_or(location);
-        let before = self.canvas_point(old);
-        let after = self.canvas_point(location);
-        let delta = (after.0 - before.0, after.1 - before.1);
+        let old = self.pointer_location.unwrap_or(location);
+        self.set_pointer_location(location);
         if let Some(drag) = self.canvas.drag.take() {
+            let before = self.canvas_point(old);
+            let after = self.canvas_point(location);
+            let delta = (after.0 - before.0, after.1 - before.1);
             if (location.0 - old.0).abs() + (location.1 - old.1).abs() > 1.0 {
                 self.canvas.last_blank_click = None;
                 self.canvas.last_click = None;

@@ -45,9 +45,20 @@ impl State {
             let elapsed = started.elapsed();
             if elapsed >= std::time::Duration::from_millis(1800) {
                 self.layout_notice = None;
-                if self.leader_pressed_at.is_some() {
+                if self.leader_pressed_at.is_some() || self.tab_notice.is_some() {
                     self.redraw_terminal()?;
                 }
+                self.request_redraw();
+            } else if elapsed < std::time::Duration::from_millis(160)
+                || elapsed >= std::time::Duration::from_millis(1400)
+            {
+                self.request_redraw();
+            }
+        }
+        if let Some(started) = self.tab_notice {
+            let elapsed = started.elapsed();
+            if elapsed >= std::time::Duration::from_millis(1800) {
+                self.tab_notice = None;
                 self.request_redraw();
             } else if elapsed < std::time::Duration::from_millis(160)
                 || elapsed >= std::time::Duration::from_millis(1400)
@@ -89,14 +100,21 @@ impl State {
 
         let mut changed = false;
         let mut layout_changed = false;
-        let pane_ids: Vec<_> = self
+        let mut pane_ids: Vec<_> = self
             .multiplexer
             .as_ref()
             .map(Multiplexer::pane_ids)
             .into_iter()
             .flatten()
             .collect();
+        let count = pane_ids.len();
+        let start = self.shell_poll_cursor.checked_rem(count).unwrap_or(0);
+        pane_ids.rotate_left(start);
+        let poll_start = std::time::Instant::now();
+        let mut visited = 0;
         for pane_id in pane_ids {
+            visited += 1;
+            let mut chunks = 0;
             let visible = !self.canvas.visible || self.canvas_terminal_visible(pane_id);
             loop {
                 let output = {
@@ -114,12 +132,19 @@ impl State {
                 };
                 match output {
                     OutputPoll::Data(bytes) => {
+                        chunks += 1;
                         self.multiplexer
                             .as_mut()
                             .and_then(|multiplexer| multiplexer.pane_mut(pane_id))
                             .context("pane disappeared")?
                             .process_output(&bytes)?;
                         changed |= visible;
+                        // Yield to input even if a PTY continuously produces output.
+                        if chunks >= 4
+                            || poll_start.elapsed() >= std::time::Duration::from_millis(4)
+                        {
+                            break;
+                        }
                     }
                     OutputPoll::Empty => break,
                     OutputPoll::Closed => {
@@ -159,7 +184,11 @@ impl State {
                     }
                 }
             }
+            if poll_start.elapsed() >= std::time::Duration::from_millis(4) {
+                break;
+            }
         }
+        self.shell_poll_cursor = (start + visited).checked_rem(count).unwrap_or(0);
         if changed {
             if layout_changed {
                 if self.canvas.visible {
@@ -187,7 +216,10 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
-        if self.leader_pressed_at.is_some() || self.layout_notice.is_some() {
+        if self.leader_pressed_at.is_some()
+            || self.layout_notice.is_some()
+            || self.tab_notice.is_some()
+        {
             let tabs: Vec<_> = multiplexer
                 .tabs()
                 .map(|(index, name)| (index, name.to_owned()))
@@ -221,7 +253,7 @@ impl State {
             .filter_map(|(id, pane_area)| {
                 multiplexer
                     .pane(id)
-                    .map(|pane| (id, pane.terminal().screen(), pane_area))
+                    .map(|pane| (id, pane.terminal(), pane_area))
             })
             .collect();
         let active_pane = multiplexer.active_pane_id();

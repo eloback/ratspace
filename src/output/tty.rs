@@ -16,7 +16,11 @@ use smithay::{
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             ImportEgl, ImportMemWl,
-            element::{Kind, memory::MemoryRenderBufferRenderElement},
+            element::{
+                Kind,
+                memory::MemoryRenderBufferRenderElement,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            },
             gles::GlesRenderer,
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
@@ -32,12 +36,14 @@ use smithay::{
     utils::{DeviceFd, Transform},
 };
 
-use crate::compositor::state::State;
+use super::cursor::Cursors;
+use crate::{compositor::state::State, config::PointerConfig};
 
 smithay::backend::renderer::element::render_elements! {
     OutputElement<=GlesRenderer>;
     Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
     Window=crate::compositor::state::PaneWindowRenderElement<GlesRenderer>,
+    CursorSurface=WaylandSurfaceRenderElement<GlesRenderer>,
 }
 
 type TtyDrmOutput =
@@ -66,6 +72,7 @@ struct TtyBackend {
     drm_output: TtyDrmOutput,
     /// GLES renderer bound to the DRM device's GBM buffers.
     renderer: GlesRenderer,
+    cursors: Cursors,
     /// Wayland output used for surface rendering and callbacks.
     output: Output,
     /// CRTC whose pageflip events complete our submitted frames.
@@ -86,7 +93,19 @@ impl TtyOutput {
     pub(crate) fn init(
         event_loop: &mut EventLoop<'static, State>,
         state: &mut State,
+        pointer: &PointerConfig,
     ) -> Result<(i32, i32)> {
+        let cursors = Cursors::new(pointer)?;
+        for (name, value) in [
+            ("touchpad_acceleration", pointer.touchpad_acceleration),
+            ("mouse_acceleration", pointer.mouse_acceleration),
+        ] {
+            if !value.is_finite() || !(-1.0..=1.0).contains(&value) {
+                return Err(anyhow!("pointer.{name} must be between -1.0 and 1.0"));
+            }
+        }
+        let touchpad_acceleration = pointer.touchpad_acceleration;
+        let mouse_acceleration = pointer.mouse_acceleration;
         let (mut session, session_notifier) =
             LibSeatSession::new().context("create libseat session for TTY output")?;
         let seat_name = session.seat();
@@ -130,6 +149,7 @@ impl TtyOutput {
             render_formats,
         );
 
+        state.enable_software_cursor();
         let output = Self::create_output(state, &connector, drm_mode);
         let drm_output = output_manager
             .initialize_output::<_, OutputElement>(
@@ -149,6 +169,7 @@ impl TtyOutput {
             output_manager,
             drm_output,
             renderer,
+            cursors,
             output: output.clone(),
             crtc,
             frame_pending: false,
@@ -176,7 +197,34 @@ impl TtyOutput {
         let mut switch_session = session.clone();
         event_loop
             .handle()
-            .insert_source(input_backend, move |event, _, state| {
+            .insert_source(input_backend, move |mut event, _, state| {
+                if let smithay::backend::input::InputEvent::DeviceAdded { device } = &mut event {
+                    use smithay::reexports::input::{DeviceCapability, ScrollMethod};
+                    let touchpad = device.config_tap_finger_count() > 0
+                        || device
+                            .config_scroll_methods()
+                            .contains(&ScrollMethod::TwoFinger);
+                    if device.has_capability(DeviceCapability::Pointer)
+                        && device.config_accel_is_available()
+                    {
+                        let _ = device.config_accel_set_speed(if touchpad {
+                            touchpad_acceleration
+                        } else {
+                            mouse_acceleration
+                        });
+                    }
+                    if device.config_tap_finger_count() > 0 {
+                        let _ = device.config_tap_set_enabled(true);
+                    }
+                    if device
+                        .config_scroll_methods()
+                        .contains(&smithay::reexports::input::ScrollMethod::TwoFinger)
+                    {
+                        let _ = device.config_scroll_set_method(
+                            smithay::reexports::input::ScrollMethod::TwoFinger,
+                        );
+                    }
+                }
                 if let Some(vt) = state.process_tty_input_event(event)
                     && let Err(error) = switch_session.change_vt(i32::from(vt))
                 {
@@ -420,6 +468,72 @@ impl TtyBackend {
         self.needs_redraw = false;
 
         let mut elements = Vec::new();
+        if let Some(((x, y), image)) = state.pointer_cursor() {
+            use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
+            use smithay::reexports::wayland_server::Resource;
+            let scale = self.output.current_scale().fractional_scale();
+            match image {
+                CursorImageStatus::Hidden => {}
+                CursorImageStatus::Surface(surface) if surface.is_alive() => {
+                    let hotspot = smithay::wayland::compositor::with_states(&surface, |states| {
+                        states
+                            .data_map
+                            .get::<CursorImageSurfaceData>()
+                            .and_then(|data| data.lock().ok().map(|attrs| attrs.hotspot))
+                            .unwrap_or_default()
+                    });
+                    let location = (
+                        ((x - f64::from(hotspot.x)) * scale).round() as i32,
+                        ((y - f64::from(hotspot.y)) * scale).round() as i32,
+                    );
+                    elements.extend(
+                        render_elements_from_surface_tree::<
+                            _,
+                            WaylandSurfaceRenderElement<GlesRenderer>,
+                        >(
+                            &mut self.renderer,
+                            &surface,
+                            location,
+                            scale,
+                            1.0,
+                            Kind::Cursor,
+                        )
+                        .into_iter()
+                        .map(OutputElement::CursorSurface),
+                    );
+                }
+                status => {
+                    let icon = match status {
+                        CursorImageStatus::Named(icon) => icon,
+                        _ => smithay::input::pointer::CursorIcon::Default,
+                    };
+                    let cursor = self.cursors.image(icon);
+                    let source = smithay::utils::Rectangle::from_size(
+                        (
+                            f64::from(cursor.source_size.0),
+                            f64::from(cursor.source_size.1),
+                        )
+                            .into(),
+                    );
+                    let size = (
+                        (f64::from(cursor.size.0) / scale).ceil() as i32,
+                        (f64::from(cursor.size.1) / scale).ceil() as i32,
+                    );
+                    elements.push(OutputElement::Terminal(
+                        MemoryRenderBufferRenderElement::from_buffer(
+                            &mut self.renderer,
+                            (x * scale - cursor.hotspot.0, y * scale - cursor.hotspot.1),
+                            &cursor.buffer,
+                            None,
+                            Some(source),
+                            Some(size.into()),
+                            Kind::Cursor,
+                        )
+                        .context("upload pointer cursor")?,
+                    ));
+                }
+            }
+        }
         let app_elements = state.render_window_elements(
             &mut self.renderer,
             self.output.current_scale().fractional_scale(),

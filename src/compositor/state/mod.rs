@@ -41,6 +41,8 @@ mod handlers;
 mod pane_geometry;
 mod panes;
 mod pointer;
+mod terminal_pointer;
+mod touchpad;
 mod windows;
 mod xdg_shell;
 
@@ -93,6 +95,12 @@ pub(crate) struct State {
     terminal_on_top: bool,
     /// Most recent pointer position in output logical coordinates.
     pointer_location: Option<(f64, f64)>,
+    software_cursor: bool,
+    cursor_image: smithay::input::pointer::CursorImageStatus,
+    terminal_scroll: (Option<PaneId>, f64),
+    tab_swipe: touchpad::TabSwipe,
+    shell_poll_cursor: usize,
+    terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
     /// Pane being dragged from its border, if any.
     dragged_pane: Option<PaneId>,
     /// Pane currently highlighted as the border-drag drop target.
@@ -123,6 +131,7 @@ pub(crate) struct State {
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
+    tab_notice: Option<Instant>,
     layout_notice: Option<(Instant, crate::multiplexer::LayoutMode)>,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
@@ -257,6 +266,12 @@ impl State {
             app_focus: None,
             terminal_on_top: false,
             pointer_location: None,
+            software_cursor: false,
+            cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
+            terminal_scroll: (None, 0.0),
+            tab_swipe: touchpad::TabSwipe::default(),
+            shell_poll_cursor: 0,
+            terminal_mouse_button: None,
             dragged_pane: None,
             drag_target_pane: None,
             drag_preview_area: None,
@@ -273,6 +288,7 @@ impl State {
             canvas_bindings: compositor_input::resolve_multiplexer_bindings(canvas_keys, leader)?,
             mouse_drag_leader,
             leader_pressed_at: None,
+            tab_notice: None,
             layout_notice: None,
             pane_style,
             environment: config.env.clone(),
@@ -305,6 +321,12 @@ impl State {
         scale_factor: f64,
     ) -> Result<()> {
         self.output_size = (width.max(1), height.max(1));
+        if self.software_cursor && self.pointer_location.is_none() {
+            self.pointer_location = Some((
+                f64::from(width.max(1)) / 2.0 / scale_factor,
+                f64::from(height.max(1)) / 2.0 / scale_factor,
+            ));
+        }
         self.pane_animations.clear();
         self.pending_pane_geometry = None;
         self.dragged_pane = None;
@@ -380,6 +402,32 @@ impl State {
         &self.display_handle
     }
 
+    #[cfg(feature = "tty")]
+    pub(crate) fn enable_software_cursor(&mut self) {
+        self.software_cursor = true;
+    }
+
+    #[cfg(feature = "tty")]
+    pub(crate) fn pointer_cursor(
+        &self,
+    ) -> Option<((f64, f64), smithay::input::pointer::CursorImageStatus)> {
+        let location = self.pointer_location?;
+        let image = if self.surface_at_pointer(location).is_some() {
+            self.cursor_image.clone()
+        } else {
+            smithay::input::pointer::CursorImageStatus::default_named()
+        };
+        Some((location, image))
+    }
+
+    fn set_pointer_location(&mut self, location: (f64, f64)) -> (f64, f64) {
+        let old = self.pointer_location.replace(location);
+        if self.software_cursor && old != Some(location) {
+            self.request_redraw();
+        }
+        location
+    }
+
     /// Returns the terminal's Smithay memory buffer when terminal rendering is ready.
     pub(crate) fn terminal_pixels(&self) -> Option<&MemoryRenderBuffer> {
         self.terminal_renderer
@@ -405,13 +453,16 @@ impl State {
 
     /// The workspace overlay, its physical size, and fade-in opacity.
     pub(crate) fn tab_overlay(&self) -> Option<(&MemoryRenderBuffer, (usize, usize), f32)> {
-        let opacity = self
-            .leader_pressed_at
-            .map(|start| (start.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0))
-            .or_else(|| {
-                self.layout_notice
-                    .map(|(start, _)| layout_notice_opacity(start))
-            })?;
+        let opacity = [
+            self.leader_pressed_at
+                .map(|start| (start.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0)),
+            self.layout_notice
+                .map(|(start, _)| layout_notice_opacity(start)),
+            self.tab_notice.map(layout_notice_opacity),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f32::max)?;
         let renderer = self.terminal_renderer.as_ref()?;
         let (buffer, size) = renderer.tab_pixels();
         (size.0 > 0).then_some((buffer, size, opacity))
@@ -437,6 +488,17 @@ impl State {
     pub(crate) fn send_frame_callbacks(&mut self, output: &Output) {
         for window in self.space.elements() {
             window.send_frame(
+                output,
+                self.start_time.elapsed(),
+                Some(std::time::Duration::ZERO),
+                |_, _| Some(output.clone()),
+            );
+        }
+        if self.software_cursor
+            && let smithay::input::pointer::CursorImageStatus::Surface(surface) = &self.cursor_image
+        {
+            smithay::desktop::utils::send_frames_surface_tree(
+                surface,
                 output,
                 self.start_time.elapsed(),
                 Some(std::time::Duration::ZERO),

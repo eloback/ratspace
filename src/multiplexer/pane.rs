@@ -44,6 +44,10 @@ impl Pane {
         &self.terminal
     }
 
+    pub(crate) fn terminal_mut(&mut self) -> &mut Terminal {
+        &mut self.terminal
+    }
+
     /// Parses shell output and sends any terminal replies back through its PTY.
     pub(crate) fn process_output(&mut self, bytes: &[u8]) -> Result<()> {
         let replies = self.terminal.process_output(bytes)?;
