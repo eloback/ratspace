@@ -470,6 +470,33 @@ impl TtyBackend {
                 .context("upload workspace overlay")?,
             ));
         }
+        if let Some((pixels, (width, height), offset, opacity)) = state.layout_overlay() {
+            let physical = self
+                .output
+                .current_mode()
+                .context("output has no current mode")?
+                .size;
+            let scale = self.output.current_scale().fractional_scale();
+            let size = (
+                (width as f64 / scale).ceil() as i32,
+                (height as f64 / scale).ceil() as i32,
+            );
+            elements.push(OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    &mut self.renderer,
+                    (offset as f64, f64::from(physical.h) - height as f64),
+                    pixels,
+                    Some(opacity),
+                    Some(smithay::utils::Rectangle::new(
+                        (offset as f64, 0.0).into(),
+                        (width as f64, height as f64).into(),
+                    )),
+                    Some(size.into()),
+                    Kind::Unspecified,
+                )
+                .context("upload layout notification")?,
+            ));
+        }
         // Render elements are front-to-back, so place the terminal first when it is on top.
         if state.terminal_on_top() {
             elements.extend(terminal_element);

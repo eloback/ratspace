@@ -72,6 +72,15 @@ pub(crate) enum LayoutMode {
 }
 
 impl LayoutMode {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Bsp => "Split",
+            Self::MasterStack => "Master stack",
+            Self::Grid => "Grid",
+            Self::Scrolling => "Scrolling",
+        }
+    }
+
     fn next(self) -> Self {
         match self {
             Self::Bsp => Self::MasterStack,

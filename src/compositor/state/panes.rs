@@ -41,6 +41,20 @@ impl State {
         {
             self.request_redraw();
         }
+        if let Some((started, _)) = self.layout_notice {
+            let elapsed = started.elapsed();
+            if elapsed >= std::time::Duration::from_millis(1800) {
+                self.layout_notice = None;
+                if self.leader_pressed_at.is_some() {
+                    self.redraw_terminal()?;
+                }
+                self.request_redraw();
+            } else if elapsed < std::time::Duration::from_millis(160)
+                || elapsed >= std::time::Duration::from_millis(1400)
+            {
+                self.request_redraw();
+            }
+        }
         if self.canvas.visible {
             self.update_canvas_zoom()?;
             self.animate_canvas()?;
@@ -173,7 +187,7 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
-        if self.leader_pressed_at.is_some() {
+        if self.leader_pressed_at.is_some() || self.layout_notice.is_some() {
             let tabs: Vec<_> = multiplexer
                 .tabs()
                 .map(|(index, name)| (index, name.to_owned()))
@@ -181,7 +195,12 @@ impl State {
             self.terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_tabs(&tabs, multiplexer.active_tab_index(), self.output_size.0)?;
+                .draw_tabs(
+                    &tabs,
+                    multiplexer.active_tab_index(),
+                    self.output_size.0,
+                    self.layout_notice.map(|(_, mode)| mode),
+                )?;
         }
         if self.canvas.visible {
             let hidden: Vec<_> = self
@@ -476,6 +495,7 @@ impl State {
         self.begin_pane_animation();
         if let Some(multiplexer) = &mut self.multiplexer {
             multiplexer.cycle_layout();
+            self.layout_notice = Some((std::time::Instant::now(), multiplexer.layout_mode()));
         }
         self.finish_pane_animation();
         self.resize_terminal()?;

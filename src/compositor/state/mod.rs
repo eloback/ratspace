@@ -123,6 +123,7 @@ pub(crate) struct State {
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
+    layout_notice: Option<(Instant, crate::multiplexer::LayoutMode)>,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
     /// Environment variables passed to every shell pane.
@@ -136,6 +137,13 @@ pub(crate) struct State {
     pub(super) shell_closed: bool,
     /// First compositor or shell error raised by an event callback.
     pub(super) failure: Option<anyhow::Error>,
+}
+
+fn layout_notice_opacity(start: Instant) -> f32 {
+    let elapsed = start.elapsed().as_secs_f32();
+    (elapsed / 0.16)
+        .min(((1.8 - elapsed) / 0.4).clamp(0.0, 1.0))
+        .clamp(0.0, 1.0)
 }
 
 /// Timing and translated key for repeating shell input.
@@ -265,6 +273,7 @@ impl State {
             canvas_bindings: compositor_input::resolve_multiplexer_bindings(canvas_keys, leader)?,
             mouse_drag_leader,
             leader_pressed_at: None,
+            layout_notice: None,
             pane_style,
             environment: config.env.clone(),
             multiplexer: None,
@@ -396,11 +405,25 @@ impl State {
 
     /// The workspace overlay, its physical size, and fade-in opacity.
     pub(crate) fn tab_overlay(&self) -> Option<(&MemoryRenderBuffer, (usize, usize), f32)> {
-        let started = self.leader_pressed_at?;
+        let opacity = self
+            .leader_pressed_at
+            .map(|start| (start.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0))
+            .or_else(|| {
+                self.layout_notice
+                    .map(|(start, _)| layout_notice_opacity(start))
+            })?;
         let renderer = self.terminal_renderer.as_ref()?;
         let (buffer, size) = renderer.tab_pixels();
-        let opacity = (started.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
-        Some((buffer, size, opacity))
+        (size.0 > 0).then_some((buffer, size, opacity))
+    }
+
+    /// Layout notice: buffer, physical size, horizontal source offset, and opacity.
+    pub(crate) fn layout_overlay(
+        &self,
+    ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
+        let (started, _) = self.layout_notice?;
+        let (buffer, size, offset) = self.terminal_renderer.as_ref()?.layout_pixels();
+        (size.0 > 0).then_some((buffer, size, offset, layout_notice_opacity(started)))
     }
 
     /// Returns the logical size of an output mapped into the compositor space.
