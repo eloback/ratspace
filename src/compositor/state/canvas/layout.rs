@@ -231,6 +231,15 @@ impl State {
                 (app.x, app.y, app.width, app.height) = (x, y, width, height);
             }
         }
+        // Keep the stacking order established by canvas clicks across layout refreshes.
+        let order: rustc_hash::FxHashMap<_, _> = self
+            .canvas
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| (item.target.clone(), index))
+            .collect();
+        items.sort_by_key(|item| order.get(&item.target).copied().unwrap_or(usize::MAX));
         self.canvas.items = items;
     }
 

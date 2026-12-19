@@ -99,13 +99,13 @@ pub(super) struct CameraAnimation {
 pub(in crate::compositor) struct Canvas {
     pub(in crate::compositor) items: Vec<CanvasItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
+    saved_layout: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
     pub(in crate::compositor) visible: bool,
     pub(in crate::compositor) transition: Option<(Instant, bool)>,
     pub(super) layout_dirty: bool,
     pub(super) camera_animation: Option<CameraAnimation>,
     overview_font_size: Option<f32>,
     pub(in crate::compositor) mux_font_size: f32,
-    pub(in crate::compositor) canvas_font_size: f32,
     pub(in crate::compositor) original_app_focus: Option<WlSurface>,
     pub(in crate::compositor) original_terminal_on_top: bool,
     pub(in crate::compositor) exit_focus: Option<Target>,
@@ -182,14 +182,13 @@ impl Canvas {
         self.items
             .iter()
             .rev()
-            .filter(|item| matches!(item.target, Target::App(_)))
-            .chain(
-                self.items
-                    .iter()
-                    .rev()
-                    .filter(|item| matches!(item.target, Target::Terminal(_))),
-            )
             .find(|item| {
+                if let Target::Terminal(id) = item.target
+                    && self.focus != Some(Target::Terminal(id))
+                    && windows.iter().any(|(_, pane)| *pane == id)
+                {
+                    return false;
+                }
                 if let Target::App(surface) = &item.target
                     && windows
                         .iter()
@@ -290,6 +289,33 @@ impl State {
                 .into(),
         ))
     }
+    /// Raise a pane and its associated app surfaces together.
+    pub(super) fn raise_canvas_pane(&mut self, target: &Target) {
+        let pane = match target {
+            Target::Terminal(id) => Some(*id),
+            Target::App(surface) => self.window_pane_id(surface),
+        };
+        let Some(pane) = pane else { return };
+        let mut behind = Vec::with_capacity(self.canvas.items.len());
+        let mut raised = Vec::new();
+        for item in self.canvas.items.drain(..) {
+            let belongs = match &item.target {
+                Target::Terminal(id) => *id == pane,
+                Target::App(surface) => self
+                    .window_panes
+                    .iter()
+                    .any(|(s, id)| s == surface && *id == pane),
+            };
+            if belongs {
+                raised.push(item);
+            } else {
+                behind.push(item);
+            }
+        }
+        behind.extend(raised);
+        self.canvas.items = behind;
+    }
+
     pub(super) fn canvas_focus(&mut self, target: Option<Target>) {
         self.shell_key_repeat = None;
         self.canvas.focus = target.clone();

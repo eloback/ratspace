@@ -22,6 +22,19 @@ impl State {
                 .context("multiplexer unavailable")?;
             let tabs =
                 spaced_tabs(mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, mux_cols, mux_rows)));
+            // Saved canvas geometry is valid only while its tab layout is unchanged.
+            for (tab, panes) in &tabs {
+                if !self
+                    .canvas
+                    .saved_layout
+                    .iter()
+                    .any(|(old_tab, old_panes)| old_tab == tab && old_panes == panes)
+                {
+                    for (id, _) in panes {
+                        self.canvas.saved.remove(id);
+                    }
+                }
+            }
             let group_width = tabs
                 .iter()
                 .flat_map(|(_, panes)| panes.iter())
@@ -71,13 +84,8 @@ impl State {
                 .context("renderer unavailable")?
                 .font_size();
             self.canvas.mux_font_size = font;
-            let canvas_font = if self.canvas.canvas_font_size > 0.0 {
-                self.canvas.canvas_font_size
-            } else {
-                (font * 0.55).max(8.0)
-            };
-            self.canvas.overview_font_size = Some(canvas_font);
-            self.fit_canvas_bounds(bounds, canvas_font)?;
+            self.canvas.overview_font_size = Some(font);
+            self.fit_canvas_bounds(bounds, font)?;
             let (canvas_cols, canvas_rows) = self.terminal_size();
             let sx = f64::from(canvas_cols) / f64::from(mux_cols.max(1));
             let sy = f64::from(canvas_rows) / f64::from(mux_rows.max(1));
@@ -144,6 +152,9 @@ impl State {
             self.canvas.visible = true;
             self.terminal_on_top = false;
             self.canvas.focus = None;
+            self.canvas.selected = Some(Target::Terminal(
+                self.multiplexer.as_ref().unwrap().active_pane_id(),
+            ));
             self.set_app_focus(None);
             self.canvas.transition = Some((Instant::now(), false));
         } else {
@@ -159,14 +170,17 @@ impl State {
                     Some((id, (item.x, item.y, item.width, item.height)))
                 })
                 .collect();
+            let (layout_cols, layout_rows) = self.canvas.layout_size;
+            self.canvas.saved_layout = spaced_tabs(
+                self.multiplexer
+                    .as_ref()
+                    .unwrap()
+                    .canvas_tabs(ratatui::layout::Rect::new(0, 0, layout_cols, layout_rows)),
+            );
             self.canvas.pending_zoom = 0.0;
             self.canvas.app_resize_deferred = false;
             self.canvas.exit_focus = self.canvas.focus.clone();
-            self.canvas.canvas_font_size = self
-                .canvas
-                .overview_font_size
-                .take()
-                .unwrap_or_else(|| self.terminal_renderer.as_ref().unwrap().font_size());
+            self.canvas.overview_font_size = None;
             let (cols, rows) = self.terminal_size();
             let target = self
                 .multiplexer

@@ -90,6 +90,7 @@ impl State {
                 self.cancel_canvas_camera();
                 let target = self.canvas.at(world.0, world.1, &self.window_panes);
                 if let Some(target) = target {
+                    self.raise_canvas_pane(&target);
                     self.canvas.last_blank_click = None;
                     let is_header = matches!(target, super::canvas::Target::Terminal(_))
                         && self.canvas.item(&target).is_some_and(|item| {

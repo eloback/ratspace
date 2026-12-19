@@ -21,8 +21,9 @@ use smithay::{
 };
 
 /// App surface elements scaled and clipped to their assigned pane.
-pub(crate) type PaneWindowRenderElement<R> =
-    CropRenderElement<RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>;
+pub(crate) type PaneWindowRenderElement<R> = CropRenderElement<
+    CropRenderElement<RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
+>;
 
 impl State {
     /// Renders each app and its popups contained within its assigned pane.
@@ -40,6 +41,17 @@ impl State {
         let mut elements = Vec::new();
         let mut windows: Vec<_> = self.space.elements().rev().cloned().collect();
         windows.sort_by_key(|window| {
+            if self.canvas.visible {
+                let rank = window
+                    .toplevel()
+                    .and_then(|t| {
+                        self.canvas.items.iter().position(|item| {
+                            item.target == super::canvas::Target::App(t.wl_surface().clone())
+                        })
+                    })
+                    .unwrap_or(0);
+                return usize::MAX - rank;
+            }
             let is_floating = window
                 .toplevel()
                 .and_then(|toplevel| self.window_pane_id(toplevel.wl_surface()))
@@ -48,7 +60,7 @@ impl State {
                         .as_ref()
                         .is_some_and(|multiplexer| multiplexer.pane_is_floating(pane))
                 });
-            !is_floating
+            usize::from(!is_floating)
         });
         for window in windows {
             let Some(surface) = window
@@ -96,21 +108,71 @@ impl State {
             let render_location = (pane_location - bounds.loc).to_physical_precise_round(scale);
             let scale_behavior = ConstrainScaleBehavior::Fit;
 
-            elements.extend(constrain_as_render_elements::<
-                R,
-                Window,
-                PaneWindowRenderElement<R>,
-            >(
-                &window,
-                renderer,
-                render_location,
-                1.0,
-                constrain,
-                reference,
-                scale_behavior,
-                ConstrainAlign::CENTER,
-                scale,
-            ));
+            let mut visible = vec![constrain];
+            if self.canvas.visible {
+                let app_index = self
+                    .canvas
+                    .items
+                    .iter()
+                    .position(|item| item.target == super::canvas::Target::App(surface.clone()))
+                    .unwrap_or(self.canvas.items.len());
+                let (cell_w, cell_h) = self
+                    .terminal_renderer
+                    .as_ref()
+                    .map_or((1, 1), |r| r.cell_pixel_size());
+                for item in self.canvas.items.iter().skip(app_index.saturating_add(1)) {
+                    let super::canvas::Target::Terminal(id) = item.target else {
+                        continue;
+                    };
+                    // Terminals replaced by an app do not cover anything themselves.
+                    if self.canvas.focus != Some(super::canvas::Target::Terminal(id))
+                        && self.window_panes.iter().any(|(_, pane)| *pane == id)
+                    {
+                        continue;
+                    }
+                    let (x, y, width, height) = self.canvas.geometry(item);
+                    let rect = Rectangle::new(
+                        (
+                            ((x.floor() - self.canvas.x.floor()) * cell_w as f64) as i32,
+                            ((y.floor() - self.canvas.y.floor()) * cell_h as f64) as i32,
+                        )
+                            .into(),
+                        (
+                            (usize::from(width) * cell_w) as i32,
+                            (usize::from(height) * cell_h) as i32,
+                        )
+                            .into(),
+                    );
+                    visible = Rectangle::subtract_rects_many_in_place(visible, [rect]);
+                    if visible.is_empty() {
+                        break;
+                    }
+                }
+            }
+            for region in visible {
+                let app_elements = constrain_as_render_elements::<
+                    R,
+                    Window,
+                    CropRenderElement<
+                        RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
+                    >,
+                >(
+                    &window,
+                    renderer,
+                    render_location,
+                    1.0,
+                    constrain,
+                    reference,
+                    scale_behavior,
+                    ConstrainAlign::CENTER,
+                    scale,
+                );
+                elements.extend(
+                    app_elements.into_iter().filter_map(|element| {
+                        CropRenderElement::from_element(element, scale, region)
+                    }),
+                );
+            }
         }
         elements
     }

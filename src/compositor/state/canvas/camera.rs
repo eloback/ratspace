@@ -96,12 +96,40 @@ impl State {
             .overview_font_size
             .take()
             .unwrap_or_else(|| self.terminal_renderer.as_ref().unwrap().font_size());
-        if let Some(bounds) =
-            self.canvas_bounds(self.multiplexer.as_ref().map(|mux| mux.active_tab_index()))
-        {
+        self.center_canvas_pane(size);
+        Ok(())
+    }
+
+    /// Follow keyboard pane navigation while the canvas is in its focused view.
+    pub(in crate::compositor::state) fn follow_canvas_pane(&mut self) {
+        if self.canvas.overview_font_size.is_some() {
+            return;
+        }
+        let size = self.canvas.camera_animation.as_ref().map_or_else(
+            || self.terminal_renderer.as_ref().unwrap().font_size(),
+            |animation| animation.to_font,
+        );
+        self.center_canvas_pane(size);
+    }
+
+    fn center_canvas_pane(&mut self, size: f32) {
+        let selected = self.canvas.selected.as_ref().or(self.canvas.focus.as_ref());
+        let item = selected
+            .and_then(|target| self.canvas.item(target))
+            .or_else(|| {
+                self.multiplexer
+                    .as_ref()
+                    .and_then(|mux| self.canvas.item(&Target::Terminal(mux.active_pane_id())))
+            });
+        if let Some(item) = item {
+            let bounds = (
+                item.x,
+                item.y,
+                item.x + f64::from(item.width),
+                item.y + f64::from(item.height),
+            );
             self.animate_canvas_camera(bounds, size);
         }
-        Ok(())
     }
 
     pub(in crate::compositor::state) fn pan_canvas_tab(&mut self) {

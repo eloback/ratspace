@@ -406,6 +406,14 @@ impl State {
         if self.canvas.visible
             && matches!(
                 binding_action,
+                Some(MultiplexerAction::FocusNextPane | MultiplexerAction::FocusPreviousPane)
+            )
+        {
+            self.follow_canvas_pane();
+        }
+        if self.canvas.visible
+            && matches!(
+                binding_action,
                 Some(
                     MultiplexerAction::NextTab
                         | MultiplexerAction::PreviousTab
