@@ -67,7 +67,8 @@ impl PtySession {
         drop(pair.slave);
         let child = ChildGuard::new(child);
 
-        let (output_tx, output) = mpsc::channel();
+        // Backpressure a noisy shell instead of building an unbounded output queue.
+        let (output_tx, output) = mpsc::sync_channel(64);
         let reader_thread = thread::Builder::new()
             .name("ratspace-pty-reader".into())
             .spawn(move || {
