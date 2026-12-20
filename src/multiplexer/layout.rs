@@ -3,7 +3,7 @@ use ratatui::layout::Rect;
 use super::PaneId;
 
 /// Axis along which a pane is divided.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SplitAxis {
     /// Place panes beside each other.
     LeftRight,
@@ -30,9 +30,13 @@ impl SplitAxis {
 
     /// Divides a cell rectangle evenly without overlapping pane borders.
     pub(crate) fn divide(self, area: Rect) -> (Rect, Rect) {
+        self.divide_ratio(area, 0.5)
+    }
+
+    fn divide_ratio(self, area: Rect, ratio: f64) -> (Rect, Rect) {
         match self {
             Self::LeftRight => {
-                let first_width = area.width / 2;
+                let first_width = (f64::from(area.width) * ratio + 1e-9) as u16;
                 let second_width = area.width - first_width;
                 let second_x = area.x.saturating_add(first_width);
                 (
@@ -41,7 +45,7 @@ impl SplitAxis {
                 )
             }
             Self::TopBottom => {
-                let first_height = area.height / 2;
+                let first_height = (f64::from(area.height) * ratio + 1e-9) as u16;
                 let second_height = area.height - first_height;
                 let second_y = area.y.saturating_add(first_height);
                 (
@@ -63,12 +67,191 @@ enum Node {
     Pane(PaneId),
     Split {
         axis: SplitAxis,
+        ratio: f64,
         first: Box<Node>,
         second: Box<Node>,
     },
 }
 
 impl PaneLayout {
+    /// Reconstruct a split tree from the currently displayed tiled rectangles.
+    pub(crate) fn from_rectangles(rectangles: &[(PaneId, Rect)], area: Rect) -> Option<Self> {
+        fn build(rectangles: &[(PaneId, Rect)], area: Rect) -> Option<Node> {
+            if rectangles.len() == 1 {
+                return Some(Node::Pane(rectangles[0].0));
+            }
+            if rectangles.is_empty() {
+                return None;
+            }
+            for axis in [SplitAxis::LeftRight, SplitAxis::TopBottom] {
+                let (origin, length) = match axis {
+                    SplitAxis::LeftRight => (area.x, area.width),
+                    SplitAxis::TopBottom => (area.y, area.height),
+                };
+                let mut cuts: Vec<u16> = rectangles
+                    .iter()
+                    .map(|(_, r)| match axis {
+                        SplitAxis::LeftRight => r.x.saturating_add(r.width),
+                        SplitAxis::TopBottom => r.y.saturating_add(r.height),
+                    })
+                    .filter(|cut| *cut > origin && *cut < origin.saturating_add(length))
+                    .collect();
+                cuts.sort_unstable();
+                cuts.dedup();
+                cuts.sort_by_key(|cut| {
+                    i32::from(*cut).abs_diff(i32::from(origin) + i32::from(length / 2))
+                });
+                for cut in cuts {
+                    let mut first = Vec::new();
+                    let mut second = Vec::new();
+                    let mut valid = true;
+                    for &(id, rect) in rectangles {
+                        let (start, end) = match axis {
+                            SplitAxis::LeftRight => (rect.x, rect.x.saturating_add(rect.width)),
+                            SplitAxis::TopBottom => (rect.y, rect.y.saturating_add(rect.height)),
+                        };
+                        if end <= cut {
+                            first.push((id, rect));
+                        } else if start >= cut {
+                            second.push((id, rect));
+                        } else {
+                            valid = false;
+                            break;
+                        }
+                    }
+                    if !valid || first.is_empty() || second.is_empty() {
+                        continue;
+                    }
+                    let ratio = f64::from(cut - origin) / f64::from(length.max(1));
+                    let (first_area, second_area) = axis.divide_ratio(area, ratio);
+                    if let (Some(first), Some(second)) =
+                        (build(&first, first_area), build(&second, second_area))
+                    {
+                        return Some(Node::Split {
+                            axis,
+                            ratio,
+                            first: Box::new(first),
+                            second: Box::new(second),
+                        });
+                    }
+                }
+            }
+            None
+        }
+        let layout = Self {
+            root: Some(build(rectangles, area)?),
+        };
+        let rebuilt = layout.arrange_excluding(area, |_| false);
+        rectangles
+            .iter()
+            .all(|entry| rebuilt.contains(entry))
+            .then_some(layout)
+    }
+
+    /// Move the split bordering a pane, in cells, while preserving both sides.
+    pub(crate) fn resize(
+        &mut self,
+        pane: PaneId,
+        axis: SplitAxis,
+        edge: i8,
+        delta: i16,
+        area: Rect,
+        excluded: &impl Fn(PaneId) -> bool,
+    ) -> bool {
+        fn minimum(node: &Node, axis: SplitAxis, excluded: &impl Fn(PaneId) -> bool) -> u16 {
+            match node {
+                Node::Pane(id) => {
+                    if excluded(*id) {
+                        0
+                    } else {
+                        3
+                    }
+                }
+                Node::Split {
+                    axis: split_axis,
+                    first,
+                    second,
+                    ..
+                } => {
+                    let a = minimum(first, axis, excluded);
+                    let b = minimum(second, axis, excluded);
+                    if *split_axis == axis {
+                        a.saturating_add(b)
+                    } else {
+                        a.max(b)
+                    }
+                }
+            }
+        }
+        fn adjust(
+            node: &mut Node,
+            pane: PaneId,
+            axis: SplitAxis,
+            edge: i8,
+            delta: i16,
+            area: Rect,
+            excluded: &impl Fn(PaneId) -> bool,
+        ) -> bool {
+            let Node::Split {
+                axis: split_axis,
+                ratio,
+                first,
+                second,
+            } = node
+            else {
+                return false;
+            };
+            let in_first = PaneLayout::contains_node(first, pane);
+            let first_visible = PaneLayout::has_visible_pane(first, excluded);
+            let second_visible = PaneLayout::has_visible_pane(second, excluded);
+            if !first_visible || !second_visible {
+                return adjust(
+                    if in_first { first } else { second },
+                    pane,
+                    axis,
+                    edge,
+                    delta,
+                    area,
+                    excluded,
+                );
+            }
+            let (first_area, second_area) = split_axis.divide_ratio(area, *ratio);
+            let child = if in_first {
+                &mut **first
+            } else {
+                &mut **second
+            };
+            let child_area = if in_first { first_area } else { second_area };
+            if adjust(child, pane, axis, edge, delta, child_area, excluded) {
+                return true;
+            }
+            if *split_axis != axis || in_first != (edge > 0) {
+                return false;
+            }
+            let length = match axis {
+                SplitAxis::LeftRight => area.width,
+                SplitAxis::TopBottom => area.height,
+            };
+            let min_first = minimum(first, axis, excluded);
+            let min_second = minimum(second, axis, excluded);
+            if length < min_first.saturating_add(min_second) {
+                return false;
+            }
+            let current = (f64::from(length) * *ratio + 1e-9) as i32;
+            let next = (current + i32::from(delta)).clamp(
+                i32::from(min_first),
+                i32::from(length.saturating_sub(min_second)),
+            );
+            if current == next {
+                return false;
+            }
+            *ratio = f64::from(next) / f64::from(length);
+            true
+        }
+        self.root
+            .as_mut()
+            .is_some_and(|root| adjust(root, pane, axis, edge, delta, area, excluded))
+    }
     /// Build a split tree from space centers in physical coordinates.
     pub(crate) fn from_positions(positions: &[(PaneId, f64, f64)]) -> Option<Self> {
         fn build(mut positions: Vec<(PaneId, f64, f64)>) -> Option<Node> {
@@ -115,6 +298,7 @@ impl PaneLayout {
                 } else {
                     SplitAxis::TopBottom
                 },
+                ratio: 0.5,
                 first: Box::new(build(positions)?),
                 second: Box::new(build(second)?),
             })
@@ -238,6 +422,7 @@ impl PaneLayout {
             Node::Pane(id) if *id == pane => {
                 *node = Node::Split {
                     axis,
+                    ratio: 0.5,
                     first: Box::new(Node::Pane(pane)),
                     second: Box::new(Node::Pane(new_pane)),
                 };
@@ -258,6 +443,7 @@ impl PaneLayout {
             Node::Pane(id) => (Some(Node::Pane(id)), false),
             Node::Split {
                 axis,
+                ratio,
                 first,
                 second,
             } => {
@@ -267,6 +453,7 @@ impl PaneLayout {
                         Some(first) => (
                             Some(Node::Split {
                                 axis,
+                                ratio,
                                 first: Box::new(first),
                                 second,
                             }),
@@ -283,6 +470,7 @@ impl PaneLayout {
                         Some(second) => (
                             Some(Node::Split {
                                 axis,
+                                ratio,
                                 first: Box::new(first),
                                 second: Box::new(second),
                             }),
@@ -296,6 +484,7 @@ impl PaneLayout {
                 (
                     Some(Node::Split {
                         axis,
+                        ratio,
                         first: Box::new(first),
                         second: Box::new(second),
                     }),
@@ -312,10 +501,11 @@ impl PaneLayout {
             Node::Pane(id) => panes.push((*id, area)),
             Node::Split {
                 axis,
+                ratio,
                 first,
                 second,
             } => {
-                let (first_area, second_area) = axis.divide(area);
+                let (first_area, second_area) = axis.divide_ratio(area, *ratio);
                 Self::arrange_node(first, first_area, panes);
                 Self::arrange_node(second, second_area, panes);
             }
@@ -343,7 +533,7 @@ impl PaneLayout {
                     (false, true) => Self::arrange_node_excluding(second, area, excluded, panes),
                     (true, true) => {
                         let (first_area, second_area) = match node {
-                            Node::Split { axis, .. } => axis.divide(area),
+                            Node::Split { axis, ratio, .. } => axis.divide_ratio(area, *ratio),
                             Node::Pane(_) => unreachable!(),
                         };
                         Self::arrange_node_excluding(first, first_area, excluded, panes);
@@ -448,5 +638,52 @@ mod tests {
 
         assert!(layout.remove(PaneId(0)));
         assert!(layout.arrange(area).is_empty());
+    }
+
+    #[test]
+    fn resize_clamps_both_sides_to_the_minimum() {
+        let area = Rect::new(0, 0, 30, 12);
+        let mut layout = PaneLayout::new(PaneId(0));
+        assert!(layout.split(PaneId(0), PaneId(1), SplitAxis::LeftRight));
+
+        assert!(layout.resize(PaneId(0), SplitAxis::LeftRight, 1, -100, area, &|_| false));
+        assert_eq!(
+            layout.arrange(area),
+            vec![
+                (PaneId(0), Rect::new(0, 0, 3, 12)),
+                (PaneId(1), Rect::new(3, 0, 27, 12))
+            ]
+        );
+        assert!(!layout.resize(PaneId(0), SplitAxis::LeftRight, 1, -1, area, &|_| false));
+    }
+
+    #[test]
+    fn resize_uses_the_nearest_matching_split() {
+        let area = Rect::new(0, 0, 90, 12);
+        let mut layout = PaneLayout::new(PaneId(0));
+        assert!(layout.split(PaneId(0), PaneId(1), SplitAxis::LeftRight));
+        assert!(layout.split(PaneId(1), PaneId(2), SplitAxis::LeftRight));
+
+        assert!(layout.resize(PaneId(1), SplitAxis::LeftRight, 1, 3, area, &|_| false));
+        assert_eq!(
+            layout.arrange(area),
+            vec![
+                (PaneId(0), Rect::new(0, 0, 45, 12)),
+                (PaneId(1), Rect::new(45, 0, 25, 12)),
+                (PaneId(2), Rect::new(70, 0, 20, 12)),
+            ]
+        );
+    }
+
+    #[test]
+    fn reconstructs_uneven_tiled_rectangles_before_resizing() {
+        let area = Rect::new(0, 0, 11, 9);
+        let rectangles = vec![
+            (PaneId(0), Rect::new(0, 0, 5, 9)),
+            (PaneId(1), Rect::new(5, 0, 6, 4)),
+            (PaneId(2), Rect::new(5, 4, 6, 5)),
+        ];
+        let layout = PaneLayout::from_rectangles(&rectangles, area).unwrap();
+        assert_eq!(layout.arrange(area), rectangles);
     }
 }

@@ -96,10 +96,13 @@ impl LayoutMode {
 struct Tab {
     name: String,
     layout: PaneLayout,
+    resized_layout: Option<PaneLayout>,
+    scrolling_width: f64,
     active_pane: PaneId,
     mode: LayoutMode,
     floating: FxHashSet<PaneId>,
     floating_positions: FxHashMap<PaneId, (u16, u16)>,
+    floating_sizes: FxHashMap<PaneId, (u16, u16)>,
 }
 
 impl Multiplexer {
@@ -111,10 +114,13 @@ impl Multiplexer {
             tabs: vec![Tab {
                 name: "1".to_owned(),
                 layout: PaneLayout::new(first_pane),
+                resized_layout: None,
+                scrolling_width: 2.0 / 3.0,
                 active_pane: first_pane,
                 mode: LayoutMode::Bsp,
                 floating: FxHashSet::default(),
                 floating_positions: FxHashMap::default(),
+                floating_sizes: FxHashMap::default(),
             }],
             active_tab: 0,
         }
@@ -195,7 +201,9 @@ impl Multiplexer {
             {
                 let floating = self.tabs[src].floating.remove(&source);
                 self.tabs[src].floating_positions.remove(&source);
+                self.tabs[src].floating_sizes.remove(&source);
                 self.tabs[src].layout.remove(source);
+                self.tabs[src].resized_layout = None;
                 if let Some(replacement) = self.tabs[src].layout.pane_ids().first().copied() {
                     if self.tabs[src].active_pane == source {
                         self.tabs[src].active_pane = replacement;
@@ -212,6 +220,7 @@ impl Multiplexer {
                     }
                 }
                 if let Some(dst) = self.tabs.iter_mut().find(|tab| tab.layout.contains(target)) {
+                    dst.resized_layout = None;
                     dst.layout.split(target, source, SplitAxis::LeftRight);
                     if floating {
                         dst.floating.insert(source);
@@ -233,6 +242,7 @@ impl Multiplexer {
                 && let Some(layout) = PaneLayout::from_positions(&points)
             {
                 tab.layout = layout;
+                tab.resized_layout = None;
                 tab.mode = LayoutMode::Bsp;
             }
         }
@@ -272,10 +282,12 @@ impl Multiplexer {
     pub(crate) fn cycle_layout(&mut self) {
         let tab = self.active_tab_mut();
         tab.mode = tab.mode.next();
+        tab.resized_layout = None;
     }
 
     pub(crate) fn toggle_active_floating(&mut self) -> bool {
         let tab = self.active_tab_mut();
+        tab.resized_layout = None;
         let pane = tab.active_pane;
         if !tab.floating.insert(pane) {
             tab.floating.remove(&pane);
@@ -306,10 +318,13 @@ impl Multiplexer {
         self.tabs.push(Tab {
             name: (self.tabs.len() + 1).to_string(),
             layout: PaneLayout::new(pane_id),
+            resized_layout: None,
+            scrolling_width: 2.0 / 3.0,
             active_pane: pane_id,
             mode: LayoutMode::Bsp,
             floating: FxHashSet::default(),
             floating_positions: FxHashMap::default(),
+            floating_sizes: FxHashMap::default(),
         });
         self.active_tab = self.tabs.len() - 1;
         pane_id
@@ -336,7 +351,11 @@ impl Multiplexer {
 
     /// Swaps two pane positions within the active tab's layout.
     pub(crate) fn swap_panes(&mut self, first: PaneId, second: PaneId) -> bool {
-        self.active_tab_mut().layout.swap(first, second)
+        let tab = self.active_tab_mut();
+        if let Some(layout) = &mut tab.resized_layout {
+            layout.swap(first, second);
+        }
+        tab.layout.swap(first, second)
     }
 
     pub(crate) fn focus_pane(&mut self, pane: PaneId) -> bool {
@@ -348,12 +367,128 @@ impl Multiplexer {
         changed
     }
 
+    pub(crate) fn resize_pane(
+        &mut self,
+        pane: PaneId,
+        axis: SplitAxis,
+        edge: i8,
+        delta: i16,
+        area: Rect,
+    ) -> bool {
+        let tab = self.active_tab_mut();
+        if tab.floating.contains(&pane) {
+            let Some((_, current)) = tab.arrange(area).into_iter().find(|(id, _)| *id == pane)
+            else {
+                return false;
+            };
+            let mut next = current;
+            match axis {
+                SplitAxis::LeftRight => {
+                    let max = if edge < 0 {
+                        current
+                            .x
+                            .saturating_add(current.width)
+                            .saturating_sub(area.x)
+                    } else {
+                        area.x.saturating_add(area.width).saturating_sub(current.x)
+                    };
+                    let width = (i32::from(current.width) + i32::from(delta) * i32::from(edge))
+                        .clamp(i32::from(max.min(8)), i32::from(max))
+                        as u16;
+                    if edge < 0 {
+                        next.x = current
+                            .x
+                            .saturating_add(current.width)
+                            .saturating_sub(width);
+                    }
+                    next.width = width;
+                }
+                SplitAxis::TopBottom => {
+                    let max = if edge < 0 {
+                        current
+                            .y
+                            .saturating_add(current.height)
+                            .saturating_sub(area.y)
+                    } else {
+                        area.y.saturating_add(area.height).saturating_sub(current.y)
+                    };
+                    let height = (i32::from(current.height) + i32::from(delta) * i32::from(edge))
+                        .clamp(i32::from(max.min(4)), i32::from(max))
+                        as u16;
+                    if edge < 0 {
+                        next.y = current
+                            .y
+                            .saturating_add(current.height)
+                            .saturating_sub(height);
+                    }
+                    next.height = height;
+                }
+            }
+            if current == next {
+                return false;
+            }
+            tab.floating_positions.insert(pane, (next.x, next.y));
+            tab.floating_sizes.insert(pane, (next.width, next.height));
+            return true;
+        }
+        if !tab.layout.contains(pane) {
+            return false;
+        }
+        if tab.mode == LayoutMode::Scrolling {
+            if axis != SplitAxis::LeftRight || area.width < 2 {
+                return false;
+            }
+            let current = (f64::from(area.width) * tab.scrolling_width) as i32;
+            let next = (current + i32::from(delta) * i32::from(edge))
+                .clamp(i32::from(area.width.min(8)), i32::from(area.width));
+            if current == next {
+                return false;
+            }
+            tab.scrolling_width = f64::from(next) / f64::from(area.width);
+            return true;
+        }
+        if tab.mode != LayoutMode::Bsp && tab.resized_layout.is_none() {
+            let rectangles: Vec<_> = tab
+                .arrange(area)
+                .into_iter()
+                .filter(|(id, _)| !tab.floating.contains(id))
+                .collect();
+            let Some(mut layout) = PaneLayout::from_rectangles(&rectangles, area) else {
+                return false;
+            };
+            if !layout.resize(pane, axis, edge, delta, area, &|id| {
+                tab.floating.contains(&id)
+            }) {
+                return false;
+            }
+            tab.resized_layout = Some(layout);
+            return true;
+        }
+        let layout = if tab.mode == LayoutMode::Bsp {
+            &mut tab.layout
+        } else if let Some(layout) = &mut tab.resized_layout {
+            layout
+        } else {
+            return false;
+        };
+        layout.resize(pane, axis, edge, delta, area, &|id| {
+            tab.floating.contains(&id)
+        })
+    }
+
     /// Adds a pane along the selected axis and focuses it.
     pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
         let new_id = PaneId(self.panes.len());
         let tab = self.active_tab_mut();
         if !tab.layout.split(tab.active_pane, new_id, axis) {
             return None;
+        }
+        if let Some(layout) = &mut tab.resized_layout
+            && !layout.split(tab.active_pane, new_id, axis)
+        {
+            // A floating pane is absent from the resized tiled layout.
+            // Rebuild from the primary layout so its new sibling is visible.
+            tab.resized_layout = None;
         }
         self.panes.push(Some(pane));
         self.active_tab_mut().active_pane = new_id;
@@ -370,8 +505,12 @@ impl Multiplexer {
         if !self.tabs[tab_index].layout.remove(id) {
             return None;
         }
+        if let Some(layout) = &mut self.tabs[tab_index].resized_layout {
+            layout.remove(id);
+        }
         self.tabs[tab_index].floating.remove(&id);
         self.tabs[tab_index].floating_positions.remove(&id);
+        self.tabs[tab_index].floating_sizes.remove(&id);
         let was_active = tab_index == self.active_tab;
         let replacement = self.tabs[tab_index].layout.pane_ids().first().copied();
         if self.tabs[tab_index].active_pane == id {
@@ -465,13 +604,19 @@ impl Tab {
             .copied()
             .filter(|id| !self.floating.contains(id))
             .collect();
-        let mut panes = match self.mode {
-            LayoutMode::Bsp => self
-                .layout
-                .arrange_excluding(area, |id| self.floating.contains(&id)),
-            LayoutMode::Grid => arrange_grid(&tiled, area),
-            LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
-            LayoutMode::Scrolling => arrange_scrolling(&tiled, area, self.active_pane),
+        let mut panes = if let Some(layout) = &self.resized_layout {
+            layout.arrange_excluding(area, |id| self.floating.contains(&id))
+        } else {
+            match self.mode {
+                LayoutMode::Bsp => self
+                    .layout
+                    .arrange_excluding(area, |id| self.floating.contains(&id)),
+                LayoutMode::Grid => arrange_grid(&tiled, area),
+                LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
+                LayoutMode::Scrolling => {
+                    arrange_scrolling(&tiled, area, self.active_pane, self.scrolling_width)
+                }
+            }
         };
 
         let mut floating: Vec<_> = ids
@@ -479,9 +624,13 @@ impl Tab {
             .filter(|id| self.floating.contains(id))
             .collect();
         floating.sort_by_key(|id| *id == self.active_pane);
-        let float_width = (area.width.saturating_mul(3) / 4).max(1);
-        let float_height = (area.height.saturating_mul(3) / 4).max(1);
         for (index, id) in floating.into_iter().enumerate() {
+            let (float_width, float_height) = self.floating_sizes.get(&id).copied().unwrap_or((
+                (area.width.saturating_mul(3) / 4).max(1),
+                (area.height.saturating_mul(3) / 4).max(1),
+            ));
+            let float_width = float_width.min(area.width).max(1);
+            let float_height = float_height.min(area.height).max(1);
             let step = index as u16 * 2;
             let default_x = area
                 .x
@@ -520,7 +669,12 @@ impl Tab {
     }
 }
 
-fn arrange_scrolling(ids: &[PaneId], area: Rect, active: PaneId) -> Vec<(PaneId, Rect)> {
+fn arrange_scrolling(
+    ids: &[PaneId],
+    area: Rect,
+    active: PaneId,
+    width_ratio: f64,
+) -> Vec<(PaneId, Rect)> {
     if ids.is_empty() {
         return Vec::new();
     }
@@ -528,7 +682,7 @@ fn arrange_scrolling(ids: &[PaneId], area: Rect, active: PaneId) -> Vec<(PaneId,
         return vec![(ids[0], area)];
     }
     let start = ids.iter().position(|id| *id == active).unwrap_or(0);
-    let width = (area.width.saturating_mul(2) / 3).max(1);
+    let width = ((f64::from(area.width) * width_ratio) as u16).max(1);
     ids.iter()
         .cycle()
         .skip(start)
@@ -552,8 +706,10 @@ fn arrange_grid(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
         .map(|(index, id)| {
             let col = index as u16 % cols;
             let row = index as u16 / cols;
-            let x0 = u32::from(area.width) * u32::from(col) / u32::from(cols);
-            let x1 = u32::from(area.width) * u32::from(col + 1) / u32::from(cols);
+            let row_cols =
+                (ids.len() - usize::from(row) * usize::from(cols)).min(usize::from(cols)) as u16;
+            let x0 = u32::from(area.width) * u32::from(col) / u32::from(row_cols);
+            let x1 = u32::from(area.width) * u32::from(col + 1) / u32::from(row_cols);
             let y0 = u32::from(area.height) * u32::from(row) / u32::from(rows);
             let y1 = u32::from(area.height) * u32::from((row + 1).min(rows)) / u32::from(rows);
             (
