@@ -215,9 +215,6 @@ impl Multiplexer {
                     } else if self.active_tab == src {
                         self.active_tab = dst - usize::from(dst > src);
                     }
-                    for (index, tab) in self.tabs.iter_mut().enumerate() {
-                        tab.name = (index + 1).to_string();
-                    }
                 }
                 if let Some(dst) = self.tabs.iter_mut().find(|tab| tab.layout.contains(target)) {
                     dst.resized_layout = None;
@@ -313,20 +310,35 @@ impl Multiplexer {
 
     /// Creates a tab containing a newly allocated pane and selects it.
     pub(crate) fn add_tab(&mut self, pane: Pane) -> PaneId {
+        let number = (1..)
+            .find(|number| !self.tabs.iter().any(|tab| tab.name == number.to_string()))
+            .unwrap();
+        self.add_named_tab(pane, number)
+    }
+
+    pub(crate) fn add_named_tab(&mut self, pane: Pane, number: usize) -> PaneId {
         let pane_id = PaneId(self.panes.len());
         self.panes.push(Some(pane));
-        self.tabs.push(Tab {
-            name: (self.tabs.len() + 1).to_string(),
-            layout: PaneLayout::new(pane_id),
-            resized_layout: None,
-            scrolling_width: 2.0 / 3.0,
-            active_pane: pane_id,
-            mode: LayoutMode::Bsp,
-            floating: FxHashSet::default(),
-            floating_positions: FxHashMap::default(),
-            floating_sizes: FxHashMap::default(),
-        });
-        self.active_tab = self.tabs.len() - 1;
+        let position = self
+            .tabs
+            .iter()
+            .position(|tab| tab.name.parse::<usize>().is_ok_and(|n| n > number))
+            .unwrap_or(self.tabs.len());
+        self.tabs.insert(
+            position,
+            Tab {
+                name: number.to_string(),
+                layout: PaneLayout::new(pane_id),
+                resized_layout: None,
+                scrolling_width: 2.0 / 3.0,
+                active_pane: pane_id,
+                mode: LayoutMode::Bsp,
+                floating: FxHashSet::default(),
+                floating_positions: FxHashMap::default(),
+                floating_sizes: FxHashMap::default(),
+            },
+        );
+        self.active_tab = position;
         pane_id
     }
 
@@ -520,9 +532,6 @@ impl Multiplexer {
         }
         if replacement.is_none() && self.tabs.len() > 1 {
             self.tabs.remove(tab_index);
-            for (index, tab) in self.tabs.iter_mut().enumerate() {
-                tab.name = (index + 1).to_string();
-            }
             if tab_index < self.active_tab {
                 self.active_tab -= 1;
             } else if self.active_tab >= self.tabs.len() {
