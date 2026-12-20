@@ -536,6 +536,23 @@ impl TtyBackend {
                 }
             }
         }
+        if let Some((pixels, source_size, opacity)) = state.splash_overlay() {
+            let logical_size = state
+                .output_geometry_size(&self.output)
+                .context("output is not mapped in the desktop space")?;
+            elements.push(OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    &mut self.renderer,
+                    (0.0, 0.0),
+                    pixels,
+                    Some(opacity),
+                    Some(smithay::utils::Rectangle::from_size(source_size.into())),
+                    Some(logical_size),
+                    Kind::Unspecified,
+                )
+                .context("upload startup splash")?,
+            ));
+        }
         let app_elements = state.render_window_elements(
             &mut self.renderer,
             self.output.current_scale().fractional_scale(),

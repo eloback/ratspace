@@ -232,6 +232,8 @@ impl UiPalette {
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
     tab_renderer: RatatuiSmithay,
+    splash_renderer: Option<RatatuiSmithay>,
+    font_family: String,
     tab_cache: Option<(Vec<(usize, String)>, usize, i32, Option<&'static str>)>,
     tab_width: usize,
     tab_budget: u16,
@@ -255,6 +257,92 @@ impl TerminalRenderer {
         ]
     }
 
+    /// Prepare a short-lived splash using the same font and colors as the space.
+    pub(super) fn start_splash(&mut self, width: i32, height: i32) -> Result<()> {
+        let mut renderer = RatatuiSmithay::new(
+            width,
+            height,
+            self.font_size,
+            &self.font_family,
+            self.palette.foreground_rgb(),
+            self.ui.space_background,
+        )?;
+        renderer.set_bottom_margin_color(self.ui.space_background);
+        self.splash_renderer = Some(renderer);
+        self.draw_splash(0, 0)
+    }
+
+    /// Fade the wordmark into the same starfield used by Space.
+    pub(super) fn draw_splash(&mut self, step: u8, star_tick: u8) -> Result<()> {
+        const LOGO: [&str; 6] = [
+            r"               __",
+            r"   _________ _/ /__________  ____ _________",
+            r"  / ___/ __ `/ __/ ___/ __ \/ __ `/ ___/ _ \",
+            r" / /  / /_/ / /_(__  ) /_/ / /_/ / /__/  __/",
+            r"/_/   \__,_/\__/____/ .___/\__,_/\___/\___/",
+            r"                   /_/",
+        ];
+        let Some(renderer) = &mut self.splash_renderer else {
+            return Ok(());
+        };
+        let area = Self::area(renderer);
+        let mut cells = RatatuiBuffer::empty(area);
+        let [r, g, b] = self.ui.space_background;
+        for y in 0..area.height {
+            for x in 0..area.width {
+                cells[(x, y)].set_bg(Color::Rgb(r, g, b));
+            }
+        }
+        draw_space_stars(
+            &mut cells,
+            0,
+            0,
+            star_tick,
+            &self.ui,
+            self.ui
+                .twinkle_strength
+                .saturating_add(self.ui.twinkle_strength / 2),
+        );
+        let color = match self.ui.text {
+            Color::Rgb(r, g, b) => {
+                let blend = |background: u8, foreground: u8| {
+                    (i32::from(background)
+                        + (i32::from(foreground) - i32::from(background)) * i32::from(step.min(4))
+                            / 4) as u8
+                };
+                Color::Rgb(
+                    blend(self.ui.space_background[0], r),
+                    blend(self.ui.space_background[1], g),
+                    blend(self.ui.space_background[2], b),
+                )
+            }
+            color => color,
+        };
+        let style = Style::default().fg(color).bg(Color::Rgb(r, g, b));
+        let logo_width = LOGO.iter().map(|line| line.len()).max().unwrap_or(0);
+        if usize::from(area.width) >= logo_width && area.height >= LOGO.len() as u16 {
+            let x = (area.width - logo_width as u16) / 2;
+            let y = (area.height - LOGO.len() as u16) / 2;
+            for (row, line) in LOGO.iter().enumerate() {
+                cells.set_string(x, y + row as u16, line, style);
+            }
+        } else if area.width > 0 && area.height > 0 {
+            let text = "ratspace";
+            let width = usize::from(area.width).min(text.len());
+            let x = (area.width - width as u16) / 2;
+            cells.set_stringn(x, area.height / 2, text, width, style);
+        }
+        let rows: Vec<_> = (0..area.height).collect();
+        renderer.draw(&cells, &rows, None)
+    }
+
+    pub(super) fn splash_pixels(&self) -> Option<&MemoryRenderBuffer> {
+        self.splash_renderer.as_ref().map(RatatuiSmithay::pixels)
+    }
+
+    pub(super) fn end_splash(&mut self) {
+        self.splash_renderer = None;
+    }
     /// Draw the space and all live terminal screens in world coordinates.
     pub(super) fn draw_space(
         &mut self,
@@ -413,6 +501,8 @@ impl TerminalRenderer {
         Ok(Self {
             renderer,
             tab_renderer,
+            splash_renderer: None,
+            font_family: font.family.clone(),
             tab_cache: None,
             tab_width: 0,
             tab_budget: 0,

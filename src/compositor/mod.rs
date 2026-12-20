@@ -87,6 +87,9 @@ impl Compositor {
                     if let Err(error) = state.animate_panes() {
                         state.stop_with_error(error.context("animate pane layout"));
                     }
+                    if let Err(error) = state.animate_splash() {
+                        state.stop_with_error(error.context("animate startup splash"));
+                    }
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
                         Duration::from_millis(10),
                     )
@@ -111,6 +114,7 @@ impl Compositor {
     pub(crate) fn run(mut self, multiplexer: Multiplexer) -> Result<()> {
         self.state.multiplexer = Some(multiplexer);
         self.state.resize_terminal()?;
+        self.state.start_splash()?;
         self.state.request_redraw();
 
         self.event_loop

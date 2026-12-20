@@ -198,6 +198,23 @@ impl WinitOutput {
         let damage = {
             let (renderer, mut framebuffer) = backend.bind().context("bind Winit framebuffer")?;
             let mut elements = Vec::new();
+            if let Some((pixels, source_size, opacity)) = state.splash_overlay() {
+                let logical_size = state
+                    .output_geometry_size(output)
+                    .context("output is not mapped in the desktop space")?;
+                elements.push(OutputElement::Terminal(
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        (0.0, 0.0),
+                        pixels,
+                        Some(opacity),
+                        Some(Rectangle::from_size(source_size.into())),
+                        Some(logical_size),
+                        Kind::Unspecified,
+                    )
+                    .context("upload startup splash")?,
+                ));
+            }
             // App surfaces are front-to-back, with each window contained in its pane.
             let app_elements =
                 state.render_window_elements(renderer, output.current_scale().fractional_scale());

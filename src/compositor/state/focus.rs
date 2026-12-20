@@ -118,8 +118,16 @@ impl State {
         event: smithay::backend::input::InputEvent<I>,
         allow_vt_switch: bool,
     ) -> Option<u8> {
-        use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent};
+        use smithay::backend::input::{
+            ButtonState, Event, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
+        };
         use smithay::input::keyboard::FilterResult;
+
+        if matches!(&event, InputEvent::Keyboard { event, .. } if event.state() == KeyState::Pressed)
+            || matches!(&event, InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed)
+        {
+            self.dismiss_splash();
+        }
 
         let event = if self.space.visible {
             self.process_space_pointer(event)?

@@ -51,6 +51,9 @@ pub(crate) use self::windows::PaneWindowRenderElement;
 
 pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 
+const SPLASH_DURATION: Duration = Duration::from_secs(2);
+const SPLASH_FADE_DURATION: Duration = Duration::from_millis(300);
+
 /// Holds Wayland protocol state and the terminal panes shown on the output.
 pub(crate) struct State {
     /// Socket name passed to the shell for Wayland client connections.
@@ -115,6 +118,7 @@ pub(crate) struct State {
     last_pane_animation_frame: Option<Instant>,
     /// Current pane geometry captured before a layout mutation.
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
+    splash: Option<Splash>,
     /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
     suppressed_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
@@ -168,6 +172,13 @@ struct PaneTransition {
     from: ratatui::layout::Rect,
     to: ratatui::layout::Rect,
     started: Instant,
+}
+
+struct Splash {
+    started: Instant,
+    last_frame: Instant,
+    logo_step: u8,
+    star_tick: u8,
 }
 
 /// Creates Wayland globals and routes output, input, and shell events.
@@ -285,6 +296,7 @@ impl State {
             pane_animations: FxHashMap::default(),
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
+            splash: None,
             suppressed_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
@@ -355,6 +367,10 @@ impl State {
         }
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.resize(self.output_size.0, self.output_size.1);
+            if let Some(splash) = &self.splash {
+                renderer.start_splash(self.output_size.0, self.output_size.1)?;
+                renderer.draw_splash(splash.logo_step, splash.star_tick)?;
+            }
             self.resize_terminal()?;
         }
         self.desktop.refresh();
@@ -442,6 +458,77 @@ impl State {
         self.terminal_renderer
             .as_ref()
             .map(TerminalRenderer::pixels)
+    }
+
+    /// Start the splash after the shell is ready, without delaying its startup.
+    pub(in crate::compositor) fn start_splash(&mut self) -> Result<()> {
+        self.terminal_renderer
+            .as_mut()
+            .context("terminal renderer not initialized")?
+            .start_splash(self.output_size.0, self.output_size.1)?;
+        let now = Instant::now();
+        self.splash = Some(Splash {
+            started: now,
+            last_frame: now,
+            logo_step: 0,
+            star_tick: 0,
+        });
+        self.request_redraw();
+        Ok(())
+    }
+
+    pub(super) fn dismiss_splash(&mut self) {
+        if self.splash.take().is_some() {
+            if let Some(renderer) = &mut self.terminal_renderer {
+                renderer.end_splash();
+            }
+            self.request_redraw();
+        }
+    }
+
+    pub(in crate::compositor) fn animate_splash(&mut self) -> Result<()> {
+        let Some(splash) = &mut self.splash else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        let elapsed = now.duration_since(splash.started);
+        if elapsed >= SPLASH_DURATION {
+            self.dismiss_splash();
+            return Ok(());
+        }
+        let step = (elapsed.as_millis() / 50).min(4) as u8;
+        let star_tick = self.star_interval.map_or(0, |interval| {
+            (elapsed.as_millis() / interval.as_millis()).wrapping_mul(2) as u8
+        });
+        if step != splash.logo_step || star_tick != splash.star_tick {
+            splash.logo_step = step;
+            splash.star_tick = star_tick;
+            self.terminal_renderer
+                .as_mut()
+                .context("terminal renderer not initialized")?
+                .draw_splash(step, star_tick)?;
+            splash.last_frame = now;
+            self.request_redraw();
+        } else if elapsed >= SPLASH_DURATION - SPLASH_FADE_DURATION
+            && now.duration_since(splash.last_frame) >= Duration::from_millis(16)
+        {
+            splash.last_frame = now;
+            self.request_redraw();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn splash_overlay(&self) -> Option<(&MemoryRenderBuffer, (f64, f64), f32)> {
+        let elapsed = self.splash.as_ref()?.started.elapsed();
+        let opacity = (SPLASH_DURATION.saturating_sub(elapsed).as_secs_f32()
+            / SPLASH_FADE_DURATION.as_secs_f32())
+        .clamp(0.0, 1.0);
+        let pixels = self.terminal_renderer.as_ref()?.splash_pixels()?;
+        Some((
+            pixels,
+            (f64::from(self.output_size.0), f64::from(self.output_size.1)),
+            opacity,
+        ))
     }
 
     /// Pixel area occupied by the terminal grid before mapping it to the output.
