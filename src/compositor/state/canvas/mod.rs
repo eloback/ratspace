@@ -225,7 +225,7 @@ impl State {
             && y.floor() + f64::from(height) > top
     }
 
-    /// Apply accumulated wheel input at most once per display frame.
+    /// Ease accumulated zoom input in small steps without rendering every input event.
     pub(super) fn update_canvas_zoom(&mut self) -> Result<()> {
         let now = Instant::now();
         let ready = self
@@ -233,7 +233,8 @@ impl State {
             .last_zoom_frame
             .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16));
         if ready && self.canvas.pending_zoom != 0.0 {
-            let amount = std::mem::take(&mut self.canvas.pending_zoom);
+            let amount = self.canvas.pending_zoom.clamp(-1.0, 1.0);
+            self.canvas.pending_zoom -= amount;
             let anchor = self.canvas.zoom_anchor;
             let before = self.canvas_point(anchor);
             let changed = self
@@ -248,6 +249,9 @@ impl State {
                 self.canvas.app_resize_deferred = true;
                 self.update_canvas_placements(false)?;
                 self.request_redraw();
+            } else {
+                // Stop consuming input once the renderer reaches a zoom limit.
+                self.canvas.pending_zoom = 0.0;
             }
             self.canvas.last_zoom_frame = Some(now);
         }

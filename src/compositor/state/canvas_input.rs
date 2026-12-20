@@ -251,8 +251,17 @@ impl State {
                     self.cancel_canvas_camera();
                     let before = (self.canvas.x.floor(), self.canvas.y.floor());
                     let (cw, ch) = self.canvas_cell_size().unwrap_or((10.0, 10.0));
-                    self.canvas.x += horizontal / cw;
-                    self.canvas.y += vertical / ch;
+                    let speed = if matches!(
+                        event.source(),
+                        smithay::backend::input::AxisSource::Finger
+                            | smithay::backend::input::AxisSource::Continuous
+                    ) {
+                        1.8
+                    } else {
+                        1.0
+                    };
+                    self.canvas.x += horizontal * speed / cw;
+                    self.canvas.y += vertical * speed / ch;
                     if before == (self.canvas.x.floor(), self.canvas.y.floor()) {
                         return None;
                     }
