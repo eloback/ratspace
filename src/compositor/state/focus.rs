@@ -308,11 +308,18 @@ impl State {
                     self.stop_with_error(error.context("switch canvas"));
                 }
             }
-            Some(MultiplexerAction::ToggleCanvasOverview) => {
+            Some(MultiplexerAction::ResetView) => {
                 if self.canvas.visible
-                    && let Err(error) = self.toggle_canvas_overview()
+                    && let Err(error) = self.reset_canvas_camera()
                 {
-                    self.stop_with_error(error.context("toggle canvas overview"));
+                    self.stop_with_error(error.context("reset canvas camera"));
+                }
+            }
+            Some(MultiplexerAction::ToggleFullscreen) => {
+                if self.canvas.visible
+                    && let Err(error) = self.toggle_canvas_fullscreen()
+                {
+                    self.stop_with_error(error.context("toggle canvas fullscreen"));
                 }
             }
             Some(MultiplexerAction::NewPane) => {

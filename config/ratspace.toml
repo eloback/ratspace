@@ -38,7 +38,8 @@ keys = [
 
 [bindings.canvas]
 keys = [
-  { key = "f", action = "ToggleCanvasOverview" },
+  { key = "r", action = "ResetView" },
+  { key = "f", action = "ToggleFullscreen" },
 ]
 
 [compositor.style]

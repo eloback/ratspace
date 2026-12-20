@@ -56,11 +56,11 @@ impl State {
             let active = mux.active_tab_index();
             let active_pane = mux.active_pane_id();
             let mut active_bounds = None;
-            let mut all_left = f64::INFINITY;
-            let mut all_top = f64::INFINITY;
-            let mut all_right = f64::NEG_INFINITY;
-            let mut all_bottom = f64::NEG_INFINITY;
+            let mut tab_bounds: Option<(f64, f64, f64, f64)> = None;
             for (tab, panes) in &tabs {
+                if *tab != active {
+                    continue;
+                }
                 let (base, base_y) =
                     tab_grid_position(*tab, tab_count, grid_columns, stride_x, stride_y);
                 for (id, rect) in panes {
@@ -70,16 +70,21 @@ impl State {
                         rect.width.max(1),
                         rect.height.max(1),
                     ));
-                    all_left = all_left.min(x);
-                    all_top = all_top.min(y);
-                    all_right = all_right.max(x + f64::from(width));
-                    all_bottom = all_bottom.max(y + f64::from(height));
+                    let bounds = (x, y, x + f64::from(width), y + f64::from(height));
+                    tab_bounds = Some(tab_bounds.map_or(bounds, |old| {
+                        (
+                            old.0.min(bounds.0),
+                            old.1.min(bounds.1),
+                            old.2.max(bounds.2),
+                            old.3.max(bounds.3),
+                        )
+                    }));
                     if *id == active_pane {
                         active_bounds = Some((x, y, x + f64::from(width), y + f64::from(height)));
                     }
                 }
             }
-            let bounds = (all_left, all_top, all_right, all_bottom);
+            let bounds = tab_bounds.unwrap_or((0.0, 0.0, f64::from(mux_cols), f64::from(mux_rows)));
             let initial = self.pane_arrangement();
             let font = self
                 .terminal_renderer
@@ -87,27 +92,28 @@ impl State {
                 .context("renderer unavailable")?
                 .font_size();
             self.canvas.mux_font_size = font;
-            let (overview, focused_font) = self.canvas.saved_view.unwrap_or((true, font));
-            let view_bounds = if overview {
-                self.canvas.overview_font_size = Some(focused_font);
-                self.fit_canvas_bounds(bounds, focused_font)?;
-                bounds
+            let view_bounds = active_bounds.unwrap_or(bounds);
+            let (center, size) = if let Some(saved) = self.canvas.saved_camera {
+                saved
             } else {
-                self.canvas.overview_font_size = None;
-                self.terminal_renderer
-                    .as_mut()
-                    .unwrap()
-                    .set_canvas_font_size(focused_font)?;
-                active_bounds.unwrap_or(bounds)
+                (
+                    (
+                        (view_bounds.0 + view_bounds.2) / 2.0,
+                        (view_bounds.1 + view_bounds.3) / 2.0,
+                    ),
+                    self.canvas_default_font(bounds, view_bounds, font)?,
+                )
             };
-            let center_x = (view_bounds.0 + view_bounds.2) / 2.0;
-            let center_y = (view_bounds.1 + view_bounds.3) / 2.0;
+            self.terminal_renderer
+                .as_mut()
+                .unwrap()
+                .set_canvas_font_size(size)?;
             let (canvas_cols, canvas_rows) = self.terminal_size();
             let sx = f64::from(canvas_cols) / f64::from(mux_cols.max(1));
             let sy = f64::from(canvas_rows) / f64::from(mux_rows.max(1));
             self.canvas.items.clear();
-            self.canvas.x = center_x - f64::from(canvas_cols) / 2.0;
-            self.canvas.y = center_y - f64::from(canvas_rows) / 2.0;
+            self.canvas.x = center.0 - f64::from(canvas_cols) / 2.0;
+            self.canvas.y = center.1 - f64::from(canvas_rows) / 2.0;
             for (tab, panes) in tabs {
                 let (base, base_y) =
                     tab_grid_position(tab, tab_count, grid_columns, stride_x, stride_y);
@@ -178,13 +184,19 @@ impl State {
             self.canvas_focus(Some(target));
             self.canvas.transition = Some((Instant::now(), false));
         } else {
-            let focused_font = self.canvas.overview_font_size.unwrap_or_else(|| {
-                self.canvas.camera_animation.as_ref().map_or_else(
-                    || self.terminal_renderer.as_ref().unwrap().font_size(),
-                    |animation| animation.to_font,
-                )
-            });
-            self.canvas.saved_view = Some((self.canvas.overview_font_size.is_some(), focused_font));
+            let (cols, rows) = self.terminal_size();
+            let font = self
+                .terminal_renderer
+                .as_ref()
+                .context("renderer unavailable")?
+                .font_size();
+            self.canvas.saved_camera = Some((
+                (
+                    self.canvas.x + f64::from(cols) / 2.0,
+                    self.canvas.y + f64::from(rows) / 2.0,
+                ),
+                font,
+            ));
             self.canvas.camera_animation = None;
             self.canvas.saved = self
                 .canvas
@@ -207,7 +219,6 @@ impl State {
             self.canvas.pending_zoom = 0.0;
             self.canvas.app_resize_deferred = false;
             self.canvas.exit_focus = self.canvas.focus.clone();
-            self.canvas.overview_font_size = None;
             let (cols, rows) = self.terminal_size();
             let target = self
                 .multiplexer

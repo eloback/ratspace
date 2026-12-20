@@ -20,8 +20,12 @@ pub(crate) use pane::Pane;
 pub(crate) enum MultiplexerAction {
     /// Switch between the multiplexer and the canvas overview.
     ToggleCanvas,
-    /// Toggle between the canvas overview and the current tab.
-    ToggleCanvasOverview,
+    /// Reset the canvas camera to the current pane.
+    #[serde(alias = "ResetCanvasCamera")]
+    ResetView,
+    /// Toggle the full canvas view.
+    #[serde(alias = "ToggleCanvasOverview")]
+    ToggleFullscreen,
     /// Open a new shell pane beside the active pane.
     NewPane,
     /// Toggle focus between the active pane's app and its shell.

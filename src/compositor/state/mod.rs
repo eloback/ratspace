@@ -177,25 +177,25 @@ impl State {
         display: Display<Self>,
         config: &Config,
     ) -> Result<Self> {
-        let (leader, multiplexer_keys, canvas_keys) = config.bindings.as_ref().map_or_else(
+        let (leader, multiplexer_keys) = config.bindings.as_ref().map_or_else(
             || {
                 (
                     &config.multiplexer.bindings.leader,
                     &config.multiplexer.bindings.keys,
-                    &config.canvas.bindings.keys,
                 )
             },
-            |bindings| {
-                (
-                    &bindings.leader,
-                    &bindings.multiplexer.keys,
-                    &bindings.canvas.keys,
-                )
-            },
+            |bindings| (&bindings.leader, &bindings.multiplexer.keys),
         );
         let multiplexer_bindings =
             compositor_input::resolve_multiplexer_bindings(multiplexer_keys, leader)
                 .context("load multiplexer key bindings")?;
+        let canvas_bindings = match &config.bindings {
+            Some(bindings) => {
+                compositor_input::resolve_multiplexer_bindings(&bindings.canvas.keys, leader)
+                    .context("load canvas key bindings")?
+            }
+            None => Vec::new(),
+        };
         let mouse_drag_leader = compositor_input::parse_modifiers(leader)
             .context("load multiplexer mouse-drag leader")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
@@ -285,7 +285,7 @@ impl State {
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             multiplexer_bindings,
-            canvas_bindings: compositor_input::resolve_multiplexer_bindings(canvas_keys, leader)?,
+            canvas_bindings,
             mouse_drag_leader,
             leader_pressed_at: None,
             tab_notice: None,
