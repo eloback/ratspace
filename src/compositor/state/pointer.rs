@@ -13,6 +13,106 @@ use smithay::{
 };
 
 impl State {
+    fn resize_border_at(
+        &self,
+        location: (f64, f64),
+    ) -> Option<(
+        crate::multiplexer::PaneId,
+        crate::multiplexer::SplitAxis,
+        i8,
+        (f64, f64),
+    )> {
+        use crate::multiplexer::SplitAxis;
+        let (pane, border) = self.pane_at_pointer(location)?;
+        if !border {
+            return None;
+        }
+        let (cols, rows) = self.terminal_size();
+        let size = self.desktop.output_geometry(self.output.as_ref()?)?.size;
+        let x = (location.0 * f64::from(cols) / f64::from(size.w.max(1))).floor() as u16;
+        let y = (location.1 * f64::from(rows) / f64::from(size.h.max(1))).floor() as u16;
+        let area = self
+            .multiplexer
+            .as_ref()?
+            .arrange(ratatui::layout::Rect::new(0, 0, cols, rows))
+            .into_iter()
+            .find(|(id, _)| *id == pane)?
+            .1;
+        let edge = if x == area.x && x > 0 {
+            (SplitAxis::LeftRight, -1)
+        } else if x.saturating_add(1) == area.x.saturating_add(area.width)
+            && x.saturating_add(1) < cols
+        {
+            (SplitAxis::LeftRight, 1)
+        } else if y == area.y && y > 0 {
+            (SplitAxis::TopBottom, -1)
+        } else if y.saturating_add(1) == area.y.saturating_add(area.height)
+            && y.saturating_add(1) < rows
+        {
+            (SplitAxis::TopBottom, 1)
+        } else {
+            return None;
+        };
+        Some((pane, edge.0, edge.1, location))
+    }
+
+    fn resize_pointer(&mut self, location: (f64, f64)) {
+        use crate::multiplexer::SplitAxis;
+        let Some((pane, axis, edge, old)) = self.resize_drag else {
+            return;
+        };
+        let Some(output) = self.output.as_ref() else {
+            return;
+        };
+        let Some(geometry) = self.desktop.output_geometry(output) else {
+            return;
+        };
+        let (cols, rows) = self.terminal_size();
+        let delta = match axis {
+            SplitAxis::LeftRight => {
+                (location.0 - old.0) * f64::from(cols) / f64::from(geometry.size.w.max(1))
+            }
+            SplitAxis::TopBottom => {
+                (location.1 - old.1) * f64::from(rows) / f64::from(geometry.size.h.max(1))
+            }
+        }
+        .trunc() as i16;
+        if delta == 0 {
+            return;
+        }
+        let changed = self.multiplexer.as_mut().is_some_and(|mux| {
+            mux.resize_pane(
+                pane,
+                axis,
+                edge,
+                delta,
+                ratatui::layout::Rect::new(0, 0, cols, rows),
+            )
+        });
+        let next_origin = if changed {
+            match axis {
+                SplitAxis::LeftRight => (
+                    old.0 + f64::from(delta) * f64::from(geometry.size.w) / f64::from(cols.max(1)),
+                    location.1,
+                ),
+                SplitAxis::TopBottom => (
+                    location.0,
+                    old.1 + f64::from(delta) * f64::from(geometry.size.h) / f64::from(rows.max(1)),
+                ),
+            }
+        } else {
+            location
+        };
+        self.resize_drag = Some((pane, axis, edge, next_origin));
+        if changed {
+            self.pane_animations.clear();
+            if let Err(error) = self.resize_terminal() {
+                self.stop_with_error(error.context("resize pane"));
+            }
+            self.request_redraw();
+        }
+    }
+
     pub(super) fn process_pointer<I: InputBackend>(
         &mut self,
         event: InputEvent<I>,
@@ -24,7 +124,9 @@ impl State {
                 {
                     let point = event.position_transformed(geometry.size);
                     self.set_pointer_location((point.x, point.y));
-                    if self.dragged_pane.is_some() {
+                    if self.resize_drag.is_some() {
+                        self.resize_pointer((point.x, point.y));
+                    } else if self.dragged_pane.is_some() {
                         self.update_drag_target((point.x, point.y));
                     } else {
                         self.send_pointer_motion(point, Event::time(&event) as u32);
@@ -46,7 +148,9 @@ impl State {
                     (y + delta.y).clamp(0.0, height),
                 ));
                 self.set_pointer_location((point.x, point.y));
-                if self.dragged_pane.is_some() {
+                if self.resize_drag.is_some() {
+                    self.resize_pointer((point.x, point.y));
+                } else if self.dragged_pane.is_some() {
                     self.update_drag_target((point.x, point.y));
                 } else {
                     self.send_pointer_motion(point, Event::time(&event) as u32);
@@ -81,6 +185,9 @@ impl State {
                         self.mouse_tab_press = false;
                         return None;
                     }
+                    if event.state() == ButtonState::Released && self.resize_drag.take().is_some() {
+                        return None;
+                    }
                     if event.state() == ButtonState::Pressed
                         && leader_down
                         && let Some(tab) = self.tab_at_pointer(location)
@@ -93,6 +200,10 @@ impl State {
                     }
                     match event.state() {
                         ButtonState::Pressed => {
+                            if !leader_down && let Some(resize) = self.resize_border_at(location) {
+                                self.resize_drag = Some(resize);
+                                return None;
+                            }
                             if let Some((pane, border)) = self.pane_at_pointer(location) {
                                 let changed = self
                                     .multiplexer

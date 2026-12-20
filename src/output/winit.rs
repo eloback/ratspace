@@ -95,6 +95,7 @@ impl WinitOutput {
             }
         }));
 
+        let resize_cursor = Cell::new(false);
         event_loop
             .handle()
             .insert_source(winit_events, move |event, _, state| {
@@ -106,6 +107,14 @@ impl WinitOutput {
                     &mut damage_tracker,
                     &render_output,
                 );
+                let show_resize_cursor = state.space_resize_cursor();
+                if resize_cursor.replace(show_resize_cursor) != show_resize_cursor {
+                    backend.window().set_cursor(if show_resize_cursor {
+                        smithay::input::pointer::CursorIcon::NwseResize
+                    } else {
+                        smithay::input::pointer::CursorIcon::Default
+                    });
+                }
                 if pending_redraw.replace(false) {
                     backend.window().request_redraw();
                 }

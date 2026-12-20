@@ -88,6 +88,10 @@ impl PaneStyle {
         self.border.filter(|_| area.width >= 3 && area.height >= 3)
     }
 
+    pub(super) fn has_border(self, area: Rect) -> bool {
+        self.frame_border(area).is_some()
+    }
+
     /// Parses one configured color string.
     fn parse_color(value: &str) -> Result<Color> {
         value
@@ -127,7 +131,7 @@ impl Widget for PaneFrame {
 mod tests {
     use super::PaneStyle;
     use crate::config::{PaneBorder, PaneStyleConfig};
-    use ratatui::{style::Color, symbols::border};
+    use ratatui::{layout::Rect, style::Color, symbols::border};
 
     #[test]
     fn space_content_keeps_only_the_header_without_a_border() {
@@ -138,6 +142,7 @@ mod tests {
         let style = PaneStyle::new(&config).unwrap();
         assert_eq!(style.space_content(40, 20), (0, 1, 40, 19));
         assert!(style.space_frame(true).is_none());
+        assert!(!style.has_border(Rect::new(0, 0, 40, 20)));
     }
 
     #[test]
@@ -162,6 +167,8 @@ mod tests {
                 Some(Color::Rgb(0x65, 0x43, 0x21))
             );
             assert_eq!(style.space_content(40, 20), (1, 1, 38, 18));
+            assert!(style.has_border(Rect::new(0, 0, 40, 20)));
+            assert!(!style.has_border(Rect::new(0, 0, 2, 2)));
         }
     }
 }

@@ -11,6 +11,8 @@ impl State {
         if self.space.transition.is_some() {
             return Ok(());
         }
+        self.resize_drag = None;
+        self.space.drag = None;
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;
         let entering = !self.space.visible;

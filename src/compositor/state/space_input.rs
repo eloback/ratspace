@@ -9,6 +9,22 @@ use smithay::input::pointer::AxisFrame;
 use super::State;
 
 impl State {
+    /// Keep the corner easy to grab even when the space is zoomed out.
+    pub(super) fn space_resize_hit(
+        &self,
+        target: &super::space::Target,
+        world: (f64, f64),
+    ) -> Option<(u16, u16)> {
+        let item = self.space.item(target)?;
+        let (x, y, width, height) = self.space.geometry(item);
+        let (cell_width, cell_height) = self.space_cell_size().unwrap_or((1.0, 1.0));
+        let hit_width = (12.0 / cell_width).max(1.0).min(f64::from(width) / 4.0);
+        let hit_height = (12.0 / cell_height).max(1.0).min(f64::from(height) / 4.0);
+        (world.0 >= x.floor() + f64::from(width) - hit_width
+            && world.1 >= y.floor() + f64::from(height) - hit_height)
+            .then_some((width, height))
+    }
+
     pub(super) fn process_space_pointer<I: InputBackend>(
         &mut self,
         event: InputEvent<I>,
@@ -47,20 +63,32 @@ impl State {
                 if event.state() == ButtonState::Released {
                     let ends_drag = match &self.space.drag {
                         Some(super::space::Drag::Pan { button }) => *button == event.button_code(),
-                        Some(super::space::Drag::Item { .. }) => {
-                            event.button() == Some(MouseButton::Left)
-                        }
+                        Some(
+                            super::space::Drag::Item { .. } | super::space::Drag::Resize { .. },
+                        ) => event.button() == Some(MouseButton::Left),
                         None => false,
                     };
                     if ends_drag {
-                        if let Some(super::space::Drag::Item {
-                            target,
-                            changed: true,
-                        }) = self.space.drag.take()
-                        {
-                            self.reorder_space_pane(&target);
-                        } else {
-                            self.space.drag = None;
+                        match self.space.drag.take() {
+                            Some(super::space::Drag::Item {
+                                target,
+                                changed: true,
+                            }) => self.reorder_space_pane(&target),
+                            Some(super::space::Drag::Resize {
+                                target, original, ..
+                            }) => {
+                                if let Some(item) = self.space.item(&target) {
+                                    self.sync_space_resize(
+                                        &target,
+                                        original,
+                                        (item.width, item.height),
+                                    );
+                                }
+                                if let Err(error) = self.update_space_placements(true) {
+                                    self.stop_with_error(error.context("resize space pane"));
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     if self.space.pointer_to_app.remove(&event.button_code()) {
@@ -98,10 +126,22 @@ impl State {
                         });
                     self.space.selected = Some(target.clone());
                     self.space_focus(Some(target.clone()));
+                    let corner = self.space_resize_hit(&target, world);
                     if let super::space::Target::Terminal(id) = &target {
                         self.space.terminal_entrances.remove(id);
                     }
-                    if is_header || self.leader_pressed_at.is_some() {
+                    if let Some((width, height)) = corner.and_then(|_| {
+                        self.space
+                            .item(&target)
+                            .map(|item| (item.width, item.height))
+                    }) {
+                        self.space.drag = Some(super::space::Drag::Resize {
+                            target,
+                            width: f64::from(width),
+                            height: f64::from(height),
+                            original: (width, height),
+                        });
+                    } else if is_header || self.leader_pressed_at.is_some() {
                         self.space.drag = Some(super::space::Drag::Item {
                             target,
                             changed: false,
@@ -331,6 +371,26 @@ impl State {
                     super::space::Drag::Item {
                         target,
                         changed: was_changed || changed,
+                    }
+                }
+                super::space::Drag::Resize {
+                    target,
+                    mut width,
+                    mut height,
+                    original,
+                } => {
+                    width = (width + delta.0).clamp(8.0, f64::from(u16::MAX));
+                    height = (height + delta.1).clamp(4.0, f64::from(u16::MAX));
+                    changed = self.resize_space_item(
+                        &target,
+                        width.round() as u16,
+                        height.round() as u16,
+                    );
+                    super::space::Drag::Resize {
+                        target,
+                        width,
+                        height,
+                        original,
                     }
                 }
             });

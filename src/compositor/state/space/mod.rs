@@ -84,8 +84,19 @@ pub(in crate::compositor) struct SpaceItem {
 }
 
 pub(in crate::compositor) enum Drag {
-    Pan { button: u32 },
-    Item { target: Target, changed: bool },
+    Pan {
+        button: u32,
+    },
+    Item {
+        target: Target,
+        changed: bool,
+    },
+    Resize {
+        target: Target,
+        width: f64,
+        height: f64,
+        original: (u16, u16),
+    },
 }
 
 pub(super) struct CameraAnimation {
@@ -146,7 +157,8 @@ impl Space {
         if self.selected.as_ref() == Some(target) {
             self.selected = None;
         }
-        if matches!(&self.drag, Some(Drag::Item { target: dragged, .. }) if dragged == target) {
+        if matches!(&self.drag, Some(Drag::Item { target: dragged, .. } | Drag::Resize { target: dragged, .. }) if dragged == target)
+        {
             self.drag = None;
         }
         if self.exit_focus.as_ref() == Some(target) {
@@ -222,6 +234,62 @@ impl Space {
 }
 
 impl State {
+    pub(super) fn sync_space_resize(
+        &mut self,
+        target: &Target,
+        original: (u16, u16),
+        size: (u16, u16),
+    ) {
+        use crate::multiplexer::SplitAxis;
+        let pane = match target {
+            Target::Terminal(id) => Some(*id),
+            Target::App(surface) => self.window_pane_id(surface),
+        };
+        let Some(pane) = pane else { return };
+        let (cols, rows) = self.space.layout_size;
+        let area = ratatui::layout::Rect::new(0, 0, cols, rows);
+        if let Some(mux) = &mut self.multiplexer {
+            for (axis, delta) in [
+                (
+                    SplitAxis::LeftRight,
+                    i32::from(size.0) - i32::from(original.0),
+                ),
+                (
+                    SplitAxis::TopBottom,
+                    i32::from(size.1) - i32::from(original.1),
+                ),
+            ] {
+                let delta = delta.clamp(i32::from(i16::MIN) + 1, i32::from(i16::MAX)) as i16;
+                if delta != 0 && !mux.resize_pane(pane, axis, 1, delta, area) {
+                    mux.resize_pane(pane, axis, -1, -delta, area);
+                }
+            }
+        }
+    }
+    pub(super) fn resize_space_item(&mut self, target: &Target, width: u16, height: u16) -> bool {
+        let pane = match target {
+            Target::Terminal(id) => Some(*id),
+            Target::App(surface) => self.window_pane_id(surface),
+        };
+        let mut changed = false;
+        for item in &mut self.space.items {
+            let belongs = match &item.target {
+                Target::Terminal(id) => Some(*id) == pane,
+                Target::App(surface) => self
+                    .window_panes
+                    .iter()
+                    .any(|(s, id)| s == surface && Some(*id) == pane),
+            };
+            if belongs {
+                changed |= item.width != width || item.height != height;
+                item.width = width;
+                item.height = height;
+                item.moved = true;
+            }
+        }
+        changed
+    }
+
     /// Whether a pane's terminal can affect the current space frame.
     pub(super) fn space_terminal_visible(&self, pane: PaneId) -> bool {
         if self.space.transition.is_some() {

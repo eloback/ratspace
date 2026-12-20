@@ -106,6 +106,7 @@ pub(crate) struct State {
     terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
     /// Pane being dragged from its border, if any.
     dragged_pane: Option<PaneId>,
+    resize_drag: Option<(PaneId, crate::multiplexer::SplitAxis, i8, (f64, f64))>,
     /// Pane currently highlighted as the border-drag drop target.
     drag_target_pane: Option<PaneId>,
     /// Floating pane geometry preview following the pointer during a drag.
@@ -290,6 +291,7 @@ impl State {
             shell_poll_cursor: 0,
             terminal_mouse_button: None,
             dragged_pane: None,
+            resize_drag: None,
             drag_target_pane: None,
             drag_preview_area: None,
             mouse_tab_press: false,
@@ -351,6 +353,7 @@ impl State {
         self.pane_animations.clear();
         self.pending_pane_geometry = None;
         self.dragged_pane = None;
+        self.resize_drag = None;
         self.drag_target_pane = None;
         self.drag_preview_area = None;
         self.mouse_tab_press = false;
@@ -432,12 +435,29 @@ impl State {
         self.software_cursor = true;
     }
 
+    pub(crate) fn space_resize_cursor(&self) -> bool {
+        let Some(location) = self.pointer_location else {
+            return false;
+        };
+        self.space.visible
+            && (matches!(self.space.drag, Some(space::Drag::Resize { .. })) || {
+                let world = self.space_point(location);
+                self.space
+                    .at(world.0, world.1, &self.window_panes)
+                    .is_some_and(|target| self.space_resize_hit(&target, world).is_some())
+            })
+    }
+
     #[cfg(feature = "tty")]
     pub(crate) fn pointer_cursor(
         &self,
     ) -> Option<((f64, f64), smithay::input::pointer::CursorImageStatus)> {
         let location = self.pointer_location?;
-        let image = if self.surface_at_pointer(location).is_some() {
+        let image = if self.space_resize_cursor() {
+            smithay::input::pointer::CursorImageStatus::Named(
+                smithay::input::pointer::CursorIcon::NwseResize,
+            )
+        } else if self.surface_at_pointer(location).is_some() {
             self.cursor_image.clone()
         } else {
             smithay::input::pointer::CursorImageStatus::default_named()

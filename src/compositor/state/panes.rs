@@ -366,10 +366,11 @@ impl State {
                     && row < area.y.saturating_add(area.height);
                 inside.then_some((
                     id,
-                    col == area.x
-                        || row == area.y
-                        || col.saturating_add(1) == area.x.saturating_add(area.width)
-                        || row.saturating_add(1) == area.y.saturating_add(area.height),
+                    self.pane_style.has_border(area)
+                        && (col == area.x
+                            || row == area.y
+                            || col.saturating_add(1) == area.x.saturating_add(area.width)
+                            || row.saturating_add(1) == area.y.saturating_add(area.height)),
                 ))
             })
     }
