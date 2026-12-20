@@ -123,6 +123,7 @@ pub(in crate::compositor) struct Space {
     pub(super) pending_zoom: f32,
     pub(super) pinch_scale: Option<f64>,
     pub(super) pinch_remainder: f64,
+    pub(super) wheel_zoom_remainder: f64,
     pub(super) zoom_anchor: (f64, f64),
     pub(super) last_zoom_input: Option<Instant>,
     pub(super) last_zoom_frame: Option<Instant>,
@@ -235,7 +236,7 @@ impl State {
             .last_zoom_frame
             .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16));
         if ready && self.space.pending_zoom != 0.0 {
-            let amount = self.space.pending_zoom.clamp(-1.0, 1.0);
+            let amount = self.space.pending_zoom.clamp(-1.5, 1.5);
             self.space.pending_zoom -= amount;
             let anchor = self.space.zoom_anchor;
             let before = self.space_point(anchor);

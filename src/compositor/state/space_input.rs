@@ -142,7 +142,7 @@ impl State {
                 let scale = event.scale();
                 if scale.is_finite() && scale > 0.0 {
                     let previous = self.space.pinch_scale.replace(scale).unwrap_or(scale);
-                    self.space.pinch_remainder += (scale / previous).ln() * 12.0;
+                    self.space.pinch_remainder += (scale / previous).ln() * 18.0;
                     // Reuse font sizes while retaining sub-step gesture movement.
                     let step = (self.space.pinch_remainder / 0.5).trunc() * 0.5;
                     self.space.pinch_remainder -= step;
@@ -207,7 +207,12 @@ impl State {
                         .amount_v120(Axis::Vertical)
                         .map(|value| -value / 120.0)
                         .unwrap_or(-vertical / 24.0);
-                    self.space.pending_zoom += zoom as f32;
+                    // Reuse half-point font sizes instead of rasterizing a new font
+                    // for every fractional touchpad scroll event.
+                    self.space.wheel_zoom_remainder += zoom * 1.5;
+                    let step = (self.space.wheel_zoom_remainder / 0.5).trunc() * 0.5;
+                    self.space.wheel_zoom_remainder -= step;
+                    self.space.pending_zoom += step as f32;
                     self.space.last_zoom_input = Some(std::time::Instant::now());
                     return None;
                 } else if matches!(self.space.focus, Some(super::space::Target::Terminal(_)))

@@ -218,6 +218,7 @@ impl State {
                     .space_tabs(ratatui::layout::Rect::new(0, 0, layout_cols, layout_rows)),
             );
             self.space.pending_zoom = 0.0;
+            self.space.wheel_zoom_remainder = 0.0;
             self.space.app_resize_deferred = false;
             self.space.exit_focus = self.space.focus.clone();
             let (cols, rows) = self.terminal_size();
