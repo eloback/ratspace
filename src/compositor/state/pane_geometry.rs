@@ -17,6 +17,11 @@ impl State {
         if self.multiplexer.is_none() {
             return;
         }
+        if self.space.visible {
+            self.pending_pane_geometry = None;
+            self.pane_animations.clear();
+            return;
+        }
         let (cols, rows) = self.terminal_size();
         let target = self.target_pane_arrangement();
         let old = self.pending_pane_geometry.take().unwrap_or_default();

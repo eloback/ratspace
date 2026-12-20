@@ -240,8 +240,22 @@ impl State {
             .enumerate()
             .map(|(index, item)| (item.target.clone(), index))
             .collect();
+        let now = std::time::Instant::now();
+        for item in &items {
+            if let Target::Terminal(id) = item.target
+                && !order.contains_key(&item.target)
+            {
+                self.space.terminal_entrances.insert(id, now);
+            }
+        }
         items.sort_by_key(|item| order.get(&item.target).copied().unwrap_or(usize::MAX));
         self.space.items = items;
+        let items = &self.space.items;
+        self.space.terminal_entrances.retain(|id, _| {
+            items
+                .iter()
+                .any(|item| item.target == Target::Terminal(*id))
+        });
     }
 
     pub(in crate::compositor::state) fn space_register_app(

@@ -65,6 +65,7 @@ fn tab_grid_position(
 
 pub(in crate::compositor) const WIDTH: u16 = 64;
 pub(in crate::compositor) const HEIGHT: u16 = 20;
+const TERMINAL_ENTRANCE_DURATION: std::time::Duration = std::time::Duration::from_millis(240);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(in crate::compositor) enum Target {
@@ -104,6 +105,8 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) transition: Option<(Instant, bool)>,
     pub(super) layout_dirty: bool,
     pub(super) camera_animation: Option<CameraAnimation>,
+    pub(super) terminal_entrances: FxHashMap<PaneId, Instant>,
+    pub(super) last_entrance_frame: Option<Instant>,
     pub(in crate::compositor) star_tick: u8,
     pub(super) last_star_update: Option<Instant>,
     saved_camera: Option<((f64, f64), f32)>,
@@ -135,6 +138,7 @@ impl Space {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
             self.saved.remove(id);
+            self.terminal_entrances.remove(id);
         }
         if self.focus.as_ref() == Some(target) {
             self.focus = None;
@@ -152,6 +156,18 @@ impl Space {
 
     pub(in crate::compositor) fn geometry(&self, item: &SpaceItem) -> (f64, f64, u16, u16) {
         let Some((start, _)) = self.transition else {
+            if let Target::Terminal(id) = item.target
+                && let Some(start) = self.terminal_entrances.get(&id)
+            {
+                let progress = (start.elapsed().as_secs_f64()
+                    / TERMINAL_ENTRANCE_DURATION.as_secs_f64())
+                .clamp(0.0, 1.0);
+                let eased = 1.0 - (1.0 - progress).powi(3);
+                let scale = 0.1 + 0.9 * eased;
+                let width = (f64::from(item.width) * scale).round().max(1.0) as u16;
+                let height = (f64::from(item.height) * scale).round().max(1.0) as u16;
+                return (item.x, item.y, width, height);
+            }
             return (item.x, item.y, item.width, item.height);
         };
         let t = (start.elapsed().as_secs_f64() / 0.26).clamp(0.0, 1.0);

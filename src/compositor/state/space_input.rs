@@ -98,6 +98,9 @@ impl State {
                         });
                     self.space.selected = Some(target.clone());
                     self.space_focus(Some(target.clone()));
+                    if let super::space::Target::Terminal(id) = &target {
+                        self.space.terminal_entrances.remove(id);
+                    }
                     if is_header || self.leader_pressed_at.is_some() {
                         self.space.drag = Some(super::space::Drag::Item {
                             target,

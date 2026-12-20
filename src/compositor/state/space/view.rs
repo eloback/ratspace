@@ -11,6 +11,8 @@ impl State {
         if self.space.transition.is_some() {
             return Ok(());
         }
+        self.space.terminal_entrances.clear();
+        self.space.last_entrance_frame = None;
         let entering = !self.space.visible;
         if entering {
             self.space.original_app_focus = self.app_focus.clone();
@@ -261,6 +263,23 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn animate_space(&mut self) -> Result<()> {
+        if self.space.transition.is_none() && !self.space.terminal_entrances.is_empty() {
+            let now = Instant::now();
+            if self
+                .space
+                .last_entrance_frame
+                .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16))
+            {
+                self.space.last_entrance_frame = Some(now);
+                self.space.terminal_entrances.retain(|_, started| {
+                    now.duration_since(*started) < super::TERMINAL_ENTRANCE_DURATION
+                });
+                self.update_space_placements(false)?;
+                self.request_redraw();
+            }
+        } else if self.space.terminal_entrances.is_empty() {
+            self.space.last_entrance_frame = None;
+        }
         if let Some(animation) = self.space.camera_animation.take() {
             let old_position = (self.space.x.floor(), self.space.y.floor());
             let progress = (animation.start.elapsed().as_secs_f64() / 0.32).clamp(0.0, 1.0);
