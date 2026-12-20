@@ -59,6 +59,30 @@ impl PaneStyle {
         }
     }
 
+    /// Space keeps a draggable header even when pane borders are disabled.
+    pub(super) fn space_content(self, width: u16, height: u16) -> (u16, u16, u16, u16) {
+        let side = u16::from(self.border.is_some());
+        (
+            side,
+            1,
+            width.saturating_sub(side * 2),
+            height.saturating_sub(1 + side),
+        )
+    }
+
+    pub(super) fn space_frame(
+        self,
+        active: bool,
+    ) -> Option<(ratatui::symbols::border::Set<'static>, Style)> {
+        let border = self.border?;
+        let color = if active {
+            self.active_border_color
+        } else {
+            self.inactive_border_color
+        };
+        Some((border.to_border_set(), Style::default().fg(color)))
+    }
+
     /// Returns a border when the pane is large enough to frame.
     fn frame_border(self, area: Rect) -> Option<BorderType> {
         self.border.filter(|_| area.width >= 3 && area.height >= 3)
@@ -85,9 +109,7 @@ impl Widget for PaneFrame {
         let Some(border) = self.style.frame_border(area) else {
             return;
         };
-        let color = if self.grabbed {
-            Color::Cyan
-        } else if self.active {
+        let color = if self.active || self.grabbed {
             self.style.active_border_color
         } else {
             self.style.inactive_border_color
@@ -98,5 +120,48 @@ impl Widget for PaneFrame {
             .border_type(border)
             .border_style(Style::default().fg(color))
             .render(area, buffer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PaneStyle;
+    use crate::config::{PaneBorder, PaneStyleConfig};
+    use ratatui::{style::Color, symbols::border};
+
+    #[test]
+    fn space_content_keeps_only_the_header_without_a_border() {
+        let config = PaneStyleConfig {
+            border: PaneBorder::None,
+            ..PaneStyleConfig::default()
+        };
+        let style = PaneStyle::new(&config).unwrap();
+        assert_eq!(style.space_content(40, 20), (0, 1, 40, 19));
+        assert!(style.space_frame(true).is_none());
+    }
+
+    #[test]
+    fn space_frame_uses_the_configured_symbols_and_colors() {
+        for (kind, expected) in [
+            (PaneBorder::Plain, border::PLAIN),
+            (PaneBorder::Rounded, border::ROUNDED),
+            (PaneBorder::Double, border::DOUBLE),
+            (PaneBorder::Thick, border::THICK),
+        ] {
+            let config = PaneStyleConfig {
+                border: kind,
+                active_border_color: "#123456".into(),
+                inactive_border_color: "#654321".into(),
+            };
+            let style = PaneStyle::new(&config).unwrap();
+            let (symbols, active) = style.space_frame(true).unwrap();
+            assert_eq!(symbols, expected);
+            assert_eq!(active.fg, Some(Color::Rgb(0x12, 0x34, 0x56)));
+            assert_eq!(
+                style.space_frame(false).unwrap().1.fg,
+                Some(Color::Rgb(0x65, 0x43, 0x21))
+            );
+            assert_eq!(style.space_content(40, 20), (1, 1, 38, 18));
+        }
     }
 }

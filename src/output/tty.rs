@@ -56,7 +56,6 @@ type TtyDrmOutputManager = DrmOutputManager<
     DrmDeviceFd,
 >;
 
-const OUTPUT_CLEAR_COLOR: [f32; 4] = [0.04, 0.04, 0.04, 1.0];
 const OUTPUT_NAME: &str = env!("CARGO_PKG_NAME");
 const COLOR_FORMATS: &[Fourcc] = &[Fourcc::Abgr8888, Fourcc::Argb8888];
 
@@ -626,7 +625,7 @@ impl TtyBackend {
         let frame = match self.drm_output.render_frame(
             &mut self.renderer,
             &elements,
-            OUTPUT_CLEAR_COLOR,
+            state.output_clear_color(),
             smithay::backend::drm::compositor::FrameFlags::empty(),
         ) {
             Ok(frame) => frame,

@@ -32,7 +32,6 @@ smithay::backend::renderer::element::render_elements! {
 
 const OUTPUT_NAME: &str = env!("CARGO_PKG_NAME");
 const OUTPUT_REFRESH: i32 = 60_000;
-const OUTPUT_CLEAR_COLOR: [f32; 4] = [0.04, 0.04, 0.04, 1.0];
 
 /// Owns the initial size of Ratspace's nested Winit output.
 pub(crate) struct WinitOutput {
@@ -288,7 +287,7 @@ impl WinitOutput {
                     &mut framebuffer,
                     age,
                     &elements,
-                    OUTPUT_CLEAR_COLOR,
+                    state.output_clear_color(),
                 )
                 .context("render compositor frame")?;
             rendered.damage.cloned()

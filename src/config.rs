@@ -134,6 +134,56 @@ pub(crate) struct ThemeConfig {
     pub(crate) normal: AnsiColors,
     /// Bright ANSI colors.
     pub(crate) bright: AnsiColors,
+    #[serde(default)]
+    pub(crate) ui: UiThemeConfig,
+    #[serde(default)]
+    pub(crate) space: SpaceThemeConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub(crate) struct UiThemeConfig {
+    pub(crate) text: String,
+    pub(crate) muted: String,
+    pub(crate) active: String,
+    pub(crate) selected: String,
+    pub(crate) inactive: String,
+}
+
+impl Default for UiThemeConfig {
+    fn default() -> Self {
+        Self {
+            text: "#cbd5e1".into(),
+            muted: "#8a9aaa".into(),
+            active: "#27384d".into(),
+            selected: "#273344".into(),
+            inactive: "#1b2534".into(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub(crate) struct SpaceThemeConfig {
+    pub(crate) background: String,
+    pub(crate) star_dim: String,
+    pub(crate) star_medium: String,
+    pub(crate) star_bright: String,
+    pub(crate) twinkle_strength: u8,
+    pub(crate) twinkle_interval_ms: u64,
+}
+
+impl Default for SpaceThemeConfig {
+    fn default() -> Self {
+        Self {
+            background: "#111827".into(),
+            star_dim: "#39485b".into(),
+            star_medium: "#58697e".into(),
+            star_bright: "#8292a5".into(),
+            twinkle_strength: 64,
+            twinkle_interval_ms: 150,
+        }
+    }
 }
 
 /// Named ANSI colors from one half of the terminal palette.
@@ -189,8 +239,8 @@ impl Default for PaneStyleConfig {
     fn default() -> Self {
         Self {
             border: PaneBorder::Rounded,
-            active_border_color: "#5E81AC".to_owned(),
-            inactive_border_color: "#1E222A".to_owned(),
+            active_border_color: "#74879a".to_owned(),
+            inactive_border_color: "#465363".to_owned(),
         }
     }
 }

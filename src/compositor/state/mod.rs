@@ -142,6 +142,7 @@ pub(crate) struct State {
     /// Pixel renderer for the shell's terminal cells.
     pub(super) terminal_renderer: Option<TerminalRenderer>,
     space: space::Space,
+    star_interval: Option<Duration>,
     /// Whether every shell PTY closed and caused the event loop to stop.
     pub(super) shell_closed: bool,
     /// First compositor or shell error raised by an event callback.
@@ -171,6 +172,11 @@ struct PaneTransition {
 
 /// Creates Wayland globals and routes output, input, and shell events.
 impl State {
+    pub(crate) fn output_clear_color(&self) -> [f32; 4] {
+        self.terminal_renderer
+            .as_ref()
+            .map_or([0.0, 0.0, 0.0, 1.0], TerminalRenderer::background_rgba)
+    }
     /// Builds the protocol state, client socket, and display event source.
     pub(super) fn new(
         event_loop: &mut EventLoop<'static, Self>,
@@ -295,6 +301,9 @@ impl State {
             multiplexer: None,
             terminal_renderer: None,
             space: space::Space::default(),
+            star_interval: (config.theme.space.twinkle_strength > 0
+                && config.theme.space.twinkle_interval_ms > 0)
+                .then(|| Duration::from_millis(config.theme.space.twinkle_interval_ms.max(50))),
             shell_closed: false,
             failure: None,
         })

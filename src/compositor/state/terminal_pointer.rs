@@ -17,13 +17,15 @@ impl State {
             };
             let item = self.space.item(&Target::Terminal(*id))?;
             let (x, y, width, height) = self.space.geometry(item);
+            let (inset_x, inset_y, content_width, content_height) =
+                self.pane_style.space_content(width, height);
             let (px, py) = self.space_point(location);
-            let col = px.floor() - x.floor() - 1.0;
-            let row = py.floor() - y.floor() - 1.0;
+            let col = px.floor() - x.floor() - f64::from(inset_x);
+            let row = py.floor() - y.floor() - f64::from(inset_y);
             if col < 0.0
                 || row < 0.0
-                || col >= f64::from(width.saturating_sub(2))
-                || row >= f64::from(height.saturating_sub(2))
+                || col >= f64::from(content_width)
+                || row >= f64::from(content_height)
             {
                 return None;
             }

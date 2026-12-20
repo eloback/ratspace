@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use fux_vt::{Mode, Screen};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect, widgets::Widget};
@@ -67,6 +67,7 @@ fn draw_space_frame(
     top: i64,
     right: i64,
     bottom: i64,
+    symbols: ratatui::symbols::border::Set<'_>,
     style: Style,
 ) {
     if right <= left || bottom <= top {
@@ -80,21 +81,28 @@ fn draw_space_frame(
         }
     };
     for x in (left + 1).max(0)..right.min(width) {
-        put(x, top, "━");
-        put(x, bottom, "─");
+        put(x, top, symbols.horizontal_top);
+        put(x, bottom, symbols.horizontal_bottom);
     }
     for y in (top + 1).max(0)..bottom.min(height) {
-        put(left, y, "│");
-        put(right, y, "│");
+        put(left, y, symbols.vertical_left);
+        put(right, y, symbols.vertical_right);
     }
-    put(left, top, "┍");
-    put(right, top, "┑");
-    put(left, bottom, "└");
-    put(right, bottom, "┘");
+    put(left, top, symbols.top_left);
+    put(right, top, symbols.top_right);
+    put(left, bottom, symbols.bottom_left);
+    put(right, bottom, symbols.bottom_right);
 }
 
 /// Draw a stable star field in space coordinates so it moves with the world.
-fn draw_space_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick: u8) {
+fn draw_space_stars(
+    cells: &mut RatatuiBuffer,
+    world_x: i32,
+    world_y: i32,
+    tick: u8,
+    theme: &UiPalette,
+    twinkle_strength: u8,
+) {
     const TILE_WIDTH: i64 = 8;
     const TILE_HEIGHT: i64 = 4;
     let left = i64::from(world_x);
@@ -122,18 +130,22 @@ fn draw_space_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick:
             if x < left || x >= right || y < top || y >= bottom {
                 continue;
             }
-            let (symbol, (r, g, b)): (&str, (u8, u8, u8)) = match (hash >> 6) & 7 {
-                0 => ("✦", (130, 149, 172)),
-                1 | 2 => ("*", (99, 114, 133)),
-                _ => ("·", (70, 81, 98)),
+            let (symbol, [r, g, b]) = match (hash >> 6) & 7 {
+                0 => ("✦", theme.star_bright),
+                1 | 2 => ("*", theme.star_medium),
+                _ => ("·", theme.star_dim),
             };
-            let glow = if (hash >> 9) & 1 == 0 {
+            let glow = if theme.animate_stars && (hash >> 9) & 1 == 0 {
                 let phase = tick.wrapping_add((hash >> 11) as u8) % 32;
-                3 * phase.min(32 - phase)
+                (u16::from(twinkle_strength) * u16::from(phase.min(32 - phase)) / 16) as u8
             } else {
                 0
             };
-            let color = Color::Rgb(r + glow, g + glow, b + glow);
+            let color = Color::Rgb(
+                r.saturating_add(glow),
+                g.saturating_add(glow),
+                b.saturating_add(glow),
+            );
             cells.set_string(
                 (x - left) as u16,
                 (y - top) as u16,
@@ -141,6 +153,50 @@ fn draw_space_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick:
                 Style::default().fg(color),
             );
         }
+    }
+}
+
+struct UiPalette {
+    text: Color,
+    muted: Color,
+    active: Color,
+    selected: Color,
+    inactive: Color,
+    star_dim: [u8; 3],
+    star_medium: [u8; 3],
+    star_bright: [u8; 3],
+    twinkle_strength: u8,
+    animate_stars: bool,
+    space_background: [u8; 3],
+}
+
+impl UiPalette {
+    fn new(theme: &ThemeConfig) -> Result<Self> {
+        fn color(value: &str) -> Result<Color> {
+            value
+                .parse()
+                .with_context(|| format!("invalid theme color {value}"))
+        }
+        fn rgb(value: &str) -> Result<[u8; 3]> {
+            let Color::Rgb(r, g, b) = color(value)? else {
+                bail!("star color must be a hex RGB color: {value}")
+            };
+            Ok([r, g, b])
+        }
+        let ui = &theme.ui;
+        Ok(Self {
+            text: color(&ui.text)?,
+            muted: color(&ui.muted)?,
+            active: color(&ui.active)?,
+            selected: color(&ui.selected)?,
+            inactive: color(&ui.inactive)?,
+            star_dim: rgb(&theme.space.star_dim)?,
+            star_medium: rgb(&theme.space.star_medium)?,
+            star_bright: rgb(&theme.space.star_bright)?,
+            twinkle_strength: theme.space.twinkle_strength,
+            animate_stars: theme.space.twinkle_strength > 0 && theme.space.twinkle_interval_ms > 0,
+            space_background: rgb(&theme.space.background)?,
+        })
     }
 }
 
@@ -154,12 +210,23 @@ pub(super) struct TerminalRenderer {
     notice_width: usize,
     cells: RatatuiBuffer,
     palette: Palette,
+    ui: UiPalette,
     pane_style: PaneStyle,
     font_size: f32,
     default_font_size: f32,
 }
 
 impl TerminalRenderer {
+    pub(super) fn background_rgba(&self) -> [f32; 4] {
+        let [r, g, b] = self.palette.background_rgb();
+        [
+            f32::from(r) / 255.0,
+            f32::from(g) / 255.0,
+            f32::from(b) / 255.0,
+            1.0,
+        ]
+    }
+
     /// Draw the space and all live terminal screens in world coordinates.
     pub(super) fn draw_space(
         &mut self,
@@ -170,9 +237,24 @@ impl TerminalRenderer {
         use super::state::space::Target;
         let area = Self::area(&self.renderer);
         self.cells.reset();
+        let [r, g, b] = self.ui.space_background;
+        for y in 0..area.height {
+            for x in 0..area.width {
+                self.cells[(x, y)].set_bg(Color::Rgb(r, g, b));
+            }
+        }
+        self.renderer
+            .set_bottom_margin_color(self.ui.space_background);
         let world_x = space.x.floor() as i32;
         let world_y = space.y.floor() as i32;
-        draw_space_stars(&mut self.cells, world_x, world_y, space.star_tick);
+        draw_space_stars(
+            &mut self.cells,
+            world_x,
+            world_y,
+            space.star_tick,
+            &self.ui,
+            self.ui.twinkle_strength,
+        );
         let mut cursor = None;
         for item in &space.items {
             let Target::Terminal(id) = &item.target else {
@@ -194,15 +276,11 @@ impl TerminalRenderer {
             let focused = space.focus.as_ref() == Some(&item.target);
             let selected = space.selected.as_ref() == Some(&item.target);
             let header = if focused {
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Rgb(55, 93, 106))
+                Style::default().fg(self.ui.text).bg(self.ui.active)
             } else if selected {
-                Style::default().fg(Color::White).bg(Color::Rgb(42, 55, 66))
+                Style::default().fg(self.ui.text).bg(self.ui.selected)
             } else {
-                Style::default()
-                    .fg(Color::Rgb(162, 177, 183))
-                    .bg(Color::Rgb(35, 41, 48))
+                Style::default().fg(self.ui.muted).bg(self.ui.inactive)
             };
             // Paint a background and a small drag handle without reserving a pane layout.
             let left = x.max(0);
@@ -218,28 +296,29 @@ impl TerminalRenderer {
                     }
                 }
             }
-            let border = Style::default().fg(if focused {
-                Color::Rgb(150, 158, 164)
-            } else {
-                Color::Rgb(95, 101, 106)
-            });
-            draw_space_frame(
-                &mut self.cells,
-                i64::from(x),
-                i64::from(y),
-                i64::from(x) + i64::from(width) - 1,
-                i64::from(y) + i64::from(height) - 1,
-                border,
-            );
+            let (inset_x, inset_y, content_width, content_height) =
+                self.pane_style.space_content(width, height);
+            if let Some((symbols, border)) = self.pane_style.space_frame(focused) {
+                draw_space_frame(
+                    &mut self.cells,
+                    i64::from(x),
+                    i64::from(y),
+                    i64::from(x) + i64::from(width) - 1,
+                    i64::from(y) + i64::from(height) - 1,
+                    symbols,
+                    border,
+                );
+            }
             if y >= 0 && y < i32::from(area.height) && x >= 0 && x < i32::from(area.width) {
                 self.cells.set_stringn(
-                    (x as u16).saturating_add(1),
+                    (x as u16).saturating_add(inset_x),
                     y as u16,
                     "⠿",
                     usize::from(
-                        width
-                            .saturating_sub(2)
-                            .min(area.width.saturating_sub((x as u16).saturating_add(1))),
+                        content_width.min(
+                            area.width
+                                .saturating_sub((x as u16).saturating_add(inset_x)),
+                        ),
                     ),
                     header,
                 );
@@ -248,16 +327,19 @@ impl TerminalRenderer {
             let screen = pane.terminal().screen();
             Buffer::render_clipped(
                 screen,
-                (x + 1, y + 1),
-                (width.saturating_sub(2), height.saturating_sub(2)),
+                (x + i32::from(inset_x), y + i32::from(inset_y)),
+                (content_width, content_height),
                 pane.terminal().scroll_offset(),
                 &mut self.cells,
             );
             if focused && pane.terminal().scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
                 let (row, col) = screen.cursor_position();
-                let (sx, sy) = (x + 1 + i32::from(col), y + 1 + i32::from(row));
-                if row < height.saturating_sub(2)
-                    && col < width.saturating_sub(2)
+                let (sx, sy) = (
+                    x + i32::from(inset_x) + i32::from(col),
+                    y + i32::from(inset_y) + i32::from(row),
+                );
+                if row < content_height
+                    && col < content_width
                     && sx >= 0
                     && sy >= 0
                     && sx < i32::from(area.width)
@@ -280,6 +362,7 @@ impl TerminalRenderer {
         pane_style: PaneStyle,
     ) -> Result<Self> {
         let palette = Palette::new(theme)?;
+        let ui = UiPalette::new(theme)?;
         let mut renderer = RatatuiSmithay::new(
             width,
             height,
@@ -295,7 +378,7 @@ impl TerminalRenderer {
             font.size,
             &font.family,
             palette.foreground_rgb(),
-            [28, 35, 44],
+            palette.background_rgb(),
         )?;
         let cells = RatatuiBuffer::empty(Self::area(&renderer));
 
@@ -308,6 +391,7 @@ impl TerminalRenderer {
             notice_width: 0,
             cells,
             palette,
+            ui,
             pane_style,
             font_size: font.size,
             default_font_size: font.size,
@@ -378,6 +462,8 @@ impl TerminalRenderer {
         grabbed_pane: Option<PaneId>,
         cursor_pane: Option<PaneId>,
     ) -> Result<()> {
+        self.renderer
+            .set_bottom_margin_color(self.palette.background_rgb());
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
         for (_, screen, pane_area) in panes
@@ -498,13 +584,11 @@ impl TerminalRenderer {
             };
             let style = if index == active {
                 Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Rgb(71, 100, 120))
+                    .fg(self.ui.text)
+                    .bg(self.ui.active)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default()
-                    .fg(Color::Rgb(180, 190, 200))
-                    .bg(Color::Rgb(28, 35, 44))
+                Style::default().fg(self.ui.muted).bg(self.ui.inactive)
             };
             cells.set_stringn(start, 0, format!(" {name} "), usize::from(width), style);
         }
@@ -514,7 +598,7 @@ impl TerminalRenderer {
                 0,
                 label,
                 usize::from(label_cols),
-                Style::default().fg(Color::White).bg(Color::Rgb(42, 55, 66)),
+                Style::default().fg(self.ui.text).bg(self.ui.selected),
             );
         }
         self.tab_renderer.draw(&cells, &[0], None)

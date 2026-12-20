@@ -7,10 +7,9 @@ repeat_delay = 180
 repeat_rate = 80
 
 [pointer]
-# Optional: cursor_theme = "Adwaita"
+# cursor_theme = "Adwaita"
 cursor_size = 32
-# Acceleration ranges from -1.0 to 1.0.
-touchpad_acceleration = 0.3
+touchpad_acceleration = 0.3 # from -1.0 to 1.0
 mouse_acceleration = 0.0
 
 [env]
@@ -43,30 +42,45 @@ keys = [
 ]
 
 [compositor.style]
-border = "plain" # none, plain, rounded, double, or thick
-active_border_color = "#5E81AC"
-inactive_border_color = "#1E222A"
+border = "rounded" # none, plain, rounded, double, or thick
+active_border_color = "#74879a"
+inactive_border_color = "#465363"
 
 [theme]
-foreground = "#DCDCDC"
-background = "#101010"
+foreground = "#d6deeb"
+background = "#111827"
+
+[theme.ui]
+text = "#cbd5e1"
+muted = "#8a9aaa"
+active = "#27384d"
+selected = "#273344"
+inactive = "#1b2534"
+
+[theme.space]
+background = "#111827"
+star_dim = "#39485b"
+star_medium = "#58697e"
+star_bright = "#8292a5"
+twinkle_strength = 64 # set to 0 to disable
+twinkle_interval_ms = 150 # set to 0 to disable
 
 [theme.normal]
-black = "#000000"
-red = "#CD3131"
-green = "#0DBC79"
-yellow = "#E5E510"
-blue = "#2472C8"
-magenta = "#BC3FBC"
-cyan = "#11A8CD"
-white = "#E5E5E5"
+black = "#011627"
+red = "#ef5350"
+green = "#addb67"
+yellow = "#ecc48d"
+blue = "#82aaff"
+magenta = "#c792ea"
+cyan = "#7fdbca"
+white = "#d6deeb"
 
 [theme.bright]
-black = "#666666"
-red = "#F14C4C"
-green = "#23D18B"
-yellow = "#F5F543"
-blue = "#3B8EEA"
-magenta = "#D670D6"
-cyan = "#29B8DB"
-white = "#FFFFFF"
+black = "#64748b"
+red = "#ff6b6b"
+green = "#c5e478"
+yellow = "#f2d49f"
+blue = "#a3bcff"
+magenta = "#d6adf5"
+cyan = "#a1e8db"
+white = "#ffffff"

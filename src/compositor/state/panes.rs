@@ -69,10 +69,13 @@ impl State {
         if self.space.visible {
             self.update_space_zoom()?;
             self.animate_space()?;
-            if self.space.visible && self.space.transition.is_none() {
+            if self.space.visible
+                && self.space.transition.is_none()
+                && let Some(interval) = self.star_interval
+            {
                 let now = std::time::Instant::now();
                 let last = self.space.last_star_update.get_or_insert(now);
-                if now.duration_since(*last) >= std::time::Duration::from_millis(300) {
+                if now.duration_since(*last) >= interval {
                     *last = now;
                     self.space.star_tick = self.space.star_tick.wrapping_add(1);
                     self.redraw_terminal()?;

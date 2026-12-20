@@ -111,6 +111,7 @@ impl State {
             item.moved = true;
         }
         self.sync_space_layout();
+        let (side, _, _, _) = self.pane_style.space_content(WIDTH, HEIGHT);
         if let Some(item) = self
             .space
             .items
@@ -119,8 +120,8 @@ impl State {
         {
             item.x = x;
             item.y = y;
-            item.width = WIDTH + 2;
-            item.height = HEIGHT + 2;
+            item.width = WIDTH + side * 2;
+            item.height = HEIGHT + 1 + side;
             item.moved = true;
         }
         self.reorder_space_pane(&target);
@@ -253,11 +254,12 @@ impl State {
             .item(&Target::Terminal(pane))
             .map(|item| ((item.x, item.y, item.width, item.height), item.from));
         let (geometry, from) = geometry.unwrap_or_else(|| {
+            let (side, _, _, _) = self.pane_style.space_content(WIDTH, HEIGHT);
             let geometry = (
                 self.space.x + 4.0,
                 self.space.y + 3.0,
-                WIDTH + 2,
-                HEIGHT + 2,
+                WIDTH + side * 2,
+                HEIGHT + 1 + side,
             );
             (geometry, geometry)
         });
