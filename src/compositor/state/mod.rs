@@ -132,7 +132,7 @@ pub(crate) struct State {
     mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
     tab_notice: Option<Instant>,
-    layout_notice: Option<(Instant, crate::multiplexer::LayoutMode)>,
+    notice: Option<(Instant, &'static str)>,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
     /// Environment variables passed to every shell pane.
@@ -148,7 +148,7 @@ pub(crate) struct State {
     pub(super) failure: Option<anyhow::Error>,
 }
 
-fn layout_notice_opacity(start: Instant) -> f32 {
+fn notice_opacity(start: Instant) -> f32 {
     let elapsed = start.elapsed().as_secs_f32();
     (elapsed / 0.16)
         .min(((1.8 - elapsed) / 0.4).clamp(0.0, 1.0))
@@ -289,7 +289,7 @@ impl State {
             mouse_drag_leader,
             leader_pressed_at: None,
             tab_notice: None,
-            layout_notice: None,
+            notice: None,
             pane_style,
             environment: config.env.clone(),
             multiplexer: None,
@@ -456,9 +456,8 @@ impl State {
         let opacity = [
             self.leader_pressed_at
                 .map(|start| (start.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0)),
-            self.layout_notice
-                .map(|(start, _)| layout_notice_opacity(start)),
-            self.tab_notice.map(layout_notice_opacity),
+            self.notice.map(|(start, _)| notice_opacity(start)),
+            self.tab_notice.map(notice_opacity),
         ]
         .into_iter()
         .flatten()
@@ -468,13 +467,13 @@ impl State {
         (size.0 > 0).then_some((buffer, size, opacity))
     }
 
-    /// Layout notice: buffer, physical size, horizontal source offset, and opacity.
-    pub(crate) fn layout_overlay(
+    /// Notice buffer, physical size, horizontal source offset, and opacity.
+    pub(crate) fn notice_overlay(
         &self,
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
-        let (started, _) = self.layout_notice?;
-        let (buffer, size, offset) = self.terminal_renderer.as_ref()?.layout_pixels();
-        (size.0 > 0).then_some((buffer, size, offset, layout_notice_opacity(started)))
+        let (started, _) = self.notice?;
+        let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
+        (size.0 > 0).then_some((buffer, size, offset, notice_opacity(started)))
     }
 
     /// Returns the logical size of an output mapped into the compositor space.

@@ -248,7 +248,7 @@ impl WinitOutput {
                     .context("upload workspace overlay")?,
                 ));
             }
-            if let Some((pixels, (width, height), offset, opacity)) = state.layout_overlay() {
+            if let Some((pixels, (width, height), offset, opacity)) = state.notice_overlay() {
                 let physical = output
                     .current_mode()
                     .context("output has no current mode")?
@@ -271,7 +271,7 @@ impl WinitOutput {
                         Some(size.into()),
                         Kind::Unspecified,
                     )
-                    .context("upload layout notification")?,
+                    .context("upload notification")?,
                 ));
             }
             // Render elements are front-to-back, so place the terminal first when it is on top.

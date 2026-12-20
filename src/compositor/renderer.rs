@@ -7,7 +7,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 use crate::{
     config::{FontConfig, ThemeConfig},
-    multiplexer::{LayoutMode, Multiplexer, PaneId},
+    multiplexer::{Multiplexer, PaneId},
     terminal::{Terminal, buffer::Buffer},
 };
 
@@ -148,10 +148,10 @@ fn draw_canvas_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
     tab_renderer: RatatuiSmithay,
-    tab_cache: Option<(Vec<(usize, String)>, usize, i32, Option<LayoutMode>)>,
+    tab_cache: Option<(Vec<(usize, String)>, usize, i32, Option<&'static str>)>,
     tab_width: usize,
     tab_budget: u16,
-    layout_width: usize,
+    notice_width: usize,
     cells: RatatuiBuffer,
     palette: Palette,
     pane_style: PaneStyle,
@@ -305,7 +305,7 @@ impl TerminalRenderer {
             tab_cache: None,
             tab_width: 0,
             tab_budget: 0,
-            layout_width: 0,
+            notice_width: 0,
             cells,
             palette,
             pane_style,
@@ -459,24 +459,24 @@ impl TerminalRenderer {
         tabs: &[(usize, String)],
         active: usize,
         output_width: i32,
-        layout: Option<LayoutMode>,
+        notice: Option<&'static str>,
     ) -> Result<()> {
         if self
             .tab_cache
             .as_ref()
-            .is_some_and(|(old_tabs, old_active, old_width, old_layout)| {
+            .is_some_and(|(old_tabs, old_active, old_width, old_notice)| {
                 old_tabs == tabs
                     && *old_active == active
                     && *old_width == output_width
-                    && *old_layout == layout
+                    && *old_notice == notice
             })
         {
             return Ok(());
         }
-        self.tab_cache = Some((tabs.to_vec(), active, output_width, layout));
+        self.tab_cache = Some((tabs.to_vec(), active, output_width, notice));
         let (cell_width, cell_height) = self.tab_renderer.cell_pixel_size();
         let max_cols = (output_width.max(1) as usize / cell_width).min(u16::MAX as usize) as u16;
-        let label = layout.map(|mode| format!(" {} ", mode.label()));
+        let label = notice.map(|label| format!(" {label} "));
         let label_cols = label.as_ref().map_or(0, |label| {
             ratatui::text::Line::from(label.as_str())
                 .width()
@@ -488,7 +488,7 @@ impl TerminalRenderer {
         let tab_cols = positions.last().map_or(0, |(_, x, width)| x + width);
         let cols = tab_cols.saturating_add(label_cols).max(1);
         self.tab_width = usize::from(tab_cols) * cell_width;
-        self.layout_width = usize::from(label_cols) * cell_width;
+        self.notice_width = usize::from(label_cols) * cell_width;
         self.tab_renderer
             .resize((usize::from(cols) * cell_width) as i32, cell_height as i32);
         let mut cells = RatatuiBuffer::empty(Self::area(&self.tab_renderer));
@@ -524,11 +524,11 @@ impl TerminalRenderer {
         self.tab_budget
     }
 
-    pub(super) fn layout_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {
+    pub(super) fn notice_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {
         let (_, height) = self.tab_renderer.cell_pixel_size();
         (
             self.tab_renderer.pixels(),
-            (self.layout_width, height),
+            (self.notice_width, height),
             self.tab_width,
         )
     }

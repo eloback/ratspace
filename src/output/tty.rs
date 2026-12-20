@@ -587,7 +587,7 @@ impl TtyBackend {
                 .context("upload workspace overlay")?,
             ));
         }
-        if let Some((pixels, (width, height), offset, opacity)) = state.layout_overlay() {
+        if let Some((pixels, (width, height), offset, opacity)) = state.notice_overlay() {
             let physical = self
                 .output
                 .current_mode()
@@ -611,7 +611,7 @@ impl TtyBackend {
                     Some(size.into()),
                     Kind::Unspecified,
                 )
-                .context("upload layout notification")?,
+                .context("upload notification")?,
             ));
         }
         // Render elements are front-to-back, so place the terminal first when it is on top.

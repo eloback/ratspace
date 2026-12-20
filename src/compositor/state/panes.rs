@@ -41,10 +41,10 @@ impl State {
         {
             self.request_redraw();
         }
-        if let Some((started, _)) = self.layout_notice {
+        if let Some((started, _)) = self.notice {
             let elapsed = started.elapsed();
             if elapsed >= std::time::Duration::from_millis(1800) {
-                self.layout_notice = None;
+                self.notice = None;
                 if self.leader_pressed_at.is_some() || self.tab_notice.is_some() {
                     self.redraw_terminal()?;
                 }
@@ -226,10 +226,7 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
-        if self.leader_pressed_at.is_some()
-            || self.layout_notice.is_some()
-            || self.tab_notice.is_some()
-        {
+        if self.leader_pressed_at.is_some() || self.notice.is_some() || self.tab_notice.is_some() {
             let tabs: Vec<_> = multiplexer
                 .tabs()
                 .map(|(index, name)| (index, name.to_owned()))
@@ -241,7 +238,7 @@ impl State {
                     &tabs,
                     multiplexer.active_tab_index(),
                     self.output_size.0,
-                    self.layout_notice.map(|(_, mode)| mode),
+                    self.notice.map(|(_, label)| label),
                 )?;
         }
         if self.canvas.visible {
@@ -537,7 +534,7 @@ impl State {
         self.begin_pane_animation();
         if let Some(multiplexer) = &mut self.multiplexer {
             multiplexer.cycle_layout();
-            self.layout_notice = Some((std::time::Instant::now(), multiplexer.layout_mode()));
+            self.notice = Some((std::time::Instant::now(), multiplexer.layout_mode().label()));
         }
         self.finish_pane_animation();
         self.resize_terminal()?;

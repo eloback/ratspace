@@ -11,7 +11,8 @@ impl State {
         if self.canvas.transition.is_some() {
             return Ok(());
         }
-        if !self.canvas.visible {
+        let entering = !self.canvas.visible;
+        if entering {
             self.canvas.original_app_focus = self.app_focus.clone();
             self.canvas.original_terminal_on_top = self.terminal_on_top;
             let (mux_cols, mux_rows) = self.terminal_size();
@@ -249,6 +250,10 @@ impl State {
             self.canvas.transition = Some((Instant::now(), true));
             self.canvas_focus(None);
         }
+        self.notice = Some((
+            Instant::now(),
+            if entering { "Canvas" } else { "Multiplexer" },
+        ));
         self.redraw_terminal()?;
         self.request_redraw();
         Ok(())
