@@ -40,6 +40,16 @@ keys = [
 keys = [
   { key = "0", action = "ResetView" },
   { key = "f", action = "ToggleFullscreen" },
+  { key = "Left", action = "PanLeft" },
+  { key = "Right", action = "PanRight" },
+  { key = "Up", action = "PanUp" },
+  { key = "Down", action = "PanDown" },
+  { key = "=", action = "ZoomIn" },
+  { key = "-", action = "ZoomOut" },
+  { key = "h", with = "shift", action = "MoveLeft" },
+  { key = "l", with = "shift", action = "MoveRight" },
+  { key = "k", with = "shift", action = "MoveUp" },
+  { key = "j", with = "shift", action = "MoveDown" },
 ]
 
 [bindings.resize]

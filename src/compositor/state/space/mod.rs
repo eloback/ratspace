@@ -267,6 +267,45 @@ impl State {
             }
         }
     }
+    pub(super) fn move_space_selection(
+        &mut self,
+        action: crate::multiplexer::MultiplexerAction,
+    ) -> Result<()> {
+        use crate::multiplexer::MultiplexerAction::*;
+        let (dx, dy) = match action {
+            MoveLeft => (-2.0, 0.0),
+            MoveRight => (2.0, 0.0),
+            MoveUp => (0.0, -1.0),
+            MoveDown => (0.0, 1.0),
+            _ => return Ok(()),
+        };
+        let Some(target) = self.space.selected.clone() else {
+            return Ok(());
+        };
+        let pane = match &target {
+            Target::Terminal(id) => Some(*id),
+            Target::App(surface) => self.window_pane_id(surface),
+        };
+        for item in &mut self.space.items {
+            let belongs = match &item.target {
+                Target::Terminal(id) => Some(*id) == pane,
+                Target::App(surface) => self
+                    .window_panes
+                    .iter()
+                    .any(|(s, id)| s == surface && Some(*id) == pane),
+            };
+            if belongs {
+                item.x += dx;
+                item.y += dy;
+                item.moved = true;
+            }
+        }
+        self.reorder_space_pane(&target);
+        self.update_space_placements(true)?;
+        self.request_redraw();
+        Ok(())
+    }
+
     pub(super) fn resize_space_item(&mut self, target: &Target, width: u16, height: u16) -> bool {
         let pane = match target {
             Target::Terminal(id) => Some(*id),

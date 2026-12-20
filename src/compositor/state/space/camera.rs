@@ -7,6 +7,40 @@ use super::super::State;
 use super::{CameraAnimation, Target};
 
 impl State {
+    pub(in crate::compositor::state) fn control_space_camera(
+        &mut self,
+        action: crate::multiplexer::MultiplexerAction,
+    ) -> Result<()> {
+        use crate::multiplexer::MultiplexerAction::*;
+        self.cancel_space_camera();
+        match action {
+            PanLeft => self.space.x -= 8.0,
+            PanRight => self.space.x += 8.0,
+            PanUp => self.space.y -= 4.0,
+            PanDown => self.space.y += 4.0,
+            ZoomIn | ZoomOut => {
+                let size = self
+                    .output
+                    .as_ref()
+                    .and_then(|output| self.desktop.output_geometry(output))
+                    .map(|geometry| geometry.size);
+                self.space.zoom_anchor = size.map_or(
+                    (
+                        f64::from(self.output_size.0) / 2.0,
+                        f64::from(self.output_size.1) / 2.0,
+                    ),
+                    |size| (f64::from(size.w) / 2.0, f64::from(size.h) / 2.0),
+                );
+                self.space.pending_zoom += if action == ZoomIn { 1.5 } else { -1.5 };
+                self.space.last_zoom_input = Some(Instant::now());
+                return Ok(());
+            }
+            _ => return Ok(()),
+        }
+        self.update_space_placements(false)?;
+        self.request_redraw();
+        Ok(())
+    }
     /// Choose a modest zoom around the active pane and its tab.
     pub(super) fn space_default_font(
         &mut self,

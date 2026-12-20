@@ -378,6 +378,32 @@ impl State {
                     self.stop_with_error(error.context("resize pane"));
                 }
             }
+            Some(
+                action @ (MultiplexerAction::PanLeft
+                | MultiplexerAction::PanRight
+                | MultiplexerAction::PanUp
+                | MultiplexerAction::PanDown
+                | MultiplexerAction::ZoomIn
+                | MultiplexerAction::ZoomOut),
+            ) => {
+                if self.space.visible
+                    && let Err(error) = self.control_space_camera(action)
+                {
+                    self.stop_with_error(error.context("move space camera"));
+                }
+            }
+            Some(
+                action @ (MultiplexerAction::MoveLeft
+                | MultiplexerAction::MoveRight
+                | MultiplexerAction::MoveUp
+                | MultiplexerAction::MoveDown),
+            ) => {
+                if self.space.visible
+                    && let Err(error) = self.move_space_selection(action)
+                {
+                    self.stop_with_error(error.context("move space pane"));
+                }
+            }
             Some(MultiplexerAction::ResetView) => {
                 if self.space.visible
                     && let Err(error) = self.reset_space_camera()

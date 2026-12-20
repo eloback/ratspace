@@ -30,6 +30,16 @@ pub(crate) enum MultiplexerAction {
     ResizeRight,
     ResizeUp,
     ResizeDown,
+    PanLeft,
+    PanRight,
+    PanUp,
+    PanDown,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
+    MoveDown,
+    ZoomIn,
+    ZoomOut,
     /// Open a new shell pane beside the active pane.
     NewPane,
     /// Toggle focus between the active pane's app and its shell.
