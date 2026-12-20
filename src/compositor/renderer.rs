@@ -94,7 +94,7 @@ fn draw_space_frame(
     put(right, bottom, symbols.bottom_right);
 }
 
-/// Draw a stable star field in space coordinates so it moves with the world.
+/// Draw stars in world coordinates, including their individual lifetimes.
 fn draw_space_stars(
     cells: &mut RatatuiBuffer,
     world_x: i32,
@@ -125,6 +125,28 @@ fn draw_space_stars(
             if hash & 1 == 0 {
                 continue;
             }
+            // Keep a few stars in place; the rest disappear between lifetimes.
+            // A new position is chosen only while a star is fully invisible.
+            let mut visibility = 8u8;
+            if theme.animate_stars && (hash >> 18) & 3 != 0 {
+                let age = tick.wrapping_add((hash >> 24) as u8);
+                let phase = age % 64;
+                visibility = match phase {
+                    0..=7 => phase,
+                    8..=35 => 8,
+                    36..=43 => 44 - phase,
+                    _ => 0,
+                };
+                if visibility == 0 {
+                    continue;
+                }
+                hash ^= u64::from(age / 64).wrapping_mul(0x9e3779b97f4a7c15);
+                hash ^= hash >> 30;
+                hash = hash.wrapping_mul(0xbf58476d1ce4e5b9);
+                hash ^= hash >> 27;
+                hash = hash.wrapping_mul(0x94d049bb133111eb);
+                hash ^= hash >> 31;
+            }
             let x = tile_x * TILE_WIDTH + ((hash >> 1) % TILE_WIDTH as u64) as i64;
             let y = tile_y * TILE_HEIGHT + ((hash >> 4) % TILE_HEIGHT as u64) as i64;
             if x < left || x >= right || y < top || y >= bottom {
@@ -135,16 +157,22 @@ fn draw_space_stars(
                 1 | 2 => ("*", theme.star_medium),
                 _ => ("·", theme.star_dim),
             };
-            let glow = if theme.animate_stars && (hash >> 9) & 1 == 0 {
-                let phase = tick.wrapping_add((hash >> 11) as u8) % 32;
-                (u16::from(twinkle_strength) * u16::from(phase.min(32 - phase)) / 16) as u8
+            let glow = if theme.animate_stars && (hash >> 9) & 3 != 0 {
+                let phase = tick.wrapping_add((hash >> 11) as u8) % 16;
+                (u16::from(twinkle_strength) * u16::from(phase.min(16 - phase)) / 8) as u8
             } else {
                 0
             };
+            let blend = |background: u8, star: u8| {
+                (i32::from(background)
+                    + (i32::from(star.saturating_add(glow)) - i32::from(background))
+                        * i32::from(visibility)
+                        / 8) as u8
+            };
             let color = Color::Rgb(
-                r.saturating_add(glow),
-                g.saturating_add(glow),
-                b.saturating_add(glow),
+                blend(theme.space_background[0], r),
+                blend(theme.space_background[1], g),
+                blend(theme.space_background[2], b),
             );
             cells.set_string(
                 (x - left) as u16,
@@ -642,5 +670,60 @@ impl TerminalRenderer {
         let (row, col) = screen.cursor_position();
         (screen.mode(Mode::ShowCursor) && row < area.height && col < area.width)
             .then_some((area.x.saturating_add(col), area.y.saturating_add(row)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UiPalette, draw_space_stars};
+    use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+
+    fn star_theme(animate_stars: bool) -> UiPalette {
+        UiPalette {
+            text: Color::White,
+            muted: Color::Gray,
+            active: Color::Black,
+            selected: Color::Black,
+            inactive: Color::Black,
+            star_dim: [57, 72, 91],
+            star_medium: [88, 105, 126],
+            star_bright: [130, 146, 165],
+            twinkle_strength: 64,
+            animate_stars,
+            space_background: [17, 24, 39],
+        }
+    }
+
+    #[test]
+    fn stars_appear_and_disappear_over_their_lifetimes() {
+        let theme = star_theme(true);
+        let mut first = Buffer::empty(Rect::new(0, 0, 96, 48));
+        let mut later = first.clone();
+        draw_space_stars(&mut first, 0, 0, 0, &theme, theme.twinkle_strength);
+        draw_space_stars(&mut later, 0, 0, 32, &theme, theme.twinkle_strength);
+        assert!(
+            first
+                .content
+                .iter()
+                .zip(&later.content)
+                .any(|(a, b)| a.symbol() != " " && b.symbol() == " ")
+        );
+        assert!(
+            first
+                .content
+                .iter()
+                .zip(&later.content)
+                .any(|(a, b)| a.symbol() == " " && b.symbol() != " ")
+        );
+    }
+
+    #[test]
+    fn disabled_star_animation_keeps_the_field_stable() {
+        let theme = star_theme(false);
+        let mut first = Buffer::empty(Rect::new(0, 0, 96, 48));
+        let mut later = first.clone();
+        draw_space_stars(&mut first, 0, 0, 0, &theme, theme.twinkle_strength);
+        draw_space_stars(&mut later, 0, 0, 100, &theme, theme.twinkle_strength);
+        assert_eq!(first, later);
     }
 }
