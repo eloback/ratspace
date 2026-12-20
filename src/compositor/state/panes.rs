@@ -475,6 +475,19 @@ impl State {
 
     /// Starts a shell in a new tab and selects the tab.
     pub(super) fn create_tab(&mut self) -> Result<()> {
+        self.create_named_tab(None)
+    }
+
+    fn create_named_tab(&mut self, number: Option<usize>) -> Result<()> {
+        let previous_number = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| {
+                mux.tabs()
+                    .find(|(index, _)| *index == mux.active_tab_index())
+            })
+            .and_then(|(_, name)| name.parse::<usize>().ok())
+            .unwrap_or(1);
         let (cols, rows) = self.terminal_size();
         let area = Rect::new(0, 0, cols, rows);
         let content_area = self.pane_style.inner_area(area);
@@ -488,11 +501,21 @@ impl State {
             &self.environment,
         )?;
         self.begin_pane_animation();
-        self.multiplexer
+        self.capture_tab_transition();
+        let mux = self
+            .multiplexer
             .as_mut()
-            .context("multiplexer is not running")?
-            .add_tab(pane);
-        self.finish_pane_animation();
+            .context("multiplexer is not running")?;
+        if let Some(number) = number {
+            mux.add_named_tab(pane, number);
+        } else {
+            mux.add_tab(pane);
+        }
+        self.finish_tab_animation(if number.is_some_and(|number| number < previous_number) {
+            -1
+        } else {
+            1
+        });
         self.set_app_focus(None);
         self.resize_terminal()?;
         self.request_redraw();
@@ -501,35 +524,57 @@ impl State {
 
     /// Selects an adjacent tab and focuses its active pane's app, if any.
     pub(super) fn switch_tab(&mut self, direction: isize) -> Result<()> {
+        if self.multiplexer.as_ref().is_none_or(|mux| {
+            let count = mux.tabs().count() as isize;
+            count < 2 || direction.rem_euclid(count) == 0
+        }) {
+            return Ok(());
+        }
         self.begin_pane_animation();
+        self.capture_tab_transition();
         let changed = self
             .multiplexer
             .as_mut()
             .is_some_and(|mux| mux.switch_tab(direction));
         if changed {
-            self.finish_pane_animation();
+            self.finish_tab_animation(direction);
             self.set_app_focus(self.focused_window_for_active_pane());
             self.resize_terminal()?;
             self.request_redraw();
         } else {
             self.pending_pane_geometry = None;
+            self.tab_transition = None;
         }
         Ok(())
     }
 
     pub(super) fn select_tab(&mut self, index: usize) -> Result<()> {
+        let old = self
+            .multiplexer
+            .as_ref()
+            .map_or(index, Multiplexer::active_tab_index);
+        if index == old
+            || self
+                .multiplexer
+                .as_ref()
+                .is_none_or(|mux| index >= mux.tabs().count())
+        {
+            return Ok(());
+        }
         self.begin_pane_animation();
+        self.capture_tab_transition();
         let changed = self
             .multiplexer
             .as_mut()
             .is_some_and(|mux| mux.select_tab(index));
         if changed {
-            self.finish_pane_animation();
+            self.finish_tab_animation(if index < old { -1 } else { 1 });
             self.set_app_focus(self.focused_window_for_active_pane());
             self.resize_terminal()?;
             self.request_redraw();
         } else {
             self.pending_pane_geometry = None;
+            self.tab_transition = None;
         }
         Ok(())
     }

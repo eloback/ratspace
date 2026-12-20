@@ -6,6 +6,14 @@ use ratatui::layout::Rect;
 use super::{PaneTransition, State};
 use crate::multiplexer::PaneId;
 
+fn tab_offsets(width: i32, direction: isize, progress: f64) -> (i32, i32) {
+    let t = progress.clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    let distance = width.max(0) * direction.signum() as i32;
+    let outgoing = (-f64::from(distance) * eased).round() as i32;
+    (outgoing, outgoing.saturating_add(distance))
+}
+
 impl State {
     /// Captures current pane rectangles before a split, tab, or layout change.
     pub(super) fn begin_pane_animation(&mut self) {
@@ -45,9 +53,74 @@ impl State {
             .collect();
     }
 
+    /// Capture the outgoing workspace before changing tabs.
+    pub(super) fn capture_tab_transition(&mut self) {
+        self.tab_transition = if self.space.visible {
+            None
+        } else {
+            self.terminal_renderer
+                .as_ref()
+                .map(|renderer| super::TabTransition {
+                    started: std::time::Instant::now(),
+                    direction: 1,
+                    pixels: renderer.snapshot(),
+                    source_size: self.terminal_source_size(),
+                    windows: self
+                        .window_panes
+                        .iter()
+                        .filter_map(|(surface, id)| {
+                            self.pane_bounds(*id).map(|bounds| {
+                                let floating = self
+                                    .multiplexer
+                                    .as_ref()
+                                    .is_some_and(|mux| mux.pane_is_floating(*id));
+                                (surface.clone(), bounds, floating)
+                            })
+                        })
+                        .collect(),
+                    terminal_on_top: self.terminal_on_top,
+                })
+        };
+    }
+
+    /// Slide both workspaces together without changing their pane geometry.
+    pub(super) fn finish_tab_animation(&mut self, direction: isize) {
+        self.pending_pane_geometry = None;
+        self.pane_animations.clear();
+        let now = std::time::Instant::now();
+        if let Some(transition) = &mut self.tab_transition {
+            transition.started = now;
+            transition.direction = direction.signum();
+            self.last_pane_animation_frame = Some(now);
+        }
+    }
+
+    /// Returns the outgoing image and horizontal physical-pixel offsets.
+    pub(crate) fn tab_transition(
+        &self,
+    ) -> Option<(
+        &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+        (f64, f64),
+        i32,
+        i32,
+        bool,
+    )> {
+        let animation = self.tab_transition.as_ref()?;
+        let progress =
+            animation.started.elapsed().as_secs_f64() / super::TAB_SWITCH_DURATION.as_secs_f64();
+        let (outgoing, incoming) = tab_offsets(self.output_size.0, animation.direction, progress);
+        Some((
+            &animation.pixels,
+            animation.source_size,
+            outgoing,
+            incoming,
+            animation.terminal_on_top,
+        ))
+    }
+
     /// Advances pane animation frames and redraws while a transition is active.
     pub(in crate::compositor) fn animate_panes(&mut self) -> Result<()> {
-        if self.pane_animations.is_empty() {
+        if self.pane_animations.is_empty() && self.tab_transition.is_none() {
             self.last_pane_animation_frame = None;
             return Ok(());
         }
@@ -60,13 +133,22 @@ impl State {
             return Ok(());
         }
         self.last_pane_animation_frame = Some(now);
-        if self.pane_animations.values().all(|animation| {
-            now.duration_since(animation.started) >= std::time::Duration::from_millis(220)
-        }) {
+        let had_pane_animation = !self.pane_animations.is_empty();
+        if !self.pane_animations.is_empty()
+            && self.pane_animations.values().all(|animation| {
+                now.duration_since(animation.started) >= std::time::Duration::from_millis(220)
+            })
+        {
             self.pane_animations.clear();
-            self.last_pane_animation_frame = None;
         }
-        self.redraw_terminal()?;
+        if self.tab_transition.as_ref().is_some_and(|animation| {
+            now.duration_since(animation.started) >= super::TAB_SWITCH_DURATION
+        }) {
+            self.tab_transition = None;
+        }
+        if had_pane_animation {
+            self.redraw_terminal()?;
+        }
         self.request_redraw();
         Ok(())
     }
@@ -142,5 +224,28 @@ impl State {
             }
         }
         arrangement
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_offsets;
+
+    #[test]
+    fn tab_slides_remain_adjacent_in_both_directions() {
+        for direction in [-1, 1] {
+            assert_eq!(
+                tab_offsets(101, direction, 0.0),
+                (0, 101 * direction as i32)
+            );
+            assert_eq!(
+                tab_offsets(101, direction, 1.0),
+                (-101 * direction as i32, 0)
+            );
+            for step in 0..=100 {
+                let (outgoing, incoming) = tab_offsets(101, direction, f64::from(step) / 100.0);
+                assert_eq!(incoming - outgoing, 101 * direction as i32);
+            }
+        }
     }
 }

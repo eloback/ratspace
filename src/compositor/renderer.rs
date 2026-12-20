@@ -257,6 +257,10 @@ impl TerminalRenderer {
         ]
     }
 
+    pub(super) fn snapshot(&self) -> MemoryRenderBuffer {
+        self.renderer.snapshot()
+    }
+
     /// Prepare a short-lived splash using the same font and colors as the space.
     pub(super) fn start_splash(&mut self, width: i32, height: i32) -> Result<()> {
         let mut renderer = RatatuiSmithay::new(

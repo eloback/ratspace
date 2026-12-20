@@ -354,6 +354,24 @@ impl RatatuiSmithay {
         &self.pixels
     }
 
+    /// Copies the current image for a short-lived workspace transition.
+    pub fn snapshot(&self) -> MemoryRenderBuffer {
+        let mut pixels = self.pixels.clone();
+        let mut snapshot = None;
+        let _ = pixels.render().draw(|bytes| {
+            snapshot = Some(MemoryRenderBuffer::from_slice(
+                bytes,
+                Fourcc::Abgr8888,
+                (self.width, self.height),
+                1,
+                Transform::Normal,
+                None,
+            ));
+            Ok::<_, std::convert::Infallible>(Vec::new())
+        });
+        snapshot.expect("snapshot closure always runs")
+    }
+
     /// Builds the text string with combining marks used for terminal decorations.
     fn decorated_text(text: &str, underline: bool, strikeout: bool) -> String {
         let mut output = String::with_capacity(text.len() * 2);

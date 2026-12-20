@@ -167,6 +167,7 @@ impl State {
         let from_font = self.terminal_renderer.as_ref().unwrap().font_size();
         self.space.camera_animation = Some(CameraAnimation {
             start: Instant::now(),
+            duration: std::time::Duration::from_millis(320),
             from_center,
             to_center,
             from_font,
@@ -210,6 +211,9 @@ impl State {
         {
             let font = self.terminal_renderer.as_ref().unwrap().font_size();
             self.animate_space_camera(bounds, font);
+            if let Some(animation) = &mut self.space.camera_animation {
+                animation.duration = super::super::TAB_SWITCH_DURATION;
+            }
         }
     }
 }

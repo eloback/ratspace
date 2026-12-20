@@ -101,6 +101,7 @@ pub(in crate::compositor) enum Drag {
 
 pub(super) struct CameraAnimation {
     start: Instant,
+    duration: std::time::Duration,
     from_center: (f64, f64),
     to_center: (f64, f64),
     from_font: f32,

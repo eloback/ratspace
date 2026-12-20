@@ -51,6 +51,7 @@ pub(crate) use self::windows::PaneWindowRenderElement;
 
 pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 
+const TAB_SWITCH_DURATION: Duration = Duration::from_millis(220);
 const SPLASH_DURATION: Duration = Duration::from_secs(2);
 const SPLASH_FADE_DURATION: Duration = Duration::from_millis(300);
 
@@ -119,6 +120,7 @@ pub(crate) struct State {
     last_pane_animation_frame: Option<Instant>,
     /// Current pane geometry captured before a layout mutation.
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
+    tab_transition: Option<TabTransition>,
     splash: Option<Splash>,
     /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
     suppressed_keys: HashSet<smithay::backend::input::Keycode>,
@@ -173,6 +175,15 @@ struct PaneTransition {
     from: ratatui::layout::Rect,
     to: ratatui::layout::Rect,
     started: Instant,
+}
+
+struct TabTransition {
+    started: Instant,
+    direction: isize,
+    pixels: MemoryRenderBuffer,
+    source_size: (f64, f64),
+    windows: Vec<(WlSurface, ((i32, i32), Size<i32, Logical>), bool)>,
+    terminal_on_top: bool,
 }
 
 struct Splash {
@@ -298,6 +309,7 @@ impl State {
             pane_animations: FxHashMap::default(),
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
+            tab_transition: None,
             splash: None,
             suppressed_keys: HashSet::new(),
             shell_key_repeat: None,
@@ -351,6 +363,7 @@ impl State {
             ));
         }
         self.pane_animations.clear();
+        self.tab_transition = None;
         self.pending_pane_geometry = None;
         self.dragged_pane = None;
         self.resize_drag = None;

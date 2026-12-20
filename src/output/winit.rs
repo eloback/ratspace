@@ -11,7 +11,11 @@ use smithay::{
         renderer::{
             ImportDma, ImportEgl, ImportMemWl,
             damage::OutputDamageTracker,
-            element::{Kind, memory::MemoryRenderBufferRenderElement},
+            element::{
+                Kind,
+                memory::MemoryRenderBufferRenderElement,
+                utils::{Relocate, RelocateRenderElement},
+            },
             gles::GlesRenderer,
         },
         winit::{self, WinitEvent, WinitGraphicsBackend},
@@ -27,7 +31,7 @@ use crate::compositor::state::State;
 smithay::backend::renderer::element::render_elements! {
     OutputElement<=GlesRenderer>;
     Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Window=crate::compositor::state::PaneWindowRenderElement<GlesRenderer>,
+    Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<GlesRenderer>>,
 }
 
 const OUTPUT_NAME: &str = env!("CARGO_PKG_NAME");
@@ -225,8 +229,13 @@ impl WinitOutput {
                 ));
             }
             // App surfaces are front-to-back, with each window contained in its pane.
-            let app_elements =
-                state.render_window_elements(renderer, output.current_scale().fractional_scale());
+            let app_elements = state.render_window_elements(
+                renderer,
+                output.current_scale().fractional_scale(),
+                false,
+            );
+            let transition = state.tab_transition();
+            let incoming_offset = transition.map_or(0, |(_, _, _, incoming, _)| incoming);
             let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
                 let source_size = state.terminal_source_size();
                 let logical_size = state
@@ -236,7 +245,7 @@ impl WinitOutput {
                 Some(OutputElement::Terminal(
                     MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
-                        (0.0, 0.0),
+                        (f64::from(incoming_offset), 0.0),
                         terminal_pixels,
                         None,
                         Some(Rectangle::from_size(source_size.into())),
@@ -302,10 +311,60 @@ impl WinitOutput {
             // Render elements are front-to-back, so place the terminal first when it is on top.
             if state.terminal_on_top() {
                 elements.extend(terminal_element);
-                elements.extend(app_elements.into_iter().map(OutputElement::Window));
+                elements.extend(app_elements.into_iter().map(|element| {
+                    OutputElement::Window(RelocateRenderElement::from_element(
+                        element,
+                        (incoming_offset, 0),
+                        Relocate::Relative,
+                    ))
+                }));
             } else {
-                elements.extend(app_elements.into_iter().map(OutputElement::Window));
+                elements.extend(app_elements.into_iter().map(|element| {
+                    OutputElement::Window(RelocateRenderElement::from_element(
+                        element,
+                        (incoming_offset, 0),
+                        Relocate::Relative,
+                    ))
+                }));
                 elements.extend(terminal_element);
+            }
+            if let Some((pixels, source_size, offset, _, terminal_on_top)) = transition {
+                let logical_size = state
+                    .output_geometry_size(output)
+                    .context("output is not mapped in the desktop space")?;
+                let old_terminal = OutputElement::Terminal(
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        (f64::from(offset), 0.0),
+                        pixels,
+                        None,
+                        Some(Rectangle::from_size(source_size.into())),
+                        Some(logical_size),
+                        Kind::Unspecified,
+                    )
+                    .context("upload previous workspace")?,
+                );
+                let old_windows = state
+                    .render_window_elements(
+                        renderer,
+                        output.current_scale().fractional_scale(),
+                        true,
+                    )
+                    .into_iter()
+                    .map(|element| {
+                        OutputElement::Window(RelocateRenderElement::from_element(
+                            element,
+                            (offset, 0),
+                            Relocate::Relative,
+                        ))
+                    });
+                if terminal_on_top {
+                    elements.push(old_terminal);
+                    elements.extend(old_windows);
+                } else {
+                    elements.extend(old_windows);
+                    elements.push(old_terminal);
+                }
             }
             let rendered = damage_tracker
                 .render_output(

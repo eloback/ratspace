@@ -31,6 +31,7 @@ impl State {
         &self,
         renderer: &mut R,
         output_scale: f64,
+        previous_tab: bool,
     ) -> Vec<PaneWindowRenderElement<R>>
     where
         R: Renderer + ImportAll,
@@ -41,6 +42,16 @@ impl State {
         let mut elements = Vec::new();
         let mut windows: Vec<_> = self.desktop.elements().rev().cloned().collect();
         windows.sort_by_key(|window| {
+            if previous_tab {
+                let floating = window.toplevel().is_some_and(|toplevel| {
+                    self.tab_transition.as_ref().is_some_and(|tab| {
+                        tab.windows.iter().any(|(surface, _, floating)| {
+                            surface == toplevel.wl_surface() && *floating
+                        })
+                    })
+                });
+                return usize::from(!floating);
+            }
             if self.space.visible {
                 let rank = window
                     .toplevel()
@@ -72,12 +83,14 @@ impl State {
             let Some(pane_id) = self.window_pane_id(&surface) else {
                 continue;
             };
-            if self.space.visible
+            if !previous_tab
+                && self.space.visible
                 && self.space.focus == Some(super::space::Target::Terminal(pane_id))
             {
                 continue;
             }
-            if !self.space.visible
+            if !previous_tab
+                && !self.space.visible
                 && !self
                     .multiplexer
                     .as_ref()
@@ -85,7 +98,13 @@ impl State {
             {
                 continue;
             }
-            let bounds_for_view = if self.space.visible {
+            let bounds_for_view = if previous_tab {
+                self.tab_transition.as_ref().and_then(|tab| {
+                    tab.windows.iter().find_map(|(old_surface, bounds, _)| {
+                        (old_surface == &surface).then_some(*bounds)
+                    })
+                })
+            } else if self.space.visible {
                 self.space_app_bounds(&surface)
             } else {
                 self.pane_bounds(pane_id)
@@ -109,7 +128,7 @@ impl State {
             let scale_behavior = ConstrainScaleBehavior::Fit;
 
             let mut visible = vec![constrain];
-            if self.space.visible {
+            if !previous_tab && self.space.visible {
                 let app_index = self
                     .space
                     .items

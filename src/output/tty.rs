@@ -21,6 +21,7 @@ use smithay::{
                 Kind,
                 memory::MemoryRenderBufferRenderElement,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::{Relocate, RelocateRenderElement},
             },
             gles::GlesRenderer,
         },
@@ -43,7 +44,7 @@ use crate::{compositor::state::State, config::PointerConfig};
 smithay::backend::renderer::element::render_elements! {
     OutputElement<=GlesRenderer>;
     Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Window=crate::compositor::state::PaneWindowRenderElement<GlesRenderer>,
+    Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<GlesRenderer>>,
     CursorSurface=WaylandSurfaceRenderElement<GlesRenderer>,
 }
 
@@ -556,7 +557,10 @@ impl TtyBackend {
         let app_elements = state.render_window_elements(
             &mut self.renderer,
             self.output.current_scale().fractional_scale(),
+            false,
         );
+        let transition = state.tab_transition();
+        let incoming_offset = transition.map_or(0, |(_, _, _, incoming, _)| incoming);
         let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
             let source_size = state.terminal_source_size();
             let logical_size = state
@@ -565,7 +569,7 @@ impl TtyBackend {
             Some(OutputElement::Terminal(
                 MemoryRenderBufferRenderElement::from_buffer(
                     &mut self.renderer,
-                    (0.0, 0.0),
+                    (f64::from(incoming_offset), 0.0),
                     terminal_pixels,
                     None,
                     Some(smithay::utils::Rectangle::from_size(source_size.into())),
@@ -633,10 +637,60 @@ impl TtyBackend {
         // Render elements are front-to-back, so place the terminal first when it is on top.
         if state.terminal_on_top() {
             elements.extend(terminal_element);
-            elements.extend(app_elements.into_iter().map(OutputElement::Window));
+            elements.extend(app_elements.into_iter().map(|element| {
+                OutputElement::Window(RelocateRenderElement::from_element(
+                    element,
+                    (incoming_offset, 0),
+                    Relocate::Relative,
+                ))
+            }));
         } else {
-            elements.extend(app_elements.into_iter().map(OutputElement::Window));
+            elements.extend(app_elements.into_iter().map(|element| {
+                OutputElement::Window(RelocateRenderElement::from_element(
+                    element,
+                    (incoming_offset, 0),
+                    Relocate::Relative,
+                ))
+            }));
             elements.extend(terminal_element);
+        }
+        if let Some((pixels, source_size, offset, _, terminal_on_top)) = transition {
+            let logical_size = state
+                .output_geometry_size(&self.output)
+                .context("output is not mapped in the desktop space")?;
+            let old_terminal = OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    &mut self.renderer,
+                    (f64::from(offset), 0.0),
+                    pixels,
+                    None,
+                    Some(smithay::utils::Rectangle::from_size(source_size.into())),
+                    Some(logical_size),
+                    Kind::Unspecified,
+                )
+                .context("upload previous workspace")?,
+            );
+            let old_windows = state
+                .render_window_elements(
+                    &mut self.renderer,
+                    self.output.current_scale().fractional_scale(),
+                    true,
+                )
+                .into_iter()
+                .map(|element| {
+                    OutputElement::Window(RelocateRenderElement::from_element(
+                        element,
+                        (offset, 0),
+                        Relocate::Relative,
+                    ))
+                });
+            if terminal_on_top {
+                elements.push(old_terminal);
+                elements.extend(old_windows);
+            } else {
+                elements.extend(old_windows);
+                elements.push(old_terminal);
+            }
         }
 
         let frame = match self.drm_output.render_frame(

@@ -12,6 +12,7 @@ impl State {
             return Ok(());
         }
         self.resize_drag = None;
+        self.tab_transition = None;
         self.space.drag = None;
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;
@@ -284,7 +285,9 @@ impl State {
         }
         if let Some(animation) = self.space.camera_animation.take() {
             let old_position = (self.space.x.floor(), self.space.y.floor());
-            let progress = (animation.start.elapsed().as_secs_f64() / 0.32).clamp(0.0, 1.0);
+            let progress = (animation.start.elapsed().as_secs_f64()
+                / animation.duration.as_secs_f64())
+            .clamp(0.0, 1.0);
             let t = progress * progress * (3.0 - 2.0 * progress);
             let lerp = |a: f64, b: f64| a + (b - a) * t;
             let size = if progress >= 1.0 {
