@@ -167,6 +167,14 @@ impl State {
                     state.request_redraw();
                 }
                 // Consume the release for any shortcut press intercepted earlier.
+                if key_state == KeyState::Released
+                    && state
+                        .resize_repeat
+                        .as_ref()
+                        .is_some_and(|(key, _, _)| *key == key_code)
+                {
+                    state.resize_repeat = None;
+                }
                 if key_state == KeyState::Released && state.suppressed_keys.remove(&key_code) {
                     return FilterResult::Intercept(());
                 }
@@ -216,6 +224,19 @@ impl State {
                         let event = key_event.as_ref()?;
                         let binding_sym = sym.raw_latin_sym_or_raw_current_sym()?;
                         let binding_key = compositor_input::crossterm_key(binding_sym)?;
+                        if state.resize_mode {
+                            return compositor_input::resize_mode_action(
+                                binding_key,
+                                event.modifiers,
+                                state.mouse_drag_leader,
+                                state
+                                    .space_bindings
+                                    .iter()
+                                    .filter(|_| state.space.visible)
+                                    .chain(state.multiplexer_bindings.iter()),
+                                &state.resize_bindings,
+                            );
+                        }
                         state
                             .space_bindings
                             .iter()
@@ -228,7 +249,9 @@ impl State {
                     })
                     .flatten();
 
-                if state.space.visible && state.space.focus.is_none() && action.is_none() {
+                if (state.resize_mode || (state.space.visible && state.space.focus.is_none()))
+                    && action.is_none()
+                {
                     if key_state == KeyState::Pressed {
                         state.suppressed_keys.insert(key_code);
                     }
@@ -242,6 +265,22 @@ impl State {
                     if let Some(action) = action {
                         state.suppressed_keys.insert(key_code);
                         state.shell_key_repeat = None;
+                        if state.resize_mode
+                            && state.keyboard_repeat_rate > 0
+                            && matches!(
+                                action,
+                                MultiplexerAction::ResizeLeft
+                                    | MultiplexerAction::ResizeRight
+                                    | MultiplexerAction::ResizeUp
+                                    | MultiplexerAction::ResizeDown
+                            )
+                        {
+                            state.resize_repeat = Some((
+                                key_code,
+                                action,
+                                std::time::Instant::now() + state.keyboard_repeat_delay,
+                            ));
+                        }
                         binding_action = Some(action);
                         return FilterResult::Intercept(());
                     }
@@ -314,6 +353,29 @@ impl State {
             Some(MultiplexerAction::ToggleSpace) => {
                 if let Err(error) = self.toggle_space() {
                     self.stop_with_error(error.context("switch space"));
+                }
+            }
+            Some(MultiplexerAction::ResizeMode) => {
+                self.resize_mode = true;
+                self.notice = Some((std::time::Instant::now(), "Resize"));
+                let _ = self.redraw_terminal();
+                self.request_redraw();
+            }
+            Some(MultiplexerAction::ExitResize) => {
+                self.resize_mode = false;
+                self.resize_repeat = None;
+                self.notice = None;
+                let _ = self.redraw_terminal();
+                self.request_redraw();
+            }
+            Some(
+                action @ (MultiplexerAction::ResizeLeft
+                | MultiplexerAction::ResizeRight
+                | MultiplexerAction::ResizeUp
+                | MultiplexerAction::ResizeDown),
+            ) => {
+                if let Err(error) = self.resize_focused(action) {
+                    self.stop_with_error(error.context("resize pane"));
                 }
             }
             Some(MultiplexerAction::ResetView) => {
@@ -401,7 +463,7 @@ impl State {
                     self.stop_with_error(error.context("change terminal font size"));
                 }
             }
-            None => {}
+            _ => {}
         }
         let sync_focus = self.space.visible
             && matches!(

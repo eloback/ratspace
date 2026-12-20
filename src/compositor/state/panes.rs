@@ -14,6 +14,52 @@ use super::super::renderer::{FONT_SIZE_STEP, tab_positions};
 use super::State;
 
 impl State {
+    pub(super) fn resize_focused(&mut self, action: MultiplexerAction) -> Result<()> {
+        use MultiplexerAction::*;
+        let (axis, delta) = match action {
+            ResizeLeft => (SplitAxis::LeftRight, -2),
+            ResizeRight => (SplitAxis::LeftRight, 2),
+            ResizeUp => (SplitAxis::TopBottom, -1),
+            ResizeDown => (SplitAxis::TopBottom, 1),
+            _ => return Ok(()),
+        };
+        if self.space.visible {
+            let Some(target) = self.space.selected.clone() else {
+                return Ok(());
+            };
+            let Some(item) = self.space.item(&target) else {
+                return Ok(());
+            };
+            let original = (item.width, item.height);
+            let (width, height) = match axis {
+                SplitAxis::LeftRight => {
+                    (item.width.saturating_add_signed(delta).max(8), item.height)
+                }
+                SplitAxis::TopBottom => {
+                    (item.width, item.height.saturating_add_signed(delta).max(4))
+                }
+            };
+            if self.resize_space_item(&target, width, height) {
+                self.sync_space_resize(&target, original, (width, height));
+                self.update_space_placements(true)?;
+                self.request_redraw();
+            }
+        } else {
+            let (cols, rows) = self.terminal_size();
+            let area = Rect::new(0, 0, cols, rows);
+            if self.multiplexer.as_mut().is_some_and(|mux| {
+                let pane = mux.active_pane_id();
+                mux.resize_pane(pane, axis, 1, delta, area)
+                    || mux.resize_pane(pane, axis, -1, delta, area)
+            }) {
+                self.pane_animations.clear();
+                self.resize_terminal()?;
+                self.request_redraw();
+            }
+        }
+        Ok(())
+    }
+
     /// Applies a configured terminal font-size action and resizes pane contents.
     pub(super) fn change_font_size(&mut self, action: MultiplexerAction) -> Result<()> {
         let renderer = self
@@ -35,6 +81,21 @@ impl State {
 
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
+        let now = std::time::Instant::now();
+        let resize = self.resize_repeat.as_mut().and_then(|(_, action, next)| {
+            if now >= *next {
+                *next = now
+                    + std::time::Duration::from_secs_f64(
+                        1.0 / f64::from(self.keyboard_repeat_rate.max(1)),
+                    );
+                Some(*action)
+            } else {
+                None
+            }
+        });
+        if let Some(action) = resize {
+            self.resize_focused(action)?;
+        }
         if self
             .leader_pressed_at
             .is_some_and(|start| start.elapsed().as_millis() < 180)
@@ -43,14 +104,14 @@ impl State {
         }
         if let Some((started, _)) = self.notice {
             let elapsed = started.elapsed();
-            if elapsed >= std::time::Duration::from_millis(1800) {
+            if elapsed >= std::time::Duration::from_millis(1800) && !self.resize_mode {
                 self.notice = None;
                 if self.leader_pressed_at.is_some() || self.tab_notice.is_some() {
                     self.redraw_terminal()?;
                 }
                 self.request_redraw();
             } else if elapsed < std::time::Duration::from_millis(160)
-                || elapsed >= std::time::Duration::from_millis(1400)
+                || (!self.resize_mode && elapsed >= std::time::Duration::from_millis(1400))
             {
                 self.request_redraw();
             }

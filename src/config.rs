@@ -74,6 +74,8 @@ pub(crate) struct BindingsConfig {
     pub(crate) multiplexer: BindingList,
     #[serde(default)]
     pub(crate) space: BindingList,
+    #[serde(default)]
+    pub(crate) resize: BindingList,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -291,7 +293,7 @@ impl Default for MultiplexerBindings {
 pub(crate) struct MultiplexerBinding {
     /// Key that triggers the configured action.
     pub(crate) key: String,
-    /// Optional per-binding modifier override for older configurations.
+    /// Additional modifiers required for this binding.
     #[serde(default)]
     pub(crate) with: String,
     /// Action to invoke when this key combination is pressed.

@@ -33,12 +33,27 @@ keys = [
   { key = "-", action = "DecreaseFontSize" },
   { key = "0", action = "ResetFontSize" },
   { key = "Space", action = "ToggleSpace" },
+  { key = "r", action = "ResizeMode" },
 ]
 
 [bindings.space]
 keys = [
-  { key = "r", action = "ResetView" },
+  { key = "0", action = "ResetView" },
   { key = "f", action = "ToggleFullscreen" },
+]
+
+[bindings.resize]
+keys = [
+  { key = "Escape", action = "ExitResize" },
+  { key = "Enter", action = "ExitResize" },
+  { key = "h", action = "ResizeLeft" },
+  { key = "l", action = "ResizeRight" },
+  { key = "k", action = "ResizeUp" },
+  { key = "j", action = "ResizeDown" },
+  { key = "Left", action = "ResizeLeft" },
+  { key = "Right", action = "ResizeRight" },
+  { key = "Up", action = "ResizeUp" },
+  { key = "Down", action = "ResizeDown" },
 ]
 
 [compositor.style]

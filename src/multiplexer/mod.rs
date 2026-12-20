@@ -24,6 +24,12 @@ pub(crate) enum MultiplexerAction {
     ResetView,
     /// Toggle the full space view.
     ToggleFullscreen,
+    ResizeMode,
+    ExitResize,
+    ResizeLeft,
+    ResizeRight,
+    ResizeUp,
+    ResizeDown,
     /// Open a new shell pane beside the active pane.
     NewPane,
     /// Toggle focus between the active pane's app and its shell.

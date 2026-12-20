@@ -24,16 +24,22 @@ pub(super) fn resolve_multiplexer_bindings(
         bail!("multiplexer leader modifier must not be empty");
     }
 
+    resolve_bindings(bindings, modifiers)
+}
+
+pub(super) fn resolve_bindings(
+    bindings: &[MultiplexerBinding],
+    modifiers: KeyModifiers,
+) -> Result<Vec<KeyBinding>> {
     let mut resolved = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let key = parse_key(&binding.key)
-            .with_context(|| format!("unknown key {:?} in multiplexer binding", binding.key))?;
+            .with_context(|| format!("unknown key {:?} in binding", binding.key))?;
         let additional_modifiers = if binding.with.trim().is_empty() {
             KeyModifiers::empty()
         } else {
-            parse_modifiers(&binding.with).with_context(|| {
-                format!("invalid modifiers for multiplexer key {:?}", binding.key)
-            })?
+            parse_modifiers(&binding.with)
+                .with_context(|| format!("invalid modifiers for key {:?}", binding.key))?
         };
         let modifiers = modifiers | additional_modifiers;
 
@@ -41,7 +47,7 @@ pub(super) fn resolve_multiplexer_bindings(
             .iter()
             .any(|existing: &KeyBinding| existing.key == key && existing.modifiers == modifiers)
         {
-            bail!("duplicate multiplexer key binding for {:?}", binding.key);
+            bail!("duplicate key binding for {:?}", binding.key);
         }
 
         resolved.push(KeyBinding {
@@ -51,6 +57,30 @@ pub(super) fn resolve_multiplexer_bindings(
         });
     }
     Ok(resolved)
+}
+
+/// Resolve a resize-mode shortcut, including the configured toggle key.
+pub(super) fn resize_mode_action<'a>(
+    key: KeyCode,
+    modifiers: KeyModifiers,
+    leader: KeyModifiers,
+    mut bindings: impl Iterator<Item = &'a KeyBinding>,
+    resize_bindings: &[KeyBinding],
+) -> Option<MultiplexerAction> {
+    if bindings
+        .find(|binding| binding.key == key && binding.modifiers == modifiers)
+        .is_some_and(|binding| binding.action == MultiplexerAction::ResizeMode)
+    {
+        return Some(MultiplexerAction::ExitResize);
+    }
+    resize_bindings
+        .iter()
+        .find(|binding| {
+            binding.key == key
+                && (binding.modifiers == modifiers || binding.modifiers | leader == modifiers)
+        })
+        .map(|binding| binding.action)
+        .or_else(|| (key == KeyCode::Esc).then_some(MultiplexerAction::ExitResize))
 }
 
 /// Converts a configured key name into a Crossterm key.
@@ -161,4 +191,61 @@ pub(super) fn vt_switch_target(sym: Option<Keysym>, ctrl: bool, alt: bool) -> Op
     (keysyms::KEY_F1..=keysyms::KEY_F12)
         .contains(&raw)
         .then_some((raw - keysyms::KEY_F1 + 1) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KeyBinding, resize_mode_action, resolve_bindings, resolve_multiplexer_bindings};
+    use crate::{config::Config, multiplexer::MultiplexerAction};
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    #[test]
+    fn configured_resize_shortcut_toggles_and_directions_work_with_or_without_leader() {
+        let leader = KeyModifiers::ALT;
+        let toggle = [KeyBinding {
+            key: KeyCode::Char('r'),
+            modifiers: leader,
+            action: MultiplexerAction::ResizeMode,
+        }];
+        let resize = [KeyBinding {
+            key: KeyCode::Char('h'),
+            modifiers: KeyModifiers::NONE,
+            action: MultiplexerAction::ResizeLeft,
+        }];
+        assert_eq!(
+            resize_mode_action(KeyCode::Char('r'), leader, leader, toggle.iter(), &resize),
+            Some(MultiplexerAction::ExitResize)
+        );
+        for modifiers in [KeyModifiers::NONE, leader] {
+            assert_eq!(
+                resize_mode_action(
+                    KeyCode::Char('h'),
+                    modifiers,
+                    leader,
+                    toggle.iter(),
+                    &resize
+                ),
+                Some(MultiplexerAction::ResizeLeft)
+            );
+        }
+        assert_eq!(
+            resize_mode_action(
+                KeyCode::Esc,
+                KeyModifiers::NONE,
+                leader,
+                toggle.iter(),
+                &resize
+            ),
+            Some(MultiplexerAction::ExitResize)
+        );
+    }
+
+    #[test]
+    fn default_binding_lists_resolve_without_duplicates() {
+        let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
+        let bindings = config.bindings.unwrap();
+        resolve_multiplexer_bindings(&bindings.multiplexer.keys, &bindings.leader).unwrap();
+        resolve_multiplexer_bindings(&bindings.space.keys, &bindings.leader).unwrap();
+        resolve_bindings(&bindings.resize.keys, KeyModifiers::NONE).unwrap();
+    }
 }

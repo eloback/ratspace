@@ -135,6 +135,13 @@ pub(crate) struct State {
     /// Validated keyboard bindings for shell pane actions.
     multiplexer_bindings: Vec<compositor_input::KeyBinding>,
     space_bindings: Vec<compositor_input::KeyBinding>,
+    resize_bindings: Vec<compositor_input::KeyBinding>,
+    resize_mode: bool,
+    resize_repeat: Option<(
+        smithay::backend::input::Keycode,
+        crate::multiplexer::MultiplexerAction,
+        Instant,
+    )>,
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
@@ -222,6 +229,13 @@ impl State {
             Some(bindings) => {
                 compositor_input::resolve_multiplexer_bindings(&bindings.space.keys, leader)
                     .context("load space key bindings")?
+            }
+            None => Vec::new(),
+        };
+        let resize_bindings = match &config.bindings {
+            Some(bindings) => {
+                compositor_input::resolve_bindings(&bindings.resize.keys, KeyModifiers::empty())
+                    .context("load resize key bindings")?
             }
             None => Vec::new(),
         };
@@ -318,6 +332,9 @@ impl State {
             redraw_requester: None,
             multiplexer_bindings,
             space_bindings,
+            resize_bindings,
+            resize_mode: false,
+            resize_repeat: None,
             mouse_drag_leader,
             leader_pressed_at: None,
             tab_notice: None,
@@ -585,7 +602,13 @@ impl State {
         let opacity = [
             self.leader_pressed_at
                 .map(|start| (start.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0)),
-            self.notice.map(|(start, _)| notice_opacity(start)),
+            self.notice.map(|(start, _)| {
+                if self.resize_mode {
+                    (start.elapsed().as_secs_f32() / 0.16).min(1.0)
+                } else {
+                    notice_opacity(start)
+                }
+            }),
             self.tab_notice.map(notice_opacity),
         ]
         .into_iter()
@@ -602,7 +625,12 @@ impl State {
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
         let (started, _) = self.notice?;
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
-        (size.0 > 0).then_some((buffer, size, offset, notice_opacity(started)))
+        let opacity = if self.resize_mode {
+            (started.elapsed().as_secs_f32() / 0.16).min(1.0)
+        } else {
+            notice_opacity(started)
+        };
+        (size.0 > 0).then_some((buffer, size, offset, opacity))
     }
 
     /// Returns the logical size of an output mapped into the compositor space.
