@@ -96,36 +96,21 @@ impl State {
                         && self.canvas.item(&target).is_some_and(|item| {
                             world.1 < self.canvas.geometry(item).1.floor() + 1.0
                         });
-                    if self.canvas.focus.as_ref() == Some(&target) && !is_header {
-                        self.send_pointer_motion(location.into(), time);
-                        self.send_pointer_button(event.button_code(), event.state(), time);
-                        self.canvas.pointer_to_app.insert(event.button_code());
-                        return None;
-                    }
-                    let double = self
-                        .canvas
-                        .last_click
-                        .as_ref()
-                        .is_some_and(|(when, previous)| {
-                            previous == &target
-                                && when.elapsed() < std::time::Duration::from_millis(400)
-                        });
-                    self.canvas.last_click = Some((std::time::Instant::now(), target.clone()));
                     self.canvas.selected = Some(target.clone());
-                    if double && !is_header {
-                        self.canvas_focus(Some(target));
-                        self.canvas.last_click = None;
-                    } else {
-                        self.canvas_focus(None);
+                    self.canvas_focus(Some(target.clone()));
+                    if is_header || self.leader_pressed_at.is_some() {
                         self.canvas.drag = Some(super::canvas::Drag::Item {
                             target,
                             changed: false,
                         });
+                    } else {
+                        self.send_pointer_motion(location.into(), time);
+                        self.send_pointer_button(event.button_code(), event.state(), time);
+                        self.canvas.pointer_to_app.insert(event.button_code());
                     }
                 } else {
                     self.canvas_focus(None);
                     self.canvas.selected = None;
-                    self.canvas.last_click = None;
                     let double = self.canvas.last_blank_click.is_some_and(|(when, point)| {
                         when.elapsed() < std::time::Duration::from_millis(400)
                             && (point.0 - location.0).abs() < 6.0
@@ -291,7 +276,6 @@ impl State {
             let delta = (after.0 - before.0, after.1 - before.1);
             if (location.0 - old.0).abs() + (location.1 - old.1).abs() > 1.0 {
                 self.canvas.last_blank_click = None;
-                self.canvas.last_click = None;
             }
             let mut changed = false;
             self.canvas.drag = Some(match drag {

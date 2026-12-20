@@ -167,11 +167,15 @@ impl State {
             }
             self.canvas.visible = true;
             self.terminal_on_top = false;
-            self.canvas.focus = None;
-            self.canvas.selected = Some(Target::Terminal(
-                self.multiplexer.as_ref().unwrap().active_pane_id(),
-            ));
-            self.set_app_focus(None);
+            let target = self
+                .canvas
+                .original_app_focus
+                .clone()
+                .filter(|surface| self.canvas.item(&Target::App(surface.clone())).is_some())
+                .map(Target::App)
+                .unwrap_or(Target::Terminal(active_pane));
+            self.canvas.selected = Some(target.clone());
+            self.canvas_focus(Some(target));
             self.canvas.transition = Some((Instant::now(), false));
         } else {
             let focused_font = self.canvas.overview_font_size.unwrap_or_else(|| {

@@ -124,8 +124,8 @@ impl State {
             item.moved = true;
         }
         self.reorder_canvas_pane(&target);
-        self.canvas.selected = Some(target);
-        self.canvas_focus(None);
+        self.canvas.selected = Some(target.clone());
+        self.canvas_focus(Some(target));
         self.update_canvas_placements(true)?;
         self.request_redraw();
         Ok(())

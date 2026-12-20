@@ -116,7 +116,6 @@ pub(in crate::compositor) struct Canvas {
     pub(in crate::compositor) focus: Option<Target>,
     pub(in crate::compositor) selected: Option<Target>,
     pub(in crate::compositor) drag: Option<Drag>,
-    pub(in crate::compositor) last_click: Option<(Instant, Target)>,
     pub(in crate::compositor) last_blank_click: Option<(Instant, (f64, f64))>,
     pub(in crate::compositor) pointer_to_app: rustc_hash::FxHashSet<u32>,
     pub(super) pending_zoom: f32,
@@ -139,13 +138,6 @@ impl Canvas {
         }
         if self.selected.as_ref() == Some(target) {
             self.selected = None;
-        }
-        if self
-            .last_click
-            .as_ref()
-            .is_some_and(|(_, previous)| previous == target)
-        {
-            self.last_click = None;
         }
         if matches!(&self.drag, Some(Drag::Item { target: dragged, .. }) if dragged == target) {
             self.drag = None;
