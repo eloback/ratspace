@@ -104,6 +104,8 @@ pub(in crate::compositor) struct Canvas {
     pub(in crate::compositor) transition: Option<(Instant, bool)>,
     pub(super) layout_dirty: bool,
     pub(super) camera_animation: Option<CameraAnimation>,
+    pub(in crate::compositor) star_tick: u8,
+    pub(super) last_star_update: Option<Instant>,
     saved_camera: Option<((f64, f64), f32)>,
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,

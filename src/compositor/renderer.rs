@@ -93,6 +93,57 @@ fn draw_canvas_frame(
     put(right, bottom, "┘");
 }
 
+/// Draw a stable star field in canvas coordinates so it moves with the world.
+fn draw_canvas_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick: u8) {
+    const TILE_WIDTH: i64 = 8;
+    const TILE_HEIGHT: i64 = 4;
+    let left = i64::from(world_x);
+    let top = i64::from(world_y);
+    let right = left + i64::from(cells.area.width);
+    let bottom = top + i64::from(cells.area.height);
+    if right <= left || bottom <= top {
+        return;
+    }
+    for tile_y in top.div_euclid(TILE_HEIGHT)..=(bottom - 1).div_euclid(TILE_HEIGHT) {
+        for tile_x in left.div_euclid(TILE_WIDTH)..=(right - 1).div_euclid(TILE_WIDTH) {
+            // Mix signed tile coordinates without a random seed or per-frame allocation.
+            let mut hash = (tile_x as u64).wrapping_mul(0x9e3779b97f4a7c15)
+                ^ (tile_y as u64).wrapping_mul(0xbf58476d1ce4e5b9);
+            hash ^= hash >> 30;
+            hash = hash.wrapping_mul(0xbf58476d1ce4e5b9);
+            hash ^= hash >> 27;
+            hash = hash.wrapping_mul(0x94d049bb133111eb);
+            hash ^= hash >> 31;
+            if hash & 1 == 0 {
+                continue;
+            }
+            let x = tile_x * TILE_WIDTH + ((hash >> 1) % TILE_WIDTH as u64) as i64;
+            let y = tile_y * TILE_HEIGHT + ((hash >> 4) % TILE_HEIGHT as u64) as i64;
+            if x < left || x >= right || y < top || y >= bottom {
+                continue;
+            }
+            let (symbol, (r, g, b)): (&str, (u8, u8, u8)) = match (hash >> 6) & 7 {
+                0 => ("✦", (130, 149, 172)),
+                1 | 2 => ("*", (99, 114, 133)),
+                _ => ("·", (70, 81, 98)),
+            };
+            let glow = if (hash >> 9) & 1 == 0 {
+                let phase = tick.wrapping_add((hash >> 11) as u8) % 32;
+                3 * phase.min(32 - phase)
+            } else {
+                0
+            };
+            let color = Color::Rgb(r + glow, g + glow, b + glow);
+            cells.set_string(
+                (x - left) as u16,
+                (y - top) as u16,
+                symbol,
+                Style::default().fg(color),
+            );
+        }
+    }
+}
+
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
@@ -121,14 +172,7 @@ impl TerminalRenderer {
         self.cells.reset();
         let world_x = canvas.x.floor() as i32;
         let world_y = canvas.y.floor() as i32;
-        let grid = Style::default().fg(Color::Rgb(84, 90, 98));
-        let first_x = (-world_x.rem_euclid(8)).rem_euclid(8) as usize;
-        let first_y = (-world_y.rem_euclid(4)).rem_euclid(4) as usize;
-        for y in (first_y..usize::from(area.height)).step_by(4) {
-            for x in (first_x..usize::from(area.width)).step_by(8) {
-                self.cells.set_string(x as u16, y as u16, "•", grid);
-            }
-        }
+        draw_canvas_stars(&mut self.cells, world_x, world_y, canvas.star_tick);
         let mut cursor = None;
         for item in &canvas.items {
             let Target::Terminal(id) = &item.target else {

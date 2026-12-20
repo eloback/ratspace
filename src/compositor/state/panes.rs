@@ -69,6 +69,16 @@ impl State {
         if self.canvas.visible {
             self.update_canvas_zoom()?;
             self.animate_canvas()?;
+            if self.canvas.visible && self.canvas.transition.is_none() {
+                let now = std::time::Instant::now();
+                let last = self.canvas.last_star_update.get_or_insert(now);
+                if now.duration_since(*last) >= std::time::Duration::from_millis(300) {
+                    *last = now;
+                    self.canvas.star_tick = self.canvas.star_tick.wrapping_add(1);
+                    self.redraw_terminal()?;
+                    self.request_redraw();
+                }
+            }
         }
         if self.app_focus.is_none() {
             let now = std::time::Instant::now();
