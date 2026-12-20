@@ -572,15 +572,37 @@ impl State {
         } else {
             mux.add_tab(pane);
         }
-        self.finish_tab_animation(if number.is_some_and(|number| number < previous_number) {
-            -1
-        } else {
-            1
-        });
+        let new_number = mux
+            .tabs()
+            .find(|(index, _)| *index == mux.active_tab_index())
+            .and_then(|(_, name)| name.parse::<usize>().ok())
+            .unwrap_or(previous_number);
+        self.finish_tab_animation(if new_number < previous_number { -1 } else { 1 });
         self.set_app_focus(None);
         self.resize_terminal()?;
         self.request_redraw();
         Ok(())
+    }
+
+    pub(super) fn select_numbered_tab(&mut self, number: usize) -> Result<bool> {
+        let name = number.to_string();
+        let index = self.multiplexer.as_ref().and_then(|mux| {
+            mux.tabs()
+                .find_map(|(index, tab_name)| (tab_name == name).then_some(index))
+        });
+        if let Some(index) = index {
+            if self
+                .multiplexer
+                .as_ref()
+                .is_some_and(|mux| mux.active_tab_index() == index)
+            {
+                return Ok(false);
+            }
+            self.select_tab(index)?;
+        } else {
+            self.create_named_tab(Some(number))?;
+        }
+        Ok(true)
     }
 
     /// Selects an adjacent tab and focuses its active pane's app, if any.

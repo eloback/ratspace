@@ -40,6 +40,15 @@ pub(crate) enum MultiplexerAction {
     MoveDown,
     ZoomIn,
     ZoomOut,
+    Tab1,
+    Tab2,
+    Tab3,
+    Tab4,
+    Tab5,
+    Tab6,
+    Tab7,
+    Tab8,
+    Tab9,
     /// Open a new shell pane beside the active pane.
     NewPane,
     /// Toggle focus between the active pane's app and its shell.
@@ -64,6 +73,23 @@ pub(crate) enum MultiplexerAction {
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
+}
+
+impl MultiplexerAction {
+    pub(crate) fn tab_number(self) -> Option<usize> {
+        Some(match self {
+            Self::Tab1 => 1,
+            Self::Tab2 => 2,
+            Self::Tab3 => 3,
+            Self::Tab4 => 4,
+            Self::Tab5 => 5,
+            Self::Tab6 => 6,
+            Self::Tab7 => 7,
+            Self::Tab8 => 8,
+            Self::Tab9 => 9,
+            _ => return None,
+        })
+    }
 }
 
 /// Identifies a pane independently of its position in the layout tree.

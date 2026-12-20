@@ -34,6 +34,15 @@ keys = [
   { key = "0", action = "ResetFontSize" },
   { key = "Space", action = "ToggleSpace" },
   { key = "r", action = "ResizeMode" },
+  { key = "1", action = "Tab1" },
+  { key = "2", action = "Tab2" },
+  { key = "3", action = "Tab3" },
+  { key = "4", action = "Tab4" },
+  { key = "5", action = "Tab5" },
+  { key = "6", action = "Tab6" },
+  { key = "7", action = "Tab7" },
+  { key = "8", action = "Tab8" },
+  { key = "9", action = "Tab9" },
 ]
 
 [bindings.space]

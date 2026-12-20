@@ -339,6 +339,7 @@ impl State {
             },
         );
 
+        let mut numbered_tab_changed = false;
         let refresh_space = self.space.visible
             && matches!(
                 binding_action,
@@ -402,6 +403,12 @@ impl State {
                     && let Err(error) = self.move_space_selection(action)
                 {
                     self.stop_with_error(error.context("move space pane"));
+                }
+            }
+            Some(action) if action.tab_number().is_some() => {
+                match self.select_numbered_tab(action.tab_number().unwrap()) {
+                    Ok(changed) => numbered_tab_changed = changed,
+                    Err(error) => self.stop_with_error(error.context("select tab")),
                 }
             }
             Some(MultiplexerAction::ResetView) => {
@@ -502,7 +509,8 @@ impl State {
                         | MultiplexerAction::FocusNextPane
                         | MultiplexerAction::FocusPreviousPane
                 )
-            );
+            )
+            || (self.space.visible && numbered_tab_changed);
         if sync_focus {
             let target = self
                 .app_focus
@@ -516,7 +524,7 @@ impl State {
             self.space.selected = target.clone();
             self.space_focus(target);
         }
-        if refresh_space {
+        if refresh_space || (self.space.visible && numbered_tab_changed) {
             self.sync_space_layout();
             if let Err(error) = self.update_space_placements(true) {
                 self.stop_with_error(error.context("refresh space layout"));
@@ -545,6 +553,7 @@ impl State {
                         | MultiplexerAction::NewTab
                 )
             )
+            || (self.space.visible && numbered_tab_changed)
         {
             self.pan_space_tab();
         }
