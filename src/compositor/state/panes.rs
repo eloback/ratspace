@@ -66,15 +66,15 @@ impl State {
                 self.request_redraw();
             }
         }
-        if self.canvas.visible {
-            self.update_canvas_zoom()?;
-            self.animate_canvas()?;
-            if self.canvas.visible && self.canvas.transition.is_none() {
+        if self.space.visible {
+            self.update_space_zoom()?;
+            self.animate_space()?;
+            if self.space.visible && self.space.transition.is_none() {
                 let now = std::time::Instant::now();
-                let last = self.canvas.last_star_update.get_or_insert(now);
+                let last = self.space.last_star_update.get_or_insert(now);
                 if now.duration_since(*last) >= std::time::Duration::from_millis(300) {
                     *last = now;
-                    self.canvas.star_tick = self.canvas.star_tick.wrapping_add(1);
+                    self.space.star_tick = self.space.star_tick.wrapping_add(1);
                     self.redraw_terminal()?;
                     self.request_redraw();
                 }
@@ -125,7 +125,7 @@ impl State {
         for pane_id in pane_ids {
             visited += 1;
             let mut chunks = 0;
-            let visible = !self.canvas.visible || self.canvas_terminal_visible(pane_id);
+            let visible = !self.space.visible || self.space_terminal_visible(pane_id);
             loop {
                 let output = {
                     let Some(pane) = self
@@ -159,8 +159,8 @@ impl State {
                     OutputPoll::Empty => break,
                     OutputPoll::Closed => {
                         let closed_pane_id = pane_id;
-                        self.canvas
-                            .forget(&super::canvas::Target::Terminal(closed_pane_id));
+                        self.space
+                            .forget(&super::space::Target::Terminal(closed_pane_id));
                         let previous_active =
                             self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
                         self.begin_pane_animation();
@@ -201,8 +201,8 @@ impl State {
         self.shell_poll_cursor = (start + visited).checked_rem(count).unwrap_or(0);
         if changed {
             if layout_changed {
-                if self.canvas.visible {
-                    self.sync_canvas_layout();
+                if self.space.visible {
+                    self.sync_space_layout();
                 }
                 self.resize_terminal()?;
             } else {
@@ -241,18 +241,18 @@ impl State {
                     self.notice.map(|(_, label)| label),
                 )?;
         }
-        if self.canvas.visible {
+        if self.space.visible {
             let hidden: Vec<_> = self
                 .window_panes
                 .iter()
                 .map(|(_, id)| *id)
-                .filter(|id| self.canvas.focus != Some(super::canvas::Target::Terminal(*id)))
+                .filter(|id| self.space.focus != Some(super::space::Target::Terminal(*id)))
                 .collect();
             return self
                 .terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_canvas(&self.canvas, multiplexer, &hidden);
+                .draw_space(&self.space, multiplexer, &hidden);
         }
         let pane_areas = self.pane_arrangement();
         let panes: Vec<_> = pane_areas
@@ -289,8 +289,8 @@ impl State {
 
     /// Resizes every pane's VT screen and PTY to match its styled content area.
     pub(in crate::compositor) fn resize_terminal(&mut self) -> Result<()> {
-        if self.canvas.visible {
-            return self.update_canvas_placements(true);
+        if self.space.visible {
+            return self.update_space_placements(true);
         }
         let (cols, rows) = self.terminal_size();
         let pane_areas = self
@@ -321,7 +321,7 @@ impl State {
     /// Converts a pane's full cell area into Wayland logical coordinates.
     pub(super) fn pane_bounds(&self, pane_id: PaneId) -> Option<((i32, i32), Size<i32, Logical>)> {
         let output = self.output.as_ref()?;
-        let output_size = self.space.output_geometry(output)?.size;
+        let output_size = self.desktop.output_geometry(output)?.size;
         let (cols, rows) = self.terminal_size();
         if cols == 0 || rows == 0 || output_size.w <= 0 || output_size.h <= 0 {
             return None;
@@ -345,7 +345,7 @@ impl State {
     pub(super) fn pane_at_pointer(&self, location: (f64, f64)) -> Option<(PaneId, bool)> {
         let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
-        let output_size = self.space.output_geometry(output)?.size;
+        let output_size = self.desktop.output_geometry(output)?.size;
         let (cols, rows) = self.terminal_size();
         if output_size.w <= 0 || output_size.h <= 0 || cols == 0 || rows == 0 {
             return None;
@@ -400,7 +400,7 @@ impl State {
     ) -> Option<((i32, i32), Size<i32, Logical>)> {
         let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
-        let output_size = self.space.output_geometry(output)?.size;
+        let output_size = self.desktop.output_geometry(output)?.size;
         let (cols, rows) = self.terminal_size();
         let area = multiplexer
             .arrange(Rect::new(0, 0, cols, rows))

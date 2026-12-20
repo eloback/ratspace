@@ -39,14 +39,14 @@ impl State {
     {
         let scale = Scale::from(output_scale);
         let mut elements = Vec::new();
-        let mut windows: Vec<_> = self.space.elements().rev().cloned().collect();
+        let mut windows: Vec<_> = self.desktop.elements().rev().cloned().collect();
         windows.sort_by_key(|window| {
-            if self.canvas.visible {
+            if self.space.visible {
                 let rank = window
                     .toplevel()
                     .and_then(|t| {
-                        self.canvas.items.iter().position(|item| {
-                            item.target == super::canvas::Target::App(t.wl_surface().clone())
+                        self.space.items.iter().position(|item| {
+                            item.target == super::space::Target::App(t.wl_surface().clone())
                         })
                     })
                     .unwrap_or(0);
@@ -72,12 +72,12 @@ impl State {
             let Some(pane_id) = self.window_pane_id(&surface) else {
                 continue;
             };
-            if self.canvas.visible
-                && self.canvas.focus == Some(super::canvas::Target::Terminal(pane_id))
+            if self.space.visible
+                && self.space.focus == Some(super::space::Target::Terminal(pane_id))
             {
                 continue;
             }
-            if !self.canvas.visible
+            if !self.space.visible
                 && !self
                     .multiplexer
                     .as_ref()
@@ -85,8 +85,8 @@ impl State {
             {
                 continue;
             }
-            let bounds_for_view = if self.canvas.visible {
-                self.canvas_app_bounds(&surface)
+            let bounds_for_view = if self.space.visible {
+                self.space_app_bounds(&surface)
             } else {
                 self.pane_bounds(pane_id)
             };
@@ -109,32 +109,32 @@ impl State {
             let scale_behavior = ConstrainScaleBehavior::Fit;
 
             let mut visible = vec![constrain];
-            if self.canvas.visible {
+            if self.space.visible {
                 let app_index = self
-                    .canvas
+                    .space
                     .items
                     .iter()
-                    .position(|item| item.target == super::canvas::Target::App(surface.clone()))
-                    .unwrap_or(self.canvas.items.len());
+                    .position(|item| item.target == super::space::Target::App(surface.clone()))
+                    .unwrap_or(self.space.items.len());
                 let (cell_w, cell_h) = self
                     .terminal_renderer
                     .as_ref()
                     .map_or((1, 1), |r| r.cell_pixel_size());
-                for item in self.canvas.items.iter().skip(app_index.saturating_add(1)) {
-                    let super::canvas::Target::Terminal(id) = item.target else {
+                for item in self.space.items.iter().skip(app_index.saturating_add(1)) {
+                    let super::space::Target::Terminal(id) = item.target else {
                         continue;
                     };
                     // Terminals replaced by an app do not cover anything themselves.
-                    if self.canvas.focus != Some(super::canvas::Target::Terminal(id))
+                    if self.space.focus != Some(super::space::Target::Terminal(id))
                         && self.window_panes.iter().any(|(_, pane)| *pane == id)
                     {
                         continue;
                     }
-                    let (x, y, width, height) = self.canvas.geometry(item);
+                    let (x, y, width, height) = self.space.geometry(item);
                     let rect = Rectangle::new(
                         (
-                            ((x.floor() - self.canvas.x.floor()) * cell_w as f64) as i32,
-                            ((y.floor() - self.canvas.y.floor()) * cell_h as f64) as i32,
+                            ((x.floor() - self.space.x.floor()) * cell_w as f64) as i32,
+                            ((y.floor() - self.space.y.floor()) * cell_h as f64) as i32,
                         )
                             .into(),
                         (
@@ -186,7 +186,7 @@ impl State {
 
     /// Moves and resizes each application window to cover its assigned pane.
     pub(super) fn update_window_placements(&mut self) {
-        let windows: Vec<_> = self.space.elements().cloned().collect();
+        let windows: Vec<_> = self.desktop.elements().cloned().collect();
         for window in windows {
             let Some(surface) = window
                 .toplevel()
@@ -200,16 +200,16 @@ impl State {
             let Some((location, size)) = self.pane_bounds_target(pane_id) else {
                 continue;
             };
-            self.space.map_element(window.clone(), location, false);
+            self.desktop.map_element(window.clone(), location, false);
             super::xdg_shell::resize_toplevel(&window, size);
         }
-        self.space.refresh();
+        self.desktop.refresh();
     }
 
-    pub(super) fn update_canvas_placements(&mut self, resize_apps: bool) -> Result<()> {
+    pub(super) fn update_space_placements(&mut self, resize_apps: bool) -> Result<()> {
         if resize_apps {
-            for item in &self.canvas.items {
-                let super::canvas::Target::Terminal(id) = item.target else {
+            for item in &self.space.items {
+                let super::space::Target::Terminal(id) = item.target else {
                     continue;
                 };
                 let (cols, rows) = (
@@ -224,15 +224,15 @@ impl State {
                 }
             }
         }
-        let windows: Vec<_> = self.space.elements().cloned().collect();
+        let windows: Vec<_> = self.desktop.elements().cloned().collect();
         let mut moved = false;
         for window in windows {
             let Some(surface) = window.toplevel().map(|t| t.wl_surface().clone()) else {
                 continue;
             };
-            if let Some((location, size)) = self.canvas_app_bounds(&surface) {
-                if self.space.element_location(&window) != Some(location.into()) {
-                    self.space.map_element(window.clone(), location, false);
+            if let Some((location, size)) = self.space_app_bounds(&surface) {
+                if self.desktop.element_location(&window) != Some(location.into()) {
+                    self.desktop.map_element(window.clone(), location, false);
                     moved = true;
                 }
                 if resize_apps {
@@ -241,7 +241,7 @@ impl State {
             }
         }
         if moved {
-            self.space.refresh();
+            self.desktop.refresh();
         }
         if self.terminal_renderer.is_some() {
             self.redraw_terminal()?;
@@ -249,7 +249,7 @@ impl State {
         if resize_apps {
             self.display_handle
                 .flush_clients()
-                .context("flush canvas clients")?;
+                .context("flush space clients")?;
         }
         Ok(())
     }

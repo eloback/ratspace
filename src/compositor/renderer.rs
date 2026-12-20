@@ -11,7 +11,7 @@ use crate::{
     terminal::{Terminal, buffer::Buffer},
 };
 
-use super::{palette::Palette, pane_style::PaneStyle, state::canvas::Canvas};
+use super::{palette::Palette, pane_style::PaneStyle, state::space::Space};
 
 pub(super) const FONT_SIZE_STEP: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 8.0;
@@ -61,7 +61,7 @@ pub(super) fn tab_positions(
 }
 
 /// Draw a clipped box, including corners, without iterating over off-screen space.
-fn draw_canvas_frame(
+fn draw_space_frame(
     cells: &mut RatatuiBuffer,
     left: i64,
     top: i64,
@@ -93,8 +93,8 @@ fn draw_canvas_frame(
     put(right, bottom, "┘");
 }
 
-/// Draw a stable star field in canvas coordinates so it moves with the world.
-fn draw_canvas_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick: u8) {
+/// Draw a stable star field in space coordinates so it moves with the world.
+fn draw_space_stars(cells: &mut RatatuiBuffer, world_x: i32, world_y: i32, tick: u8) {
     const TILE_WIDTH: i64 = 8;
     const TILE_HEIGHT: i64 = 4;
     let left = i64::from(world_x);
@@ -160,28 +160,28 @@ pub(super) struct TerminalRenderer {
 }
 
 impl TerminalRenderer {
-    /// Draw the canvas and all live terminal screens in world coordinates.
-    pub(super) fn draw_canvas(
+    /// Draw the space and all live terminal screens in world coordinates.
+    pub(super) fn draw_space(
         &mut self,
-        canvas: &Canvas,
+        space: &Space,
         mux: &Multiplexer,
         hidden: &[PaneId],
     ) -> Result<()> {
-        use super::state::canvas::Target;
+        use super::state::space::Target;
         let area = Self::area(&self.renderer);
         self.cells.reset();
-        let world_x = canvas.x.floor() as i32;
-        let world_y = canvas.y.floor() as i32;
-        draw_canvas_stars(&mut self.cells, world_x, world_y, canvas.star_tick);
+        let world_x = space.x.floor() as i32;
+        let world_y = space.y.floor() as i32;
+        draw_space_stars(&mut self.cells, world_x, world_y, space.star_tick);
         let mut cursor = None;
-        for item in &canvas.items {
+        for item in &space.items {
             let Target::Terminal(id) = &item.target else {
                 continue;
             };
             if hidden.contains(id) {
                 continue;
             }
-            let (ix, iy, width, height) = canvas.geometry(item);
+            let (ix, iy, width, height) = space.geometry(item);
             let x = ix.floor() as i32 - world_x;
             let y = iy.floor() as i32 - world_y;
             if x >= i32::from(area.width)
@@ -191,8 +191,8 @@ impl TerminalRenderer {
             {
                 continue;
             }
-            let focused = canvas.focus.as_ref() == Some(&item.target);
-            let selected = canvas.selected.as_ref() == Some(&item.target);
+            let focused = space.focus.as_ref() == Some(&item.target);
+            let selected = space.selected.as_ref() == Some(&item.target);
             let header = if focused {
                 Style::default()
                     .fg(Color::White)
@@ -223,7 +223,7 @@ impl TerminalRenderer {
             } else {
                 Color::Rgb(95, 101, 106)
             });
-            draw_canvas_frame(
+            draw_space_frame(
                 &mut self.cells,
                 i64::from(x),
                 i64::from(y),
@@ -319,12 +319,12 @@ impl TerminalRenderer {
         self.set_font_size(self.font_size + amount)
     }
 
-    /// Zoom the canvas further out than the normal terminal font limit.
-    pub(super) fn adjust_canvas_font_size(&mut self, amount: f32) -> Result<bool> {
-        self.set_canvas_font_size(self.font_size + amount)
+    /// Zoom the space further out than the normal terminal font limit.
+    pub(super) fn adjust_space_font_size(&mut self, amount: f32) -> Result<bool> {
+        self.set_space_font_size(self.font_size + amount)
     }
 
-    pub(super) fn set_canvas_font_size(&mut self, size: f32) -> Result<bool> {
+    pub(super) fn set_space_font_size(&mut self, size: f32) -> Result<bool> {
         self.set_font_size_with_minimum(size, 3.0)
     }
 

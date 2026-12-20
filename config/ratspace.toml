@@ -33,10 +33,10 @@ keys = [
   { key = "=", action = "IncreaseFontSize" },
   { key = "-", action = "DecreaseFontSize" },
   { key = "0", action = "ResetFontSize" },
-  { key = "Space", action = "ToggleCanvas" },
+  { key = "Space", action = "ToggleSpace" },
 ]
 
-[bindings.canvas]
+[bindings.space]
 keys = [
   { key = "r", action = "ResetView" },
   { key = "f", action = "ToggleFullscreen" },

@@ -18,11 +18,11 @@ pub(crate) use pane::Pane;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
-    /// Switch between the multiplexer and the canvas overview.
-    ToggleCanvas,
-    /// Reset the canvas camera to the current pane.
+    /// Switch between the multiplexer and the space overview.
+    ToggleSpace,
+    /// Reset the space camera to the current pane.
     ResetView,
-    /// Toggle the full canvas view.
+    /// Toggle the full space view.
     ToggleFullscreen,
     /// Open a new shell pane beside the active pane.
     NewPane,
@@ -159,7 +159,7 @@ impl Multiplexer {
     }
 
     /// Return the layout of every tab without changing the active tab.
-    pub(crate) fn canvas_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
+    pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
         self.tabs
             .iter()
             .enumerate()
@@ -180,8 +180,8 @@ impl Multiplexer {
         true
     }
 
-    /// Apply canvas placement to pane ordering, moving a pane between tabs on a drop.
-    pub(crate) fn reorder_canvas(
+    /// Apply space placement to pane ordering, moving a pane between tabs on a drop.
+    pub(crate) fn reorder_space(
         &mut self,
         source: PaneId,
         destination: Option<PaneId>,

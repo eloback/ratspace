@@ -1,38 +1,38 @@
-//! Entering, leaving, and animating the canvas overview.
+//! Entering, leaving, and animating the space overview.
 
 use anyhow::{Context, Result};
 use std::time::Instant;
 
 use super::super::State;
-use super::{CanvasItem, Target, spaced_tabs, tab_grid_position};
+use super::{SpaceItem, Target, spaced_tabs, tab_grid_position};
 
 impl State {
-    pub(in crate::compositor::state) fn toggle_canvas(&mut self) -> Result<()> {
-        if self.canvas.transition.is_some() {
+    pub(in crate::compositor::state) fn toggle_space(&mut self) -> Result<()> {
+        if self.space.transition.is_some() {
             return Ok(());
         }
-        let entering = !self.canvas.visible;
+        let entering = !self.space.visible;
         if entering {
-            self.canvas.original_app_focus = self.app_focus.clone();
-            self.canvas.original_terminal_on_top = self.terminal_on_top;
+            self.space.original_app_focus = self.app_focus.clone();
+            self.space.original_terminal_on_top = self.terminal_on_top;
             let (mux_cols, mux_rows) = self.terminal_size();
-            self.canvas.layout_size = (mux_cols, mux_rows);
+            self.space.layout_size = (mux_cols, mux_rows);
             let mux = self
                 .multiplexer
                 .as_ref()
                 .context("multiplexer unavailable")?;
             let tabs =
-                spaced_tabs(mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, mux_cols, mux_rows)));
-            // Saved canvas geometry is valid only while its tab layout is unchanged.
+                spaced_tabs(mux.space_tabs(ratatui::layout::Rect::new(0, 0, mux_cols, mux_rows)));
+            // Saved space geometry is valid only while its tab layout is unchanged.
             for (tab, panes) in &tabs {
                 if !self
-                    .canvas
+                    .space
                     .saved_layout
                     .iter()
                     .any(|(old_tab, old_panes)| old_tab == tab && old_panes == panes)
                 {
                     for (id, _) in panes {
-                        self.canvas.saved.remove(id);
+                        self.space.saved.remove(id);
                     }
                 }
             }
@@ -65,7 +65,7 @@ impl State {
                 let (base, base_y) =
                     tab_grid_position(*tab, tab_count, grid_columns, stride_x, stride_y);
                 for (id, rect) in panes {
-                    let (x, y, width, height) = self.canvas.saved.get(id).copied().unwrap_or((
+                    let (x, y, width, height) = self.space.saved.get(id).copied().unwrap_or((
                         base + f64::from(rect.x),
                         base_y + f64::from(rect.y),
                         rect.width.max(1),
@@ -92,9 +92,9 @@ impl State {
                 .as_ref()
                 .context("renderer unavailable")?
                 .font_size();
-            self.canvas.mux_font_size = font;
+            self.space.mux_font_size = font;
             let view_bounds = active_bounds.unwrap_or(bounds);
-            let (center, size) = if let Some(saved) = self.canvas.saved_camera {
+            let (center, size) = if let Some(saved) = self.space.saved_camera {
                 saved
             } else {
                 (
@@ -102,19 +102,19 @@ impl State {
                         (view_bounds.0 + view_bounds.2) / 2.0,
                         (view_bounds.1 + view_bounds.3) / 2.0,
                     ),
-                    self.canvas_default_font(bounds, view_bounds, font)?,
+                    self.space_default_font(bounds, view_bounds, font)?,
                 )
             };
             self.terminal_renderer
                 .as_mut()
                 .unwrap()
-                .set_canvas_font_size(size)?;
-            let (canvas_cols, canvas_rows) = self.terminal_size();
-            let sx = f64::from(canvas_cols) / f64::from(mux_cols.max(1));
-            let sy = f64::from(canvas_rows) / f64::from(mux_rows.max(1));
-            self.canvas.items.clear();
-            self.canvas.x = center.0 - f64::from(canvas_cols) / 2.0;
-            self.canvas.y = center.1 - f64::from(canvas_rows) / 2.0;
+                .set_space_font_size(size)?;
+            let (space_cols, space_rows) = self.terminal_size();
+            let sx = f64::from(space_cols) / f64::from(mux_cols.max(1));
+            let sy = f64::from(space_rows) / f64::from(mux_rows.max(1));
+            self.space.items.clear();
+            self.space.x = center.0 - f64::from(space_cols) / 2.0;
+            self.space.y = center.1 - f64::from(space_rows) / 2.0;
             for (tab, panes) in tabs {
                 let (base, base_y) =
                     tab_grid_position(tab, tab_count, grid_columns, stride_x, stride_y);
@@ -123,8 +123,8 @@ impl State {
                     let from = if tab == active {
                         initial.iter().find(|(p, _)| *p == id).map(|(_, r)| {
                             (
-                                self.canvas.x + f64::from(r.x) * sx,
-                                self.canvas.y + f64::from(r.y) * sy,
+                                self.space.x + f64::from(r.x) * sx,
+                                self.space.y + f64::from(r.y) * sy,
                                 (f64::from(r.width) * sx) as u16,
                                 (f64::from(r.height) * sy) as u16,
                             )
@@ -133,32 +133,32 @@ impl State {
                         None
                     }
                     .unwrap_or((
-                        self.canvas.x + f64::from(canvas_cols) / 2.0,
-                        self.canvas.y + f64::from(canvas_rows) / 2.0,
+                        self.space.x + f64::from(space_cols) / 2.0,
+                        self.space.y + f64::from(space_rows) / 2.0,
                         1,
                         1,
                     ));
-                    let (x, y, width, height) = self.canvas.saved.get(&id).copied().unwrap_or((
+                    let (x, y, width, height) = self.space.saved.get(&id).copied().unwrap_or((
                         base + f64::from(rect.x),
                         base_y + f64::from(rect.y),
                         rect.width.max(1),
                         rect.height.max(1),
                     ));
-                    let item = CanvasItem {
+                    let item = SpaceItem {
                         target: target.clone(),
                         x,
                         y,
                         width,
                         height,
                         from,
-                        moved: self.canvas.saved.contains_key(&id),
+                        moved: self.space.saved.contains_key(&id),
                     };
                     for (surface, pane) in &self.window_panes {
                         if *pane == id {
                             let target = Target::App(surface.clone());
                             let (x, y, width, height) = (item.x, item.y, item.width, item.height);
                             let moved = item.moved;
-                            self.canvas.items.push(CanvasItem {
+                            self.space.items.push(SpaceItem {
                                 target,
                                 x,
                                 y,
@@ -169,21 +169,21 @@ impl State {
                             });
                         }
                     }
-                    self.canvas.items.push(item);
+                    self.space.items.push(item);
                 }
             }
-            self.canvas.visible = true;
+            self.space.visible = true;
             self.terminal_on_top = false;
             let target = self
-                .canvas
+                .space
                 .original_app_focus
                 .clone()
-                .filter(|surface| self.canvas.item(&Target::App(surface.clone())).is_some())
+                .filter(|surface| self.space.item(&Target::App(surface.clone())).is_some())
                 .map(Target::App)
                 .unwrap_or(Target::Terminal(active_pane));
-            self.canvas.selected = Some(target.clone());
-            self.canvas_focus(Some(target));
-            self.canvas.transition = Some((Instant::now(), false));
+            self.space.selected = Some(target.clone());
+            self.space_focus(Some(target));
+            self.space.transition = Some((Instant::now(), false));
         } else {
             let (cols, rows) = self.terminal_size();
             let font = self
@@ -191,16 +191,16 @@ impl State {
                 .as_ref()
                 .context("renderer unavailable")?
                 .font_size();
-            self.canvas.saved_camera = Some((
+            self.space.saved_camera = Some((
                 (
-                    self.canvas.x + f64::from(cols) / 2.0,
-                    self.canvas.y + f64::from(rows) / 2.0,
+                    self.space.x + f64::from(cols) / 2.0,
+                    self.space.y + f64::from(rows) / 2.0,
                 ),
                 font,
             ));
-            self.canvas.camera_animation = None;
-            self.canvas.saved = self
-                .canvas
+            self.space.camera_animation = None;
+            self.space.saved = self
+                .space
                 .items
                 .iter()
                 .filter_map(|item| {
@@ -210,23 +210,23 @@ impl State {
                     Some((id, (item.x, item.y, item.width, item.height)))
                 })
                 .collect();
-            let (layout_cols, layout_rows) = self.canvas.layout_size;
-            self.canvas.saved_layout = spaced_tabs(
+            let (layout_cols, layout_rows) = self.space.layout_size;
+            self.space.saved_layout = spaced_tabs(
                 self.multiplexer
                     .as_ref()
                     .unwrap()
-                    .canvas_tabs(ratatui::layout::Rect::new(0, 0, layout_cols, layout_rows)),
+                    .space_tabs(ratatui::layout::Rect::new(0, 0, layout_cols, layout_rows)),
             );
-            self.canvas.pending_zoom = 0.0;
-            self.canvas.app_resize_deferred = false;
-            self.canvas.exit_focus = self.canvas.focus.clone();
+            self.space.pending_zoom = 0.0;
+            self.space.app_resize_deferred = false;
+            self.space.exit_focus = self.space.focus.clone();
             let (cols, rows) = self.terminal_size();
             let target = self
                 .multiplexer
                 .as_ref()
                 .unwrap()
                 .arrange(ratatui::layout::Rect::new(0, 0, cols, rows));
-            for item in &mut self.canvas.items {
+            for item in &mut self.space.items {
                 item.from = (item.x, item.y, item.width, item.height);
                 let pane = match &item.target {
                     Target::Terminal(id) => Some(*id),
@@ -236,32 +236,32 @@ impl State {
                         .find_map(|(s, id)| (s == surface).then_some(*id)),
                 };
                 if let Some((_, rect)) = target.iter().find(|(id, _)| Some(*id) == pane) {
-                    item.x = self.canvas.x + f64::from(rect.x);
-                    item.y = self.canvas.y + f64::from(rect.y);
+                    item.x = self.space.x + f64::from(rect.x);
+                    item.y = self.space.y + f64::from(rect.y);
                     item.width = rect.width.max(1);
                     item.height = rect.height.max(1);
                 } else {
-                    item.x = self.canvas.x + f64::from(cols) / 2.0;
-                    item.y = self.canvas.y + f64::from(rows) / 2.0;
+                    item.x = self.space.x + f64::from(cols) / 2.0;
+                    item.y = self.space.y + f64::from(rows) / 2.0;
                     item.width = 1;
                     item.height = 1;
                 }
             }
-            self.canvas.transition = Some((Instant::now(), true));
-            self.canvas_focus(None);
+            self.space.transition = Some((Instant::now(), true));
+            self.space_focus(None);
         }
         self.notice = Some((
             Instant::now(),
-            if entering { "Canvas" } else { "Multiplexer" },
+            if entering { "Space" } else { "Multiplexer" },
         ));
         self.redraw_terminal()?;
         self.request_redraw();
         Ok(())
     }
 
-    pub(in crate::compositor::state) fn animate_canvas(&mut self) -> Result<()> {
-        if let Some(animation) = self.canvas.camera_animation.take() {
-            let old_position = (self.canvas.x.floor(), self.canvas.y.floor());
+    pub(in crate::compositor::state) fn animate_space(&mut self) -> Result<()> {
+        if let Some(animation) = self.space.camera_animation.take() {
+            let old_position = (self.space.x.floor(), self.space.y.floor());
             let progress = (animation.start.elapsed().as_secs_f64() / 0.32).clamp(0.0, 1.0);
             let t = progress * progress * (3.0 - 2.0 * progress);
             let lerp = |a: f64, b: f64| a + (b - a) * t;
@@ -286,51 +286,50 @@ impl State {
                 .terminal_renderer
                 .as_mut()
                 .context("renderer unavailable")?
-                .set_canvas_font_size(size)?;
+                .set_space_font_size(size)?;
             let (cols, rows) = self.terminal_size();
-            self.canvas.x =
+            self.space.x =
                 lerp(animation.from_center.0, animation.to_center.0) - f64::from(cols) / 2.0;
-            self.canvas.y =
+            self.space.y =
                 lerp(animation.from_center.1, animation.to_center.1) - f64::from(rows) / 2.0;
             let finished = progress >= 1.0;
             if !finished {
-                self.canvas.camera_animation = Some(animation);
+                self.space.camera_animation = Some(animation);
             }
             if finished
                 || font_changed
-                || old_position != (self.canvas.x.floor(), self.canvas.y.floor())
+                || old_position != (self.space.x.floor(), self.space.y.floor())
             {
-                self.update_canvas_placements(finished)?;
+                self.update_space_placements(finished)?;
                 self.request_redraw();
             }
         }
-        if let Some((start, exiting)) = self.canvas.transition {
+        if let Some((start, exiting)) = self.space.transition {
             let finished = start.elapsed() >= std::time::Duration::from_millis(260);
             if finished {
-                self.canvas.transition = None;
+                self.space.transition = None;
                 if exiting {
-                    self.canvas.layout_dirty = false;
-                    self.canvas.visible = false;
+                    self.space.layout_dirty = false;
+                    self.space.visible = false;
                     self.terminal_renderer
                         .as_mut()
                         .unwrap()
-                        .set_font_size(self.canvas.mux_font_size)?;
-                    match self.canvas.exit_focus.take() {
+                        .set_font_size(self.space.mux_font_size)?;
+                    match self.space.exit_focus.take() {
                         Some(Target::Terminal(_)) => {
                             self.terminal_on_top = true;
                             self.set_app_focus(None);
                         }
                         Some(Target::App(surface)) => self.set_app_focus(Some(surface)),
                         None => {
-                            self.terminal_on_top = self.canvas.original_terminal_on_top;
-                            let original =
-                                self.canvas.original_app_focus.take().filter(|surface| {
-                                    self.window_pane_id(surface).is_some_and(|id| {
-                                        self.multiplexer
-                                            .as_ref()
-                                            .is_some_and(|mux| mux.active_pane_id() == id)
-                                    })
-                                });
+                            self.terminal_on_top = self.space.original_terminal_on_top;
+                            let original = self.space.original_app_focus.take().filter(|surface| {
+                                self.window_pane_id(surface).is_some_and(|id| {
+                                    self.multiplexer
+                                        .as_ref()
+                                        .is_some_and(|mux| mux.active_pane_id() == id)
+                                })
+                            });
                             self.set_app_focus(original);
                         }
                     }
@@ -338,11 +337,11 @@ impl State {
                     self.request_redraw();
                     return Ok(());
                 }
-                if self.canvas.layout_dirty {
-                    self.sync_canvas_layout();
+                if self.space.layout_dirty {
+                    self.sync_space_layout();
                 }
             }
-            self.update_canvas_placements(finished)?;
+            self.update_space_placements(finished)?;
             self.request_redraw();
         }
         Ok(())

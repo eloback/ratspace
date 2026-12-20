@@ -20,7 +20,7 @@ impl State {
         match event {
             InputEvent::PointerMotionAbsolute { event } => {
                 if let Some(output) = self.output.as_ref()
-                    && let Some(geometry) = self.space.output_geometry(output)
+                    && let Some(geometry) = self.desktop.output_geometry(output)
                 {
                     let point = event.position_transformed(geometry.size);
                     self.set_pointer_location((point.x, point.y));
@@ -38,7 +38,7 @@ impl State {
                 let (width, height) = self
                     .output
                     .as_ref()
-                    .and_then(|output| self.space.output_geometry(output))
+                    .and_then(|output| self.desktop.output_geometry(output))
                     .map(|geometry| (f64::from(geometry.size.w), f64::from(geometry.size.h)))
                     .unwrap_or((f64::from(self.output_size.0), f64::from(self.output_size.1)));
                 let point = Point::<f64, Logical>::from((
@@ -267,18 +267,17 @@ impl State {
         &self,
         location: (f64, f64),
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        if self.canvas.visible {
-            if !matches!(self.canvas.focus, Some(super::canvas::Target::App(_))) {
+        if self.space.visible {
+            if !matches!(self.space.focus, Some(super::space::Target::App(_))) {
                 return None;
             }
             let point = Point::<f64, Logical>::from(location);
-            return self.space.elements().rev().find_map(|window| {
+            return self.desktop.elements().rev().find_map(|window| {
                 let surface = window.toplevel()?.wl_surface();
-                if self.canvas.focus.as_ref() != Some(&super::canvas::Target::App(surface.clone()))
-                {
+                if self.space.focus.as_ref() != Some(&super::space::Target::App(surface.clone())) {
                     return None;
                 }
-                let local = self.canvas_app_point(window, point)?;
+                let local = self.space_app_point(window, point)?;
                 let (surface, offset) = window.surface_under(local, WindowSurfaceType::ALL)?;
                 Some((surface, offset.to_f64()))
             });
@@ -287,7 +286,7 @@ impl State {
             return None;
         }
         let point = Point::<f64, Logical>::from(location);
-        let mut windows: Vec<_> = self.space.elements().rev().cloned().collect();
+        let mut windows: Vec<_> = self.desktop.elements().rev().cloned().collect();
         windows.sort_by_key(|window| {
             let is_floating = window
                 .toplevel()
@@ -307,7 +306,7 @@ impl State {
             }) {
                 return None;
             }
-            let origin = self.space.element_location(&window)?;
+            let origin = self.desktop.element_location(&window)?;
             let origin_f = Point::<f64, Logical>::from((f64::from(origin.x), f64::from(origin.y)));
             let local = point - origin_f;
             let (surface, offset) = window.surface_under(local, WindowSurfaceType::ALL)?;
@@ -319,14 +318,14 @@ impl State {
         })
     }
 
-    /// Convert output coordinates to the surface coordinates used by a scaled canvas app.
-    fn canvas_app_point(
+    /// Convert output coordinates to the surface coordinates used by a scaled space app.
+    fn space_app_point(
         &self,
         window: &smithay::desktop::Window,
         point: Point<f64, Logical>,
     ) -> Option<Point<f64, Logical>> {
         let surface = window.toplevel()?.wl_surface();
-        let (location, size) = self.canvas_app_bounds(surface)?;
+        let (location, size) = self.space_app_bounds(surface)?;
         let bounds = window.bbox();
         if bounds.size.w <= 0 || bounds.size.h <= 0 || size.w <= 0 || size.h <= 0 {
             return None;
@@ -356,18 +355,18 @@ impl State {
         } else {
             focus
         };
-        let location = if self.canvas.visible {
-            self.canvas
+        let location = if self.space.visible {
+            self.space
                 .focus
                 .as_ref()
                 .and_then(|target| {
-                    let super::canvas::Target::App(surface) = target else {
+                    let super::space::Target::App(surface) = target else {
                         return None;
                     };
-                    let window = self.space.elements().find(|window| {
+                    let window = self.desktop.elements().find(|window| {
                         window.toplevel().is_some_and(|t| t.wl_surface() == surface)
                     })?;
-                    self.canvas_app_point(window, location)
+                    self.space_app_point(window, location)
                 })
                 .unwrap_or(location)
         } else {
@@ -444,7 +443,7 @@ impl State {
             .find(|(pane, _)| *pane == source)?;
         let (cols, rows) = self.terminal_size();
         let output = self.output.as_ref()?;
-        let output_size = self.space.output_geometry(output)?.size;
+        let output_size = self.desktop.output_geometry(output)?.size;
         if cols == 0 || rows == 0 || output_size.w <= 0 || output_size.h <= 0 {
             return None;
         }

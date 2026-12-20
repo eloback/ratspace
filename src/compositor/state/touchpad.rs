@@ -1,6 +1,6 @@
 //! Recognize horizontal two-finger scroll gestures for workspace navigation.
 
-use super::{State, canvas::Target};
+use super::{State, space::Target};
 use smithay::backend::input::AxisSource;
 use std::time::{Duration, Instant};
 
@@ -80,15 +80,15 @@ impl State {
         let now = Instant::now();
         let visible = self.tab_overlay().map_or(0.0, |(_, _, opacity)| opacity);
         self.tab_notice = Some(now - Duration::from_secs_f32(0.16 * visible));
-        if self.canvas.visible {
+        if self.space.visible {
             let target = self.app_focus.clone().map(Target::App).or_else(|| {
                 self.multiplexer
                     .as_ref()
                     .map(|mux| Target::Terminal(mux.active_pane_id()))
             });
-            self.canvas.selected = target.clone();
-            self.canvas_focus(target);
-            self.pan_canvas_tab();
+            self.space.selected = target.clone();
+            self.space_focus(target);
+            self.pan_space_tab();
         }
         self.redraw_terminal()?;
         self.request_redraw();

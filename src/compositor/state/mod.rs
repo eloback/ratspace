@@ -34,13 +34,13 @@ use crate::{
 
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer};
 
-pub(super) mod canvas;
-mod canvas_input;
 mod focus;
 mod handlers;
 mod pane_geometry;
 mod panes;
 mod pointer;
+pub(super) mod space;
+mod space_input;
 mod terminal_pointer;
 mod touchpad;
 mod windows;
@@ -86,7 +86,7 @@ pub(crate) struct State {
     /// Keeps the wp_viewporter global alive for the display lifetime.
     _viewporter_state: ViewporterState,
     /// Surface space containing application windows above the terminal.
-    space: Space<Window>,
+    desktop: Space<Window>,
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
     /// Current application keyboard focus, or none while typing into the shell.
@@ -127,7 +127,7 @@ pub(crate) struct State {
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
     multiplexer_bindings: Vec<compositor_input::KeyBinding>,
-    canvas_bindings: Vec<compositor_input::KeyBinding>,
+    space_bindings: Vec<compositor_input::KeyBinding>,
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
@@ -141,7 +141,7 @@ pub(crate) struct State {
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
     pub(super) terminal_renderer: Option<TerminalRenderer>,
-    canvas: canvas::Canvas,
+    space: space::Space,
     /// Whether every shell PTY closed and caused the event loop to stop.
     pub(super) shell_closed: bool,
     /// First compositor or shell error raised by an event callback.
@@ -189,10 +189,10 @@ impl State {
         let multiplexer_bindings =
             compositor_input::resolve_multiplexer_bindings(multiplexer_keys, leader)
                 .context("load multiplexer key bindings")?;
-        let canvas_bindings = match &config.bindings {
+        let space_bindings = match &config.bindings {
             Some(bindings) => {
-                compositor_input::resolve_multiplexer_bindings(&bindings.canvas.keys, leader)
-                    .context("load canvas key bindings")?
+                compositor_input::resolve_multiplexer_bindings(&bindings.space.keys, leader)
+                    .context("load space key bindings")?
             }
             None => Vec::new(),
         };
@@ -261,7 +261,7 @@ impl State {
             seat,
             xdg_shell_state,
             _viewporter_state: viewporter_state,
-            space: Space::default(),
+            desktop: Space::default(),
             window_panes: Vec::new(),
             app_focus: None,
             terminal_on_top: false,
@@ -285,7 +285,7 @@ impl State {
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             multiplexer_bindings,
-            canvas_bindings,
+            space_bindings,
             mouse_drag_leader,
             leader_pressed_at: None,
             tab_notice: None,
@@ -294,7 +294,7 @@ impl State {
             environment: config.env.clone(),
             multiplexer: None,
             terminal_renderer: None,
-            canvas: canvas::Canvas::default(),
+            space: space::Space::default(),
             shell_closed: false,
             failure: None,
         })
@@ -348,15 +348,15 @@ impl State {
             renderer.resize(self.output_size.0, self.output_size.1);
             self.resize_terminal()?;
         }
-        self.space.refresh();
+        self.desktop.refresh();
         Ok(())
     }
 
     /// Registers the output and maps it into the desktop space.
     pub(crate) fn install_output(&mut self, output: Output) {
-        self.space.map_output(&output, (0, 0));
+        self.desktop.map_output(&output, (0, 0));
         self.output = Some(output);
-        self.space.refresh();
+        self.desktop.refresh();
     }
 
     /// Installs DMA-BUF protocol state and the renderer used to validate imports.
@@ -437,7 +437,7 @@ impl State {
 
     /// Pixel area occupied by the terminal grid before mapping it to the output.
     pub(crate) fn terminal_source_size(&self) -> (f64, f64) {
-        if self.canvas.visible {
+        if self.space.visible {
             return (f64::from(self.output_size.0), f64::from(self.output_size.1));
         }
         let Some(renderer) = self.terminal_renderer.as_ref() else {
@@ -478,14 +478,14 @@ impl State {
 
     /// Returns the logical size of an output mapped into the compositor space.
     pub(crate) fn output_geometry_size(&self, output: &Output) -> Option<Size<i32, Logical>> {
-        self.space
+        self.desktop
             .output_geometry(output)
             .map(|geometry| geometry.size)
     }
 
     /// Completes frame callbacks and flushes Wayland clients after presenting output.
     pub(crate) fn send_frame_callbacks(&mut self, output: &Output) {
-        for window in self.space.elements() {
+        for window in self.desktop.elements() {
             window.send_frame(
                 output,
                 self.start_time.elapsed(),
@@ -504,7 +504,7 @@ impl State {
                 |_, _| Some(output.clone()),
             );
         }
-        self.space.refresh();
+        self.desktop.refresh();
         let _ = self.display_handle.flush_clients();
     }
 

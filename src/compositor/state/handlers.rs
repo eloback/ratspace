@@ -80,7 +80,7 @@ impl CompositorHandler for State {
             while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
                 root = parent;
             }
-            if let Some(window) = self.space.elements().find(|window| {
+            if let Some(window) = self.desktop.elements().find(|window| {
                 window
                     .toplevel()
                     .is_some_and(|toplevel| toplevel.wl_surface() == &root)
@@ -88,14 +88,14 @@ impl CompositorHandler for State {
                 window.on_commit();
             }
         }
-        let pane_size = if self.canvas.visible {
-            self.canvas_app_bounds(surface).map(|(_, size)| size)
+        let pane_size = if self.space.visible {
+            self.space_app_bounds(surface).map(|(_, size)| size)
         } else {
             self.window_pane_id(surface)
                 .and_then(|pane_id| self.pane_bounds_target(pane_id).map(|(_, size)| size))
         };
-        super::xdg_shell::handle_commit(&self.space, surface, pane_size);
-        self.space.refresh();
+        super::xdg_shell::handle_commit(&self.desktop, surface, pane_size);
+        self.desktop.refresh();
         self.request_redraw();
     }
 }
@@ -226,25 +226,25 @@ impl XdgShellHandler for State {
             })
             .unwrap_or((0, 0));
         let window = Window::new_wayland_window(surface.clone());
-        self.space.map_element(window, location, true);
+        self.desktop.map_element(window, location, true);
         if let Some(pane_id) = pane_id {
             self.window_panes.push((wl_surface.clone(), pane_id));
-            if self.canvas.visible {
-                self.canvas_register_app(wl_surface.clone(), pane_id);
+            if self.space.visible {
+                self.space_register_app(wl_surface.clone(), pane_id);
             }
         }
-        if self.canvas.visible {
+        if self.space.visible {
             if pane_id
-                .is_some_and(|id| self.canvas.focus == Some(super::canvas::Target::Terminal(id)))
+                .is_some_and(|id| self.space.focus == Some(super::space::Target::Terminal(id)))
             {
-                self.canvas_focus(Some(super::canvas::Target::App(wl_surface)));
+                self.space_focus(Some(super::space::Target::App(wl_surface)));
             }
         } else {
             self.set_app_focus(Some(wl_surface));
         }
-        self.space.refresh();
-        let result = if self.canvas.visible {
-            self.update_canvas_placements(true)
+        self.desktop.refresh();
+        let result = if self.space.visible {
+            self.update_space_placements(true)
         } else {
             self.redraw_terminal()
         };
@@ -279,12 +279,12 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface();
-        self.canvas
-            .forget(&super::canvas::Target::App(wl_surface.clone()));
+        self.space
+            .forget(&super::space::Target::App(wl_surface.clone()));
         self.window_panes
             .retain(|(window_surface, _)| window_surface != wl_surface);
         let window = self
-            .space
+            .desktop
             .elements()
             .find(|window| {
                 window
@@ -293,7 +293,7 @@ impl XdgShellHandler for State {
             })
             .cloned();
         if let Some(window) = window {
-            self.space.unmap_elem(&window);
+            self.desktop.unmap_elem(&window);
         }
         if self
             .app_focus
@@ -302,7 +302,7 @@ impl XdgShellHandler for State {
         {
             self.set_app_focus(None);
         }
-        self.space.refresh();
+        self.desktop.refresh();
         if let Err(error) = self.redraw_terminal() {
             self.stop_with_error(error.context("restore shell after graphical app closed"));
             return;

@@ -73,7 +73,7 @@ pub(crate) struct BindingsConfig {
     #[serde(default)]
     pub(crate) multiplexer: BindingList,
     #[serde(default)]
-    pub(crate) canvas: BindingList,
+    pub(crate) space: BindingList,
 }
 
 #[derive(Debug, Default, Deserialize)]

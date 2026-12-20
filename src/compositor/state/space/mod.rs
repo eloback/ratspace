@@ -72,7 +72,7 @@ pub(in crate::compositor) enum Target {
     App(WlSurface),
 }
 
-pub(in crate::compositor) struct CanvasItem {
+pub(in crate::compositor) struct SpaceItem {
     pub(in crate::compositor) target: Target,
     pub(in crate::compositor) x: f64,
     pub(in crate::compositor) y: f64,
@@ -96,8 +96,8 @@ pub(super) struct CameraAnimation {
 }
 
 #[derive(Default)]
-pub(in crate::compositor) struct Canvas {
-    pub(in crate::compositor) items: Vec<CanvasItem>,
+pub(in crate::compositor) struct Space {
+    pub(in crate::compositor) items: Vec<SpaceItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
     saved_layout: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
     pub(in crate::compositor) visible: bool,
@@ -129,7 +129,7 @@ pub(in crate::compositor) struct Canvas {
     pub(super) app_resize_deferred: bool,
 }
 
-impl Canvas {
+impl Space {
     pub(super) fn forget(&mut self, target: &Target) {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
@@ -149,7 +149,7 @@ impl Canvas {
         }
     }
 
-    pub(in crate::compositor) fn geometry(&self, item: &CanvasItem) -> (f64, f64, u16, u16) {
+    pub(in crate::compositor) fn geometry(&self, item: &SpaceItem) -> (f64, f64, u16, u16) {
         let Some((start, _)) = self.transition else {
             return (item.x, item.y, item.width, item.height);
         };
@@ -167,7 +167,7 @@ impl Canvas {
                 .max(1.0) as u16,
         )
     }
-    pub(in crate::compositor) fn item(&self, target: &Target) -> Option<&CanvasItem> {
+    pub(in crate::compositor) fn item(&self, target: &Target) -> Option<&SpaceItem> {
         self.items.iter().find(|item| &item.target == target)
     }
     pub(in crate::compositor) fn at(
@@ -205,22 +205,22 @@ impl Canvas {
 }
 
 impl State {
-    /// Whether a pane's terminal can affect the current canvas frame.
-    pub(super) fn canvas_terminal_visible(&self, pane: PaneId) -> bool {
-        if self.canvas.transition.is_some() {
+    /// Whether a pane's terminal can affect the current space frame.
+    pub(super) fn space_terminal_visible(&self, pane: PaneId) -> bool {
+        if self.space.transition.is_some() {
             return true;
         }
-        if self.canvas.focus != Some(Target::Terminal(pane))
+        if self.space.focus != Some(Target::Terminal(pane))
             && self.window_panes.iter().any(|(_, id)| *id == pane)
         {
             return false;
         }
-        let Some(item) = self.canvas.item(&Target::Terminal(pane)) else {
+        let Some(item) = self.space.item(&Target::Terminal(pane)) else {
             return false;
         };
-        let (x, y, width, height) = self.canvas.geometry(item);
+        let (x, y, width, height) = self.space.geometry(item);
         let (cols, rows) = self.terminal_size();
-        let (left, top) = (self.canvas.x.floor(), self.canvas.y.floor());
+        let (left, top) = (self.space.x.floor(), self.space.y.floor());
         x.floor() < left + f64::from(cols)
             && y.floor() < top + f64::from(rows)
             && x.floor() + f64::from(width) > left
@@ -228,59 +228,59 @@ impl State {
     }
 
     /// Ease accumulated zoom input in small steps without rendering every input event.
-    pub(super) fn update_canvas_zoom(&mut self) -> Result<()> {
+    pub(super) fn update_space_zoom(&mut self) -> Result<()> {
         let now = Instant::now();
         let ready = self
-            .canvas
+            .space
             .last_zoom_frame
             .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16));
-        if ready && self.canvas.pending_zoom != 0.0 {
-            let amount = self.canvas.pending_zoom.clamp(-1.0, 1.0);
-            self.canvas.pending_zoom -= amount;
-            let anchor = self.canvas.zoom_anchor;
-            let before = self.canvas_point(anchor);
+        if ready && self.space.pending_zoom != 0.0 {
+            let amount = self.space.pending_zoom.clamp(-1.0, 1.0);
+            self.space.pending_zoom -= amount;
+            let anchor = self.space.zoom_anchor;
+            let before = self.space_point(anchor);
             let changed = self
                 .terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .adjust_canvas_font_size(amount)?;
+                .adjust_space_font_size(amount)?;
             if changed {
-                let after = self.canvas_point(anchor);
-                self.canvas.x += before.0 - after.0;
-                self.canvas.y += before.1 - after.1;
-                self.canvas.app_resize_deferred = true;
-                self.update_canvas_placements(false)?;
+                let after = self.space_point(anchor);
+                self.space.x += before.0 - after.0;
+                self.space.y += before.1 - after.1;
+                self.space.app_resize_deferred = true;
+                self.update_space_placements(false)?;
                 self.request_redraw();
             } else {
                 // Stop consuming input once the renderer reaches a zoom limit.
-                self.canvas.pending_zoom = 0.0;
+                self.space.pending_zoom = 0.0;
             }
-            self.canvas.last_zoom_frame = Some(now);
+            self.space.last_zoom_frame = Some(now);
         }
-        if self.canvas.app_resize_deferred
-            && self.canvas.pending_zoom == 0.0
-            && self.canvas.last_zoom_input.is_some_and(|last| {
+        if self.space.app_resize_deferred
+            && self.space.pending_zoom == 0.0
+            && self.space.last_zoom_input.is_some_and(|last| {
                 now.duration_since(last) >= std::time::Duration::from_millis(120)
             })
         {
-            self.canvas.app_resize_deferred = false;
-            self.update_canvas_placements(true)?;
+            self.space.app_resize_deferred = false;
+            self.update_space_placements(true)?;
             self.request_redraw();
         }
         Ok(())
     }
-    pub(super) fn canvas_app_bounds(
+    pub(super) fn space_app_bounds(
         &self,
         surface: &WlSurface,
     ) -> Option<(
         (i32, i32),
         smithay::utils::Size<i32, smithay::utils::Logical>,
     )> {
-        let item = self.canvas.item(&Target::App(surface.clone()))?;
-        let (item_x, item_y, item_width, item_height) = self.canvas.geometry(item);
-        let (cw, ch) = self.canvas_cell_size()?;
-        let x = (item_x.floor() - self.canvas.x.floor()) * cw;
-        let y = (item_y.floor() - self.canvas.y.floor()) * ch;
+        let item = self.space.item(&Target::App(surface.clone()))?;
+        let (item_x, item_y, item_width, item_height) = self.space.geometry(item);
+        let (cw, ch) = self.space_cell_size()?;
+        let x = (item_x.floor() - self.space.x.floor()) * cw;
+        let y = (item_y.floor() - self.space.y.floor()) * ch;
         Some((
             (x.round() as i32, y.round() as i32),
             (
@@ -291,15 +291,15 @@ impl State {
         ))
     }
     /// Raise a pane and its associated app surfaces together.
-    pub(super) fn raise_canvas_pane(&mut self, target: &Target) {
+    pub(super) fn raise_space_pane(&mut self, target: &Target) {
         let pane = match target {
             Target::Terminal(id) => Some(*id),
             Target::App(surface) => self.window_pane_id(surface),
         };
         let Some(pane) = pane else { return };
-        let mut behind = Vec::with_capacity(self.canvas.items.len());
+        let mut behind = Vec::with_capacity(self.space.items.len());
         let mut raised = Vec::new();
-        for item in self.canvas.items.drain(..) {
+        for item in self.space.items.drain(..) {
             let belongs = match &item.target {
                 Target::Terminal(id) => *id == pane,
                 Target::App(surface) => self
@@ -314,12 +314,12 @@ impl State {
             }
         }
         behind.extend(raised);
-        self.canvas.items = behind;
+        self.space.items = behind;
     }
 
-    pub(super) fn canvas_focus(&mut self, target: Option<Target>) {
+    pub(super) fn space_focus(&mut self, target: Option<Target>) {
         self.shell_key_repeat = None;
-        self.canvas.focus = target.clone();
+        self.space.focus = target.clone();
         match target {
             Some(Target::Terminal(id)) => {
                 if let Some(mux) = &mut self.multiplexer {
@@ -340,8 +340,8 @@ impl State {
     }
 
     /// Return cell dimensions in output logical coordinates.
-    pub(super) fn canvas_cell_size(&self) -> Option<(f64, f64)> {
-        let size = self.space.output_geometry(self.output.as_ref()?)?.size;
+    pub(super) fn space_cell_size(&self) -> Option<(f64, f64)> {
+        let size = self.desktop.output_geometry(self.output.as_ref()?)?.size;
         let (width, height) = self.terminal_renderer.as_ref()?.cell_pixel_size();
         Some((
             width as f64 * f64::from(size.w.max(1)) / f64::from(self.output_size.0.max(1)),
@@ -349,12 +349,12 @@ impl State {
         ))
     }
 
-    /// Convert logical pixels to canvas cells. Fractional pan is retained.
-    pub(super) fn canvas_point(&self, location: (f64, f64)) -> (f64, f64) {
-        let (width, height) = self.canvas_cell_size().unwrap_or((1.0, 1.0));
+    /// Convert logical pixels to space cells. Fractional pan is retained.
+    pub(super) fn space_point(&self, location: (f64, f64)) -> (f64, f64) {
+        let (width, height) = self.space_cell_size().unwrap_or((1.0, 1.0));
         (
-            self.canvas.x.floor() + location.0 / width,
-            self.canvas.y.floor() + location.1 / height,
+            self.space.x.floor() + location.0 / width,
+            self.space.y.floor() + location.1 / height,
         )
     }
 }

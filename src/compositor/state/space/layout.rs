@@ -1,29 +1,29 @@
-//! Canvas object placement and synchronization with multiplexer tabs.
+//! Space object placement and synchronization with multiplexer tabs.
 
 use anyhow::{Context, Result};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::super::State;
-use super::{CanvasItem, HEIGHT, Target, WIDTH, spaced_tabs, tab_grid_position};
+use super::{HEIGHT, SpaceItem, Target, WIDTH, spaced_tabs, tab_grid_position};
 use crate::multiplexer::{Pane, PaneId, SplitAxis};
 
 impl State {
-    /// Reflect a canvas pane drop in its tab's multiplexer split tree.
-    pub(in crate::compositor::state) fn reorder_canvas_pane(&mut self, target: &Target) {
+    /// Reflect a space pane drop in its tab's multiplexer split tree.
+    pub(in crate::compositor::state) fn reorder_space_pane(&mut self, target: &Target) {
         let source = match target {
             Target::Terminal(id) => Some(*id),
             Target::App(surface) => self.window_pane_id(surface),
         };
         let Some(source) = source else { return };
-        let (cw, ch) = self.canvas_cell_size().unwrap_or((1.0, 1.0));
+        let (cw, ch) = self.space_cell_size().unwrap_or((1.0, 1.0));
         let destination = self
-            .canvas
+            .space
             .item(&Target::Terminal(source))
             .and_then(|source_item| {
                 let mux = self.multiplexer.as_ref()?;
                 let source_tab = mux.tab_for_pane(source)?;
                 let nearest = self
-                    .canvas
+                    .space
                     .items
                     .iter()
                     .filter_map(|item| {
@@ -51,7 +51,7 @@ impl State {
                     .then_some(nearest.0)
             });
         let positions: Vec<_> = self
-            .canvas
+            .space
             .items
             .iter()
             .filter_map(|item| {
@@ -66,19 +66,19 @@ impl State {
             })
             .collect();
         if let Some(mux) = &mut self.multiplexer {
-            mux.reorder_canvas(source, destination, &positions);
+            mux.reorder_space(source, destination, &positions);
             mux.select_pane_anywhere(source);
         }
     }
 
-    pub(in crate::compositor::state) fn canvas_create_terminal(
+    pub(in crate::compositor::state) fn space_create_terminal(
         &mut self,
         x: f64,
         y: f64,
     ) -> Result<()> {
-        let (cw, ch) = self.canvas_cell_size().unwrap_or((1.0, 1.0));
+        let (cw, ch) = self.space_cell_size().unwrap_or((1.0, 1.0));
         let nearest = self
-            .canvas
+            .space
             .items
             .iter()
             .filter_map(|item| {
@@ -107,12 +107,12 @@ impl State {
             .split_active(pane, SplitAxis::LeftRight)
             .context("split terminal")?;
         let target = Target::Terminal(id);
-        for item in &mut self.canvas.items {
+        for item in &mut self.space.items {
             item.moved = true;
         }
-        self.sync_canvas_layout();
+        self.sync_space_layout();
         if let Some(item) = self
-            .canvas
+            .space
             .items
             .iter_mut()
             .find(|item| item.target == target)
@@ -123,27 +123,27 @@ impl State {
             item.height = HEIGHT + 2;
             item.moved = true;
         }
-        self.reorder_canvas_pane(&target);
-        self.canvas.selected = Some(target.clone());
-        self.canvas_focus(Some(target));
-        self.update_canvas_placements(true)?;
+        self.reorder_space_pane(&target);
+        self.space.selected = Some(target.clone());
+        self.space_focus(Some(target));
+        self.update_space_placements(true)?;
         self.request_redraw();
         Ok(())
     }
 
     /// Refresh the overview after the multiplexer changes its tabs or splits.
-    pub(in crate::compositor::state) fn sync_canvas_layout(&mut self) {
-        if !self.canvas.visible {
+    pub(in crate::compositor::state) fn sync_space_layout(&mut self) {
+        if !self.space.visible {
             return;
         }
-        if self.canvas.transition.is_some() {
-            self.canvas.layout_dirty = true;
+        if self.space.transition.is_some() {
+            self.space.layout_dirty = true;
             return;
         }
-        self.canvas.layout_dirty = false;
+        self.space.layout_dirty = false;
         let Some(mux) = &self.multiplexer else { return };
-        let (cols, rows) = self.canvas.layout_size;
-        let tabs = spaced_tabs(mux.canvas_tabs(ratatui::layout::Rect::new(0, 0, cols, rows)));
+        let (cols, rows) = self.space.layout_size;
+        let tabs = spaced_tabs(mux.space_tabs(ratatui::layout::Rect::new(0, 0, cols, rows)));
         let group_width = tabs
             .iter()
             .flat_map(|(_, panes)| panes.iter())
@@ -163,7 +163,7 @@ impl State {
         let stride_x = f64::from(group_width) + 16.0;
         let stride_y = f64::from(group_height) + 8.0;
         let positions: rustc_hash::FxHashMap<_, _> = self
-            .canvas
+            .space
             .items
             .iter()
             .filter_map(|item| match item.target {
@@ -185,7 +185,7 @@ impl State {
                 let from = (x, y, width, height);
                 for (surface, pane) in &self.window_panes {
                     if *pane == id {
-                        items.push(CanvasItem {
+                        items.push(SpaceItem {
                             target: Target::App(surface.clone()),
                             x,
                             y,
@@ -196,7 +196,7 @@ impl State {
                         });
                     }
                 }
-                items.push(CanvasItem {
+                items.push(SpaceItem {
                     target: Target::Terminal(id),
                     x,
                     y,
@@ -231,37 +231,37 @@ impl State {
                 (app.x, app.y, app.width, app.height) = (x, y, width, height);
             }
         }
-        // Keep the stacking order established by canvas clicks across layout refreshes.
+        // Keep the stacking order established by space clicks across layout refreshes.
         let order: rustc_hash::FxHashMap<_, _> = self
-            .canvas
+            .space
             .items
             .iter()
             .enumerate()
             .map(|(index, item)| (item.target.clone(), index))
             .collect();
         items.sort_by_key(|item| order.get(&item.target).copied().unwrap_or(usize::MAX));
-        self.canvas.items = items;
+        self.space.items = items;
     }
 
-    pub(in crate::compositor::state) fn canvas_register_app(
+    pub(in crate::compositor::state) fn space_register_app(
         &mut self,
         surface: WlSurface,
         pane: PaneId,
     ) {
         let geometry = self
-            .canvas
+            .space
             .item(&Target::Terminal(pane))
             .map(|item| ((item.x, item.y, item.width, item.height), item.from));
         let (geometry, from) = geometry.unwrap_or_else(|| {
             let geometry = (
-                self.canvas.x + 4.0,
-                self.canvas.y + 3.0,
+                self.space.x + 4.0,
+                self.space.y + 3.0,
                 WIDTH + 2,
                 HEIGHT + 2,
             );
             (geometry, geometry)
         });
-        self.canvas.items.push(CanvasItem {
+        self.space.items.push(SpaceItem {
             target: Target::App(surface.clone()),
             x: geometry.0,
             y: geometry.1,
@@ -270,6 +270,6 @@ impl State {
             from,
             moved: true,
         });
-        self.canvas.selected = Some(Target::App(surface));
+        self.space.selected = Some(Target::App(surface));
     }
 }

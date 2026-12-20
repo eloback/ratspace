@@ -69,7 +69,7 @@ enum Node {
 }
 
 impl PaneLayout {
-    /// Build a split tree from canvas centers in physical coordinates.
+    /// Build a split tree from space centers in physical coordinates.
     pub(crate) fn from_positions(positions: &[(PaneId, f64, f64)]) -> Option<Self> {
         fn build(mut positions: Vec<(PaneId, f64, f64)>) -> Option<Node> {
             if positions.len() == 1 {

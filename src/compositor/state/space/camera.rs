@@ -1,4 +1,4 @@
-//! Canvas camera positioning, zoom, and overview controls.
+//! Space camera positioning, zoom, and overview controls.
 
 use anyhow::{Context, Result};
 use std::time::Instant;
@@ -8,7 +8,7 @@ use super::{CameraAnimation, Target};
 
 impl State {
     /// Choose a modest zoom around the active pane and its tab.
-    pub(super) fn canvas_default_font(
+    pub(super) fn space_default_font(
         &mut self,
         bounds: (f64, f64, f64, f64),
         pane: (f64, f64, f64, f64),
@@ -19,23 +19,23 @@ impl State {
         let width = (x - bounds.0).max(bounds.2 - x);
         let height = (y - bounds.1).max(bounds.3 - y);
         Ok(self
-            .fit_canvas_bounds((x - width, y - height, x + width, y + height), font * 0.85)?
+            .fit_space_bounds((x - width, y - height, x + width, y + height), font * 0.85)?
             .max(font * 0.75))
     }
 
-    pub(in crate::compositor::state) fn reset_canvas_camera(&mut self) -> Result<()> {
-        if self.canvas.transition.is_some() {
+    pub(in crate::compositor::state) fn reset_space_camera(&mut self) -> Result<()> {
+        if self.space.transition.is_some() {
             return Ok(());
         }
-        self.canvas.before_fullscreen = None;
+        self.space.before_fullscreen = None;
         let Some(mux) = self.multiplexer.as_ref() else {
             return Ok(());
         };
-        let Some(bounds) = self.canvas_bounds(Some(mux.active_tab_index())) else {
+        let Some(bounds) = self.space_bounds(Some(mux.active_tab_index())) else {
             return Ok(());
         };
         let pane = self
-            .canvas
+            .space
             .item(&Target::Terminal(mux.active_pane_id()))
             .map_or(bounds, |item| {
                 (
@@ -50,52 +50,52 @@ impl State {
             .as_ref()
             .context("renderer unavailable")?
             .font_size();
-        let font = self.canvas_default_font(bounds, pane, self.canvas.mux_font_size)?;
+        let font = self.space_default_font(bounds, pane, self.space.mux_font_size)?;
         self.terminal_renderer
             .as_mut()
             .unwrap()
-            .set_canvas_font_size(old_font)?;
-        self.canvas.pending_zoom = 0.0;
-        self.canvas.app_resize_deferred = false;
-        self.animate_canvas_camera(pane, font);
+            .set_space_font_size(old_font)?;
+        self.space.pending_zoom = 0.0;
+        self.space.app_resize_deferred = false;
+        self.animate_space_camera(pane, font);
         Ok(())
     }
 
-    pub(in crate::compositor::state) fn toggle_canvas_fullscreen(&mut self) -> Result<()> {
-        if self.canvas.transition.is_some() {
+    pub(in crate::compositor::state) fn toggle_space_fullscreen(&mut self) -> Result<()> {
+        if self.space.transition.is_some() {
             return Ok(());
         }
-        self.canvas.pending_zoom = 0.0;
-        self.canvas.app_resize_deferred = false;
-        if let Some((center, font)) = self.canvas.before_fullscreen.take() {
-            self.animate_canvas_camera((center.0, center.1, center.0, center.1), font);
+        self.space.pending_zoom = 0.0;
+        self.space.app_resize_deferred = false;
+        if let Some((center, font)) = self.space.before_fullscreen.take() {
+            self.animate_space_camera((center.0, center.1, center.0, center.1), font);
             return Ok(());
         }
-        let Some(bounds) = self.canvas_bounds(None) else {
+        let Some(bounds) = self.space_bounds(None) else {
             return Ok(());
         };
         let (cols, rows) = self.terminal_size();
         let center = (
-            self.canvas.x + f64::from(cols) / 2.0,
-            self.canvas.y + f64::from(rows) / 2.0,
+            self.space.x + f64::from(cols) / 2.0,
+            self.space.y + f64::from(rows) / 2.0,
         );
         let current_font = self
             .terminal_renderer
             .as_ref()
             .context("renderer unavailable")?
             .font_size();
-        let font = self.fit_canvas_bounds(bounds, self.canvas.mux_font_size)?;
+        let font = self.fit_space_bounds(bounds, self.space.mux_font_size)?;
         self.terminal_renderer
             .as_mut()
             .unwrap()
-            .set_canvas_font_size(current_font)?;
-        self.canvas.before_fullscreen = Some((center, current_font));
-        self.animate_canvas_camera(bounds, font);
+            .set_space_font_size(current_font)?;
+        self.space.before_fullscreen = Some((center, current_font));
+        self.animate_space_camera(bounds, font);
         Ok(())
     }
 
     /// Choose a font size that fits the bounds, allowing for rounded cell metrics.
-    pub(super) fn fit_canvas_bounds(
+    pub(super) fn fit_space_bounds(
         &mut self,
         bounds: (f64, f64, f64, f64),
         size: f32,
@@ -104,7 +104,7 @@ impl State {
             .terminal_renderer
             .as_mut()
             .context("renderer unavailable")?;
-        renderer.set_canvas_font_size(size)?;
+        renderer.set_space_font_size(size)?;
         let (cols, rows) = renderer.cell_size();
         let width = (bounds.2 - bounds.0 + 4.0).max(1.0);
         let height = (bounds.3 - bounds.1 + 4.0).max(1.0);
@@ -116,28 +116,28 @@ impl State {
         } else {
             size
         };
-        renderer.set_canvas_font_size(target)?;
+        renderer.set_space_font_size(target)?;
         loop {
             let (cols, rows) = renderer.cell_size();
             if (f64::from(cols) >= width && f64::from(rows) >= height) || target <= 3.0 {
                 break;
             }
             target = (target - 0.5).max(3.0);
-            renderer.set_canvas_font_size(target)?;
+            renderer.set_space_font_size(target)?;
         }
         Ok(target)
     }
 
-    pub(in crate::compositor::state) fn cancel_canvas_camera(&mut self) {
-        if self.canvas.camera_animation.take().is_some() {
-            self.canvas.app_resize_deferred = true;
-            self.canvas.last_zoom_input = Some(Instant::now());
+    pub(in crate::compositor::state) fn cancel_space_camera(&mut self) {
+        if self.space.camera_animation.take().is_some() {
+            self.space.app_resize_deferred = true;
+            self.space.last_zoom_input = Some(Instant::now());
         }
     }
 
-    fn canvas_bounds(&self, tab: Option<usize>) -> Option<(f64, f64, f64, f64)> {
+    fn space_bounds(&self, tab: Option<usize>) -> Option<(f64, f64, f64, f64)> {
         let mux = self.multiplexer.as_ref()?;
-        self.canvas
+        self.space
             .items
             .iter()
             .filter_map(|item| {
@@ -157,15 +157,15 @@ impl State {
             .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
     }
 
-    fn animate_canvas_camera(&mut self, bounds: (f64, f64, f64, f64), font: f32) {
+    fn animate_space_camera(&mut self, bounds: (f64, f64, f64, f64), font: f32) {
         let (cols, rows) = self.terminal_size();
         let from_center = (
-            self.canvas.x + f64::from(cols) / 2.0,
-            self.canvas.y + f64::from(rows) / 2.0,
+            self.space.x + f64::from(cols) / 2.0,
+            self.space.y + f64::from(rows) / 2.0,
         );
         let to_center = ((bounds.0 + bounds.2) / 2.0, (bounds.1 + bounds.3) / 2.0);
         let from_font = self.terminal_renderer.as_ref().unwrap().font_size();
-        self.canvas.camera_animation = Some(CameraAnimation {
+        self.space.camera_animation = Some(CameraAnimation {
             start: Instant::now(),
             from_center,
             to_center,
@@ -176,22 +176,22 @@ impl State {
     }
 
     /// Follow keyboard pane navigation.
-    pub(in crate::compositor::state) fn follow_canvas_pane(&mut self) {
-        let size = self.canvas.camera_animation.as_ref().map_or_else(
+    pub(in crate::compositor::state) fn follow_space_pane(&mut self) {
+        let size = self.space.camera_animation.as_ref().map_or_else(
             || self.terminal_renderer.as_ref().unwrap().font_size(),
             |animation| animation.to_font,
         );
-        self.center_canvas_pane(size);
+        self.center_space_pane(size);
     }
 
-    fn center_canvas_pane(&mut self, size: f32) {
-        let selected = self.canvas.selected.as_ref().or(self.canvas.focus.as_ref());
+    fn center_space_pane(&mut self, size: f32) {
+        let selected = self.space.selected.as_ref().or(self.space.focus.as_ref());
         let item = selected
-            .and_then(|target| self.canvas.item(target))
+            .and_then(|target| self.space.item(target))
             .or_else(|| {
                 self.multiplexer
                     .as_ref()
-                    .and_then(|mux| self.canvas.item(&Target::Terminal(mux.active_pane_id())))
+                    .and_then(|mux| self.space.item(&Target::Terminal(mux.active_pane_id())))
             });
         if let Some(item) = item {
             let bounds = (
@@ -200,16 +200,16 @@ impl State {
                 item.x + f64::from(item.width),
                 item.y + f64::from(item.height),
             );
-            self.animate_canvas_camera(bounds, size);
+            self.animate_space_camera(bounds, size);
         }
     }
 
-    pub(in crate::compositor::state) fn pan_canvas_tab(&mut self) {
+    pub(in crate::compositor::state) fn pan_space_tab(&mut self) {
         if let Some(bounds) =
-            self.canvas_bounds(self.multiplexer.as_ref().map(|mux| mux.active_tab_index()))
+            self.space_bounds(self.multiplexer.as_ref().map(|mux| mux.active_tab_index()))
         {
             let font = self.terminal_renderer.as_ref().unwrap().font_size();
-            self.animate_canvas_camera(bounds, font);
+            self.animate_space_camera(bounds, font);
         }
     }
 }

@@ -74,7 +74,7 @@ impl<'a> Buffer<'a> {
         }
     }
 
-    /// Render the visible portion of a screen directly into a clipped canvas.
+    /// Render the visible portion of a screen directly into a clipped space.
     pub(crate) fn render_clipped(
         screen: &Screen,
         origin: (i32, i32),

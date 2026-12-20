@@ -121,8 +121,8 @@ impl State {
         use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent};
         use smithay::input::keyboard::FilterResult;
 
-        let event = if self.canvas.visible {
-            self.process_canvas_pointer(event)?
+        let event = if self.space.visible {
+            self.process_space_pointer(event)?
         } else {
             event
         };
@@ -209,9 +209,9 @@ impl State {
                         let binding_sym = sym.raw_latin_sym_or_raw_current_sym()?;
                         let binding_key = compositor_input::crossterm_key(binding_sym)?;
                         state
-                            .canvas_bindings
+                            .space_bindings
                             .iter()
-                            .filter(|_| state.canvas.visible)
+                            .filter(|_| state.space.visible)
                             .chain(state.multiplexer_bindings.iter())
                             .find(|binding| {
                                 binding.key == binding_key && binding.modifiers == event.modifiers
@@ -220,7 +220,7 @@ impl State {
                     })
                     .flatten();
 
-                if state.canvas.visible && state.canvas.focus.is_none() && action.is_none() {
+                if state.space.visible && state.space.focus.is_none() && action.is_none() {
                     if key_state == KeyState::Pressed {
                         state.suppressed_keys.insert(key_code);
                     }
@@ -292,7 +292,7 @@ impl State {
             },
         );
 
-        let refresh_canvas = self.canvas.visible
+        let refresh_space = self.space.visible
             && matches!(
                 binding_action,
                 Some(
@@ -303,23 +303,23 @@ impl State {
                 )
             );
         match binding_action {
-            Some(MultiplexerAction::ToggleCanvas) => {
-                if let Err(error) = self.toggle_canvas() {
-                    self.stop_with_error(error.context("switch canvas"));
+            Some(MultiplexerAction::ToggleSpace) => {
+                if let Err(error) = self.toggle_space() {
+                    self.stop_with_error(error.context("switch space"));
                 }
             }
             Some(MultiplexerAction::ResetView) => {
-                if self.canvas.visible
-                    && let Err(error) = self.reset_canvas_camera()
+                if self.space.visible
+                    && let Err(error) = self.reset_space_camera()
                 {
-                    self.stop_with_error(error.context("reset canvas camera"));
+                    self.stop_with_error(error.context("reset space camera"));
                 }
             }
             Some(MultiplexerAction::ToggleFullscreen) => {
-                if self.canvas.visible
-                    && let Err(error) = self.toggle_canvas_fullscreen()
+                if self.space.visible
+                    && let Err(error) = self.toggle_space_fullscreen()
                 {
-                    self.stop_with_error(error.context("toggle canvas fullscreen"));
+                    self.stop_with_error(error.context("toggle space fullscreen"));
                 }
             }
             Some(MultiplexerAction::NewPane) => {
@@ -328,21 +328,20 @@ impl State {
                 }
             }
             Some(MultiplexerAction::ToggleTerminalFocus) => {
-                if self.canvas.visible {
-                    let target = if matches!(self.canvas.focus, Some(super::canvas::Target::App(_)))
-                    {
+                if self.space.visible {
+                    let target = if matches!(self.space.focus, Some(super::space::Target::App(_))) {
                         self.multiplexer
                             .as_ref()
-                            .map(|mux| super::canvas::Target::Terminal(mux.active_pane_id()))
+                            .map(|mux| super::space::Target::Terminal(mux.active_pane_id()))
                     } else {
                         self.focused_window_in_active_pane()
-                            .map(super::canvas::Target::App)
+                            .map(super::space::Target::App)
                     };
                     if let Some(target) = target {
-                        self.canvas.selected = Some(target.clone());
-                        self.canvas_focus(Some(target));
+                        self.space.selected = Some(target.clone());
+                        self.space_focus(Some(target));
                         if let Err(error) = self.redraw_terminal() {
-                            self.stop_with_error(error.context("toggle canvas focus"));
+                            self.stop_with_error(error.context("toggle space focus"));
                         }
                         self.request_redraw();
                     }
@@ -396,7 +395,7 @@ impl State {
             }
             None => {}
         }
-        let sync_focus = self.canvas.visible
+        let sync_focus = self.space.visible
             && matches!(
                 binding_action,
                 Some(
@@ -412,36 +411,36 @@ impl State {
             let target = self
                 .app_focus
                 .clone()
-                .map(super::canvas::Target::App)
+                .map(super::space::Target::App)
                 .or_else(|| {
                     self.multiplexer
                         .as_ref()
-                        .map(|mux| super::canvas::Target::Terminal(mux.active_pane_id()))
+                        .map(|mux| super::space::Target::Terminal(mux.active_pane_id()))
                 });
-            self.canvas.selected = target.clone();
-            self.canvas_focus(target);
+            self.space.selected = target.clone();
+            self.space_focus(target);
         }
-        if refresh_canvas {
-            self.sync_canvas_layout();
-            if let Err(error) = self.update_canvas_placements(true) {
-                self.stop_with_error(error.context("refresh canvas layout"));
+        if refresh_space {
+            self.sync_space_layout();
+            if let Err(error) = self.update_space_placements(true) {
+                self.stop_with_error(error.context("refresh space layout"));
             }
             self.request_redraw();
         } else if sync_focus {
             if let Err(error) = self.redraw_terminal() {
-                self.stop_with_error(error.context("sync canvas focus"));
+                self.stop_with_error(error.context("sync space focus"));
             }
             self.request_redraw();
         }
-        if self.canvas.visible
+        if self.space.visible
             && matches!(
                 binding_action,
                 Some(MultiplexerAction::FocusNextPane | MultiplexerAction::FocusPreviousPane)
             )
         {
-            self.follow_canvas_pane();
+            self.follow_space_pane();
         }
-        if self.canvas.visible
+        if self.space.visible
             && matches!(
                 binding_action,
                 Some(
@@ -451,7 +450,7 @@ impl State {
                 )
             )
         {
-            self.pan_canvas_tab();
+            self.pan_space_tab();
         }
         // Keyboard and focus events can be queued without triggering a frame.
         let _ = self.display_handle.flush_clients();

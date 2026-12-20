@@ -1,5 +1,5 @@
 //! Mouse and touchpad input for terminal panes.
-use super::{State, canvas::Target};
+use super::{State, space::Target};
 use crate::multiplexer::PaneId;
 use fux_vt::keys::{
     Modifiers,
@@ -11,13 +11,13 @@ impl State {
         if self.surface_at_pointer(location).is_some() {
             return None;
         }
-        if self.canvas.visible {
-            let Target::Terminal(id) = self.canvas.focus.as_ref()? else {
+        if self.space.visible {
+            let Target::Terminal(id) = self.space.focus.as_ref()? else {
                 return None;
             };
-            let item = self.canvas.item(&Target::Terminal(*id))?;
-            let (x, y, width, height) = self.canvas.geometry(item);
-            let (px, py) = self.canvas_point(location);
+            let item = self.space.item(&Target::Terminal(*id))?;
+            let (x, y, width, height) = self.space.geometry(item);
+            let (px, py) = self.space_point(location);
             let col = px.floor() - x.floor() - 1.0;
             let row = py.floor() - y.floor() - 1.0;
             if col < 0.0
@@ -30,7 +30,7 @@ impl State {
             return Some((*id, row as u16, col as u16));
         }
         let output = self.output.as_ref()?;
-        let size = self.space.output_geometry(output)?.size;
+        let size = self.desktop.output_geometry(output)?.size;
         if size.w <= 0 || size.h <= 0 {
             return None;
         }

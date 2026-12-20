@@ -1,4 +1,4 @@
-//! Pointer interaction with the canvas.
+//! Pointer interaction with the space.
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, ButtonState, Event, GesturePinchUpdateEvent, InputBackend,
@@ -9,17 +9,17 @@ use smithay::input::pointer::AxisFrame;
 use super::State;
 
 impl State {
-    pub(super) fn process_canvas_pointer<I: InputBackend>(
+    pub(super) fn process_space_pointer<I: InputBackend>(
         &mut self,
         event: InputEvent<I>,
     ) -> Option<InputEvent<I>> {
         match event {
             InputEvent::PointerMotionAbsolute { event } => {
                 if let Some(output) = self.output.as_ref()
-                    && let Some(geometry) = self.space.output_geometry(output)
+                    && let Some(geometry) = self.desktop.output_geometry(output)
                 {
                     let point = event.position_transformed(geometry.size);
-                    self.canvas_motion((point.x, point.y), Event::time(&event) as u32);
+                    self.space_motion((point.x, point.y), Event::time(&event) as u32);
                 }
                 None
             }
@@ -29,10 +29,10 @@ impl State {
                 let (width, height) = self
                     .output
                     .as_ref()
-                    .and_then(|output| self.space.output_geometry(output))
+                    .and_then(|output| self.desktop.output_geometry(output))
                     .map(|g| (f64::from(g.size.w), f64::from(g.size.h)))
                     .unwrap_or((f64::from(self.output_size.0), f64::from(self.output_size.1)));
-                self.canvas_motion(
+                self.space_motion(
                     (
                         (x + delta.x).clamp(0.0, width),
                         (y + delta.y).clamp(0.0, height),
@@ -45,85 +45,85 @@ impl State {
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
                 let time = Event::time(&event) as u32;
                 if event.state() == ButtonState::Released {
-                    let ends_drag = match &self.canvas.drag {
-                        Some(super::canvas::Drag::Pan { button }) => *button == event.button_code(),
-                        Some(super::canvas::Drag::Item { .. }) => {
+                    let ends_drag = match &self.space.drag {
+                        Some(super::space::Drag::Pan { button }) => *button == event.button_code(),
+                        Some(super::space::Drag::Item { .. }) => {
                             event.button() == Some(MouseButton::Left)
                         }
                         None => false,
                     };
                     if ends_drag {
-                        if let Some(super::canvas::Drag::Item {
+                        if let Some(super::space::Drag::Item {
                             target,
                             changed: true,
-                        }) = self.canvas.drag.take()
+                        }) = self.space.drag.take()
                         {
-                            self.reorder_canvas_pane(&target);
+                            self.reorder_space_pane(&target);
                         } else {
-                            self.canvas.drag = None;
+                            self.space.drag = None;
                         }
                     }
-                    if self.canvas.pointer_to_app.remove(&event.button_code()) {
+                    if self.space.pointer_to_app.remove(&event.button_code()) {
                         self.send_pointer_button(event.button_code(), event.state(), time);
                     }
                     return None;
                 }
-                if self.canvas.transition.is_some() {
+                if self.space.transition.is_some() {
                     return None;
                 }
                 if event.button() == Some(MouseButton::Middle) {
-                    self.cancel_canvas_camera();
-                    self.canvas.drag = Some(super::canvas::Drag::Pan {
+                    self.cancel_space_camera();
+                    self.space.drag = Some(super::space::Drag::Pan {
                         button: event.button_code(),
                     });
                     return None;
                 }
                 if event.button() != Some(MouseButton::Left) {
-                    if matches!(self.canvas.focus, Some(super::canvas::Target::App(_))) {
+                    if matches!(self.space.focus, Some(super::space::Target::App(_))) {
                         self.send_pointer_motion(location.into(), time);
                         self.send_pointer_button(event.button_code(), event.state(), time);
-                        self.canvas.pointer_to_app.insert(event.button_code());
+                        self.space.pointer_to_app.insert(event.button_code());
                     }
                     return None;
                 }
-                let world = self.canvas_point(location);
-                self.cancel_canvas_camera();
-                let target = self.canvas.at(world.0, world.1, &self.window_panes);
+                let world = self.space_point(location);
+                self.cancel_space_camera();
+                let target = self.space.at(world.0, world.1, &self.window_panes);
                 if let Some(target) = target {
-                    self.raise_canvas_pane(&target);
-                    self.canvas.last_blank_click = None;
-                    let is_header = matches!(target, super::canvas::Target::Terminal(_))
-                        && self.canvas.item(&target).is_some_and(|item| {
-                            world.1 < self.canvas.geometry(item).1.floor() + 1.0
+                    self.raise_space_pane(&target);
+                    self.space.last_blank_click = None;
+                    let is_header = matches!(target, super::space::Target::Terminal(_))
+                        && self.space.item(&target).is_some_and(|item| {
+                            world.1 < self.space.geometry(item).1.floor() + 1.0
                         });
-                    self.canvas.selected = Some(target.clone());
-                    self.canvas_focus(Some(target.clone()));
+                    self.space.selected = Some(target.clone());
+                    self.space_focus(Some(target.clone()));
                     if is_header || self.leader_pressed_at.is_some() {
-                        self.canvas.drag = Some(super::canvas::Drag::Item {
+                        self.space.drag = Some(super::space::Drag::Item {
                             target,
                             changed: false,
                         });
                     } else {
                         self.send_pointer_motion(location.into(), time);
                         self.send_pointer_button(event.button_code(), event.state(), time);
-                        self.canvas.pointer_to_app.insert(event.button_code());
+                        self.space.pointer_to_app.insert(event.button_code());
                     }
                 } else {
-                    self.canvas_focus(None);
-                    self.canvas.selected = None;
-                    let double = self.canvas.last_blank_click.is_some_and(|(when, point)| {
+                    self.space_focus(None);
+                    self.space.selected = None;
+                    let double = self.space.last_blank_click.is_some_and(|(when, point)| {
                         when.elapsed() < std::time::Duration::from_millis(400)
                             && (point.0 - location.0).abs() < 6.0
                             && (point.1 - location.1).abs() < 6.0
                     });
                     if double {
-                        self.canvas.last_blank_click = None;
-                        if let Err(error) = self.canvas_create_terminal(world.0, world.1) {
+                        self.space.last_blank_click = None;
+                        if let Err(error) = self.space_create_terminal(world.0, world.1) {
                             self.stop_with_error(error.context("create terminal"));
                         }
                     } else {
-                        self.canvas.last_blank_click = Some((std::time::Instant::now(), location));
-                        self.canvas.drag = Some(super::canvas::Drag::Pan {
+                        self.space.last_blank_click = Some((std::time::Instant::now(), location));
+                        self.space.drag = Some(super::space::Drag::Pan {
                             button: event.button_code(),
                         });
                     }
@@ -133,28 +133,28 @@ impl State {
                 None
             }
             InputEvent::GesturePinchBegin { .. } => {
-                self.canvas.pinch_scale = Some(1.0);
-                self.canvas.pinch_remainder = 0.0;
-                self.cancel_canvas_camera();
+                self.space.pinch_scale = Some(1.0);
+                self.space.pinch_remainder = 0.0;
+                self.cancel_space_camera();
                 None
             }
             InputEvent::GesturePinchUpdate { event } => {
                 let scale = event.scale();
                 if scale.is_finite() && scale > 0.0 {
-                    let previous = self.canvas.pinch_scale.replace(scale).unwrap_or(scale);
-                    self.canvas.pinch_remainder += (scale / previous).ln() * 12.0;
+                    let previous = self.space.pinch_scale.replace(scale).unwrap_or(scale);
+                    self.space.pinch_remainder += (scale / previous).ln() * 12.0;
                     // Reuse font sizes while retaining sub-step gesture movement.
-                    let step = (self.canvas.pinch_remainder / 0.5).trunc() * 0.5;
-                    self.canvas.pinch_remainder -= step;
-                    self.canvas.pending_zoom += step as f32;
-                    self.canvas.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
-                    self.canvas.last_zoom_input = Some(std::time::Instant::now());
+                    let step = (self.space.pinch_remainder / 0.5).trunc() * 0.5;
+                    self.space.pinch_remainder -= step;
+                    self.space.pending_zoom += step as f32;
+                    self.space.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
+                    self.space.last_zoom_input = Some(std::time::Instant::now());
                 }
                 None
             }
             InputEvent::GesturePinchEnd { .. } => {
-                self.canvas.pinch_scale = None;
-                self.canvas.pinch_remainder = 0.0;
+                self.space.pinch_scale = None;
+                self.space.pinch_remainder = 0.0;
                 None
             }
             InputEvent::PointerAxis { event } => {
@@ -177,13 +177,13 @@ impl State {
                     .expect("keyboard was created")
                     .modifier_state();
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                let point = self.canvas_point(location);
+                let point = self.space_point(location);
                 let over_terminal = matches!(
-                    self.canvas.at(point.0, point.1, &self.window_panes),
-                    Some(super::canvas::Target::Terminal(_))
+                    self.space.at(point.0, point.1, &self.window_panes),
+                    Some(super::space::Target::Terminal(_))
                 );
                 let can_swipe = over_terminal
-                    && self.canvas.transition.is_none()
+                    && self.space.transition.is_none()
                     && !modifiers.ctrl
                     && !modifiers.alt
                     && !modifiers.logo
@@ -201,16 +201,16 @@ impl State {
                     return None;
                 }
                 if modifiers.ctrl && vertical != 0.0 {
-                    self.cancel_canvas_camera();
-                    self.canvas.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
+                    self.cancel_space_camera();
+                    self.space.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
                     let zoom = event
                         .amount_v120(Axis::Vertical)
                         .map(|value| -value / 120.0)
                         .unwrap_or(-vertical / 24.0);
-                    self.canvas.pending_zoom += zoom as f32;
-                    self.canvas.last_zoom_input = Some(std::time::Instant::now());
+                    self.space.pending_zoom += zoom as f32;
+                    self.space.last_zoom_input = Some(std::time::Instant::now());
                     return None;
-                } else if matches!(self.canvas.focus, Some(super::canvas::Target::Terminal(_)))
+                } else if matches!(self.space.focus, Some(super::space::Target::Terminal(_)))
                     && vertical != 0.0
                     && self.scroll_terminal(
                         self.pointer_location.unwrap_or((0.0, 0.0)),
@@ -221,7 +221,7 @@ impl State {
                     )
                 {
                     return None;
-                } else if matches!(self.canvas.focus, Some(super::canvas::Target::App(_)))
+                } else if matches!(self.space.focus, Some(super::space::Target::App(_)))
                     && self
                         .surface_at_pointer(self.pointer_location.unwrap_or((0.0, 0.0)))
                         .is_some()
@@ -248,9 +248,9 @@ impl State {
                     pointer.frame(self);
                     return None;
                 } else {
-                    self.cancel_canvas_camera();
-                    let before = (self.canvas.x.floor(), self.canvas.y.floor());
-                    let (cw, ch) = self.canvas_cell_size().unwrap_or((10.0, 10.0));
+                    self.cancel_space_camera();
+                    let before = (self.space.x.floor(), self.space.y.floor());
+                    let (cw, ch) = self.space_cell_size().unwrap_or((10.0, 10.0));
                     let speed = if matches!(
                         event.source(),
                         smithay::backend::input::AxisSource::Finger
@@ -260,14 +260,14 @@ impl State {
                     } else {
                         1.0
                     };
-                    self.canvas.x += horizontal * speed / cw;
-                    self.canvas.y += vertical * speed / ch;
-                    if before == (self.canvas.x.floor(), self.canvas.y.floor()) {
+                    self.space.x += horizontal * speed / cw;
+                    self.space.y += vertical * speed / ch;
+                    if before == (self.space.x.floor(), self.space.y.floor()) {
                         return None;
                     }
                 }
-                if let Err(error) = self.update_canvas_placements(false) {
-                    self.stop_with_error(error.context("move canvas"));
+                if let Err(error) = self.update_space_placements(false) {
+                    self.stop_with_error(error.context("move space"));
                 }
                 self.request_redraw();
                 None
@@ -276,37 +276,37 @@ impl State {
         }
     }
 
-    fn canvas_motion(&mut self, location: (f64, f64), time: u32) {
+    fn space_motion(&mut self, location: (f64, f64), time: u32) {
         let old = self.pointer_location.unwrap_or(location);
         self.set_pointer_location(location);
-        if let Some(drag) = self.canvas.drag.take() {
-            let before = self.canvas_point(old);
-            let after = self.canvas_point(location);
+        if let Some(drag) = self.space.drag.take() {
+            let before = self.space_point(old);
+            let after = self.space_point(location);
             let delta = (after.0 - before.0, after.1 - before.1);
             if (location.0 - old.0).abs() + (location.1 - old.1).abs() > 1.0 {
-                self.canvas.last_blank_click = None;
+                self.space.last_blank_click = None;
             }
             let mut changed = false;
-            self.canvas.drag = Some(match drag {
-                super::canvas::Drag::Pan { button } => {
-                    let before = (self.canvas.x.floor(), self.canvas.y.floor());
-                    self.canvas.x -= delta.0;
-                    self.canvas.y -= delta.1;
-                    changed = before != (self.canvas.x.floor(), self.canvas.y.floor());
-                    super::canvas::Drag::Pan { button }
+            self.space.drag = Some(match drag {
+                super::space::Drag::Pan { button } => {
+                    let before = (self.space.x.floor(), self.space.y.floor());
+                    self.space.x -= delta.0;
+                    self.space.y -= delta.1;
+                    changed = before != (self.space.x.floor(), self.space.y.floor());
+                    super::space::Drag::Pan { button }
                 }
-                super::canvas::Drag::Item {
+                super::space::Drag::Item {
                     target,
                     changed: was_changed,
                 } => {
                     let pane = match &target {
-                        super::canvas::Target::Terminal(id) => Some(*id),
-                        super::canvas::Target::App(surface) => self.window_pane_id(surface),
+                        super::space::Target::Terminal(id) => Some(*id),
+                        super::space::Target::App(surface) => self.window_pane_id(surface),
                     };
-                    for item in &mut self.canvas.items {
+                    for item in &mut self.space.items {
                         let belongs = match &item.target {
-                            super::canvas::Target::Terminal(id) => Some(*id) == pane,
-                            super::canvas::Target::App(surface) => self
+                            super::space::Target::Terminal(id) => Some(*id) == pane,
+                            super::space::Target::App(surface) => self
                                 .window_panes
                                 .iter()
                                 .any(|(s, id)| s == surface && Some(*id) == pane),
@@ -320,15 +320,15 @@ impl State {
                         item.moved = true;
                         changed |= before != (item.x.floor(), item.y.floor());
                     }
-                    super::canvas::Drag::Item {
+                    super::space::Drag::Item {
                         target,
                         changed: was_changed || changed,
                     }
                 }
             });
             if changed {
-                if let Err(error) = self.update_canvas_placements(false) {
-                    self.stop_with_error(error.context("move canvas object"));
+                if let Err(error) = self.update_space_placements(false) {
+                    self.stop_with_error(error.context("move space object"));
                 }
                 self.request_redraw();
             }
