@@ -74,8 +74,10 @@ impl RatatuiSmithay {
 
     /// Sets the color of pixels below the last complete terminal row.
     pub fn set_bottom_margin_color(&mut self, color: [u8; 3]) {
-        self.bottom_margin_color = Some(color);
-        self.needs_full_redraw = true;
+        if self.bottom_margin_color != Some(color) {
+            self.bottom_margin_color = Some(color);
+            self.needs_full_redraw = true;
+        }
     }
 
     /// Resizes the pixel buffer and resets cell history for a full repaint.
