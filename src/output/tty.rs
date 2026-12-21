@@ -654,6 +654,19 @@ impl TtyBackend {
                 .context("upload notification")?,
             ));
         }
+        elements.extend(
+            state
+                .render_layer_elements(
+                    &mut self.renderer,
+                    &self.output,
+                    &[
+                        smithay::wayland::shell::wlr_layer::Layer::Overlay,
+                        smithay::wayland::shell::wlr_layer::Layer::Top,
+                    ],
+                )
+                .into_iter()
+                .map(OutputElement::CursorSurface),
+        );
         // Render elements are front-to-back, so place the terminal first when it is on top.
         if state.terminal_on_top() {
             elements.extend(terminal_element);
@@ -713,6 +726,19 @@ impl TtyBackend {
             }
         }
 
+        elements.extend(
+            state
+                .render_layer_elements(
+                    &mut self.renderer,
+                    &self.output,
+                    &[
+                        smithay::wayland::shell::wlr_layer::Layer::Bottom,
+                        smithay::wayland::shell::wlr_layer::Layer::Background,
+                    ],
+                )
+                .into_iter()
+                .map(OutputElement::CursorSurface),
+        );
         let frame = match self.drm_output.render_frame(
             &mut self.renderer,
             &elements,

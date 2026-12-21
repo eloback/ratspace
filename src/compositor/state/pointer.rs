@@ -364,6 +364,9 @@ impl State {
         &self,
         location: (f64, f64),
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if let Some((surface, origin, _)) = self.layer_at_pointer(location) {
+            return Some((surface, origin));
+        }
         if self.space.visible {
             if !matches!(self.space.focus, Some(super::space::Target::App(_))) {
                 return None;
@@ -452,7 +455,10 @@ impl State {
         } else {
             focus
         };
-        let location = if self.space.visible {
+        let location = if self.space.visible
+            && self.layer_pointer_buttons.is_empty()
+            && self.layer_at_pointer((location.x, location.y)).is_none()
+        {
             self.space
                 .focus
                 .as_ref()

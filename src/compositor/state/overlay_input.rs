@@ -1,7 +1,11 @@
 //! Pointer input for the leader overlay and external layer surfaces.
 
-use smithay::backend::input::{
-    Axis, ButtonState, InputBackend, InputEvent, MouseButton, PointerAxisEvent, PointerButtonEvent,
+use smithay::{
+    backend::input::{
+        Axis, ButtonState, Event, InputBackend, InputEvent, MouseButton, PointerAxisEvent,
+        PointerButtonEvent,
+    },
+    input::pointer::AxisFrame,
 };
 
 use super::State;
@@ -147,5 +151,82 @@ impl State {
             }
             event => Some(event),
         }
+    }
+
+    pub(super) fn process_layer_pointer<I: InputBackend>(
+        &mut self,
+        event: InputEvent<I>,
+    ) -> Option<InputEvent<I>> {
+        match event {
+            InputEvent::PointerButton { event } => {
+                let code = event.button_code();
+                let point = self.pointer_location.unwrap_or((0.0, 0.0));
+                if event.state() == ButtonState::Released
+                    && self.layer_pointer_buttons.remove(&code)
+                {
+                    self.send_layer_button(code, event.state(), Event::time(&event) as u32);
+                    return None;
+                }
+                if event.state() == ButtonState::Pressed {
+                    if let Some((_, _, keyboard)) = self.layer_at_pointer(point) {
+                        if let Some(surface) = keyboard
+                            && self.exclusive_layer().is_none()
+                        {
+                            self.focus_layer(surface);
+                        }
+                        self.send_pointer_motion(point.into(), Event::time(&event) as u32);
+                        self.send_layer_button(code, event.state(), Event::time(&event) as u32);
+                        self.layer_pointer_buttons.insert(code);
+                        return None;
+                    }
+                    if self.exclusive_layer().is_none() {
+                        self.restore_layer_focus();
+                    }
+                }
+                Some(InputEvent::PointerButton { event })
+            }
+            InputEvent::PointerAxis { event } => {
+                let point = self.pointer_location.unwrap_or((0.0, 0.0));
+                if self.layer_at_pointer(point).is_none() {
+                    return Some(InputEvent::PointerAxis { event });
+                }
+                self.send_pointer_motion(point.into(), Event::time(&event) as u32);
+                let mut frame = AxisFrame::new(Event::time(&event) as u32).source(event.source());
+                for axis in [Axis::Horizontal, Axis::Vertical] {
+                    if let Some(value) = event.amount(axis) {
+                        if value == 0.0
+                            && event.source() == smithay::backend::input::AxisSource::Finger
+                        {
+                            frame = frame.stop(axis);
+                        } else if value != 0.0 {
+                            frame = frame.value(axis, value);
+                        }
+                    }
+                    if let Some(value) = event.amount_v120(axis) {
+                        frame = frame.v120(axis, value as i32);
+                    }
+                    frame = frame.relative_direction(axis, event.relative_direction(axis));
+                }
+                let pointer = self.seat.get_pointer().expect("pointer was created");
+                pointer.axis(self, frame);
+                pointer.frame(self);
+                None
+            }
+            event => Some(event),
+        }
+    }
+
+    fn send_layer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        let pointer = self.seat.get_pointer().expect("pointer was created");
+        pointer.button(
+            self,
+            &smithay::input::pointer::ButtonEvent {
+                button,
+                state,
+                time,
+                serial: smithay::utils::SERIAL_COUNTER.next_serial(),
+            },
+        );
+        pointer.frame(self);
     }
 }

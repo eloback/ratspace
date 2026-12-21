@@ -130,6 +130,7 @@ impl State {
         }
 
         let event = self.process_overlay_pointer(event)?;
+        let event = self.process_layer_pointer(event)?;
         let event = if self.space.visible {
             self.process_space_pointer(event)?
         } else {
@@ -245,6 +246,9 @@ impl State {
                     vt_switch = Some(vt);
                     return FilterResult::Intercept(());
                 }
+                if state.exclusive_layer().is_some() {
+                    return FilterResult::Forward;
+                }
                 let key_event = compositor_input::crossterm_key(sym.modified_sym()).map(|key| {
                     let key = compositor_input::apply_caps_lock(
                         key,
@@ -296,7 +300,10 @@ impl State {
                     })
                     .flatten();
 
-                if (state.resize_mode || (state.space.visible && state.space.focus.is_none()))
+                if (state.resize_mode
+                    || (state.layer_focus.is_none()
+                        && state.space.visible
+                        && state.space.focus.is_none()))
                     && action.is_none()
                 {
                     if key_state == KeyState::Pressed {
@@ -305,7 +312,7 @@ impl State {
                     return FilterResult::Intercept(());
                 }
                 // Match compositor bindings before routing keys to the focused app or shell.
-                if state.app_focus.is_some() && action.is_none() {
+                if (state.app_focus.is_some() || state.layer_focus.is_some()) && action.is_none() {
                     return FilterResult::Forward;
                 }
                 if key_state == KeyState::Pressed {
@@ -613,7 +620,13 @@ impl State {
     pub(super) fn set_app_focus(&mut self, surface: Option<WlSurface>) {
         self.shell_key_repeat = None;
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
-        keyboard.set_focus(self, surface.clone(), SERIAL_COUNTER.next_serial());
+        let layer = self.exclusive_layer();
+        self.layer_focus = layer.clone();
+        keyboard.set_focus(
+            self,
+            layer.or_else(|| surface.clone()),
+            SERIAL_COUNTER.next_serial(),
+        );
         if surface.is_some() {
             self.terminal_on_top = false;
         }

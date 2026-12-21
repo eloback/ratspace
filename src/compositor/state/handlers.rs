@@ -75,6 +75,7 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         smithay::backend::renderer::utils::on_commit_buffer_handler::<Self>(surface);
+        self.commit_layer(surface);
         if !smithay::wayland::compositor::is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
@@ -255,8 +256,14 @@ impl XdgShellHandler for State {
         self.request_redraw();
     }
 
-    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {
-        // This step supports top-level windows only; popup surfaces are not mapped yet.
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        if let Err(error) = self.popups.track_popup(surface.into()) {
+            eprintln!("ratspace: cannot track popup: {error}");
+        }
     }
 
     fn grab(
@@ -270,11 +277,15 @@ impl XdgShellHandler for State {
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
-        // Popup repositioning is outside this keyboard-only milestone.
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        surface.send_repositioned(token);
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {

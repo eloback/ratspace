@@ -32,6 +32,7 @@ smithay::backend::renderer::element::render_elements! {
     OutputElement<=GlesRenderer>;
     Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
     Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<GlesRenderer>>,
+    Layer=smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<GlesRenderer>,
 }
 
 const OUTPUT_NAME: &str = env!("CARGO_PKG_NAME");
@@ -329,6 +330,19 @@ impl WinitOutput {
                     .context("upload notification")?,
                 ));
             }
+            elements.extend(
+                state
+                    .render_layer_elements(
+                        renderer,
+                        output,
+                        &[
+                            smithay::wayland::shell::wlr_layer::Layer::Overlay,
+                            smithay::wayland::shell::wlr_layer::Layer::Top,
+                        ],
+                    )
+                    .into_iter()
+                    .map(OutputElement::Layer),
+            );
             // Render elements are front-to-back, so place the terminal first when it is on top.
             if state.terminal_on_top() {
                 elements.extend(terminal_element);
@@ -387,6 +401,19 @@ impl WinitOutput {
                     elements.push(old_terminal);
                 }
             }
+            elements.extend(
+                state
+                    .render_layer_elements(
+                        renderer,
+                        output,
+                        &[
+                            smithay::wayland::shell::wlr_layer::Layer::Bottom,
+                            smithay::wayland::shell::wlr_layer::Layer::Background,
+                        ],
+                    )
+                    .into_iter()
+                    .map(OutputElement::Layer),
+            );
             let rendered = damage_tracker
                 .render_output(
                     renderer,

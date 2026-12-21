@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     backend::renderer::element::memory::MemoryRenderBuffer,
-    desktop::{Space, Window},
+    desktop::{PopupManager, Space, Window},
     input::{Seat, SeatState},
     output::Output,
     reexports::{
@@ -21,9 +21,14 @@ use smithay::{
     },
     utils::{Logical, Size},
     wayland::{
-        compositor::CompositorState, dmabuf::DmabufState, output::OutputManagerState,
-        selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
-        socket::ListeningSocketSource, viewporter::ViewporterState,
+        compositor::CompositorState,
+        dmabuf::DmabufState,
+        output::OutputManagerState,
+        selection::data_device::DataDeviceState,
+        shell::{wlr_layer::WlrLayerShellState, xdg::XdgShellState},
+        shm::ShmState,
+        socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
@@ -37,6 +42,7 @@ use super::{input as compositor_input, pane_style::PaneStyle, renderer::Terminal
 mod bar;
 mod focus;
 mod handlers;
+mod layer_shell;
 mod overlay_input;
 mod pane_geometry;
 mod panes;
@@ -89,6 +95,10 @@ pub(crate) struct State {
     seat: Seat<State>,
     /// XDG shell global used by native Wayland application windows.
     xdg_shell_state: XdgShellState,
+    layer_shell_state: WlrLayerShellState,
+    popups: PopupManager,
+    layer_focus: Option<WlSurface>,
+    layer_pointer_buttons: HashSet<u32>,
     overlay_pointer_buttons: HashSet<u32>,
     /// Keeps the wp_viewporter global alive for the display lifetime.
     _viewporter_state: ViewporterState,
@@ -311,6 +321,7 @@ impl State {
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
+        let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
 
         let mut seat_state = SeatState::new();
@@ -366,6 +377,10 @@ impl State {
             seat_state,
             seat,
             xdg_shell_state,
+            layer_shell_state,
+            popups: PopupManager::default(),
+            layer_focus: None,
+            layer_pointer_buttons: HashSet::new(),
             overlay_pointer_buttons: HashSet::new(),
             _viewporter_state: viewporter_state,
             desktop: Space::default(),
@@ -466,6 +481,7 @@ impl State {
                 None,
             );
         }
+        self.arrange_layers();
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.resize(self.output_size.0, self.output_size.1);
             if let Some(splash) = &self.splash {
@@ -713,6 +729,17 @@ impl State {
 
     /// Completes frame callbacks and flushes Wayland clients after presenting output.
     pub(crate) fn send_frame_callbacks(&mut self, output: &Output) {
+        {
+            let map = smithay::desktop::layer_map_for_output(output);
+            for layer in map.layers() {
+                layer.send_frame(
+                    output,
+                    self.start_time.elapsed(),
+                    Some(Duration::ZERO),
+                    |_, _| Some(output.clone()),
+                );
+            }
+        }
         for window in self.desktop.elements() {
             window.send_frame(
                 output,
@@ -733,6 +760,7 @@ impl State {
             );
         }
         self.desktop.refresh();
+        self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
     }
 
