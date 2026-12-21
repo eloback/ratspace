@@ -39,6 +39,49 @@ pub(crate) struct Config {
     /// Shared leader and view-specific shortcuts.
     #[serde(default)]
     pub(crate) bindings: Option<BindingsConfig>,
+    /// Command providing status blocks for the leader overlay.
+    #[serde(default)]
+    pub(crate) bar: BarConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub(crate) struct BarConfig {
+    /// An empty command disables the status provider.
+    pub(crate) command: Vec<String>,
+    /// Screen edge used by the overlay.
+    pub(crate) position: BarPosition,
+    /// Font size in pixels; defaults to the terminal font size.
+    pub(crate) font_size: Option<f32>,
+    /// Choose between status-provider colors and the bar theme.
+    pub(crate) status_colors: StatusColors,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum StatusColors {
+    #[default]
+    Theme,
+    Provider,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum BarPosition {
+    Top,
+    #[default]
+    Bottom,
+}
+
+impl Default for BarConfig {
+    fn default() -> Self {
+        Self {
+            command: vec!["i3status".into()],
+            position: BarPosition::default(),
+            font_size: None,
+            status_colors: StatusColors::default(),
+        }
+    }
 }
 
 /// Cursor and pointer settings for the TTY backend.
@@ -136,6 +179,9 @@ pub(crate) struct ThemeConfig {
     pub(crate) normal: AnsiColors,
     /// Bright ANSI colors.
     pub(crate) bright: AnsiColors,
+    /// Colors for workspace indicators, notices, and status blocks.
+    #[serde(default)]
+    pub(crate) bar: UiThemeConfig,
     #[serde(default)]
     pub(crate) ui: UiThemeConfig,
     #[serde(default)]

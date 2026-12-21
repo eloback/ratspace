@@ -28,14 +28,16 @@ use smithay::{
 };
 
 use crate::{
-    config::Config,
+    config::{BarPosition, Config},
     multiplexer::{Multiplexer, PaneId},
 };
 
-use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer};
+use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
 
+mod bar;
 mod focus;
 mod handlers;
+mod overlay_input;
 mod pane_geometry;
 mod panes;
 mod pointer;
@@ -87,6 +89,7 @@ pub(crate) struct State {
     seat: Seat<State>,
     /// XDG shell global used by native Wayland application windows.
     xdg_shell_state: XdgShellState,
+    overlay_pointer_buttons: HashSet<u32>,
     /// Keeps the wp_viewporter global alive for the display lifetime.
     _viewporter_state: ViewporterState,
     /// Surface space containing application windows above the terminal.
@@ -113,7 +116,6 @@ pub(crate) struct State {
     /// Floating pane geometry preview following the pointer during a drag.
     drag_preview_area: Option<ratatui::layout::Rect>,
     /// A tab indicator press is consumed until its matching release.
-    mouse_tab_press: bool,
     /// Active pane geometry transitions, keyed by stable pane ID.
     pane_animations: FxHashMap<PaneId, PaneTransition>,
     /// Last rendered animation frame, to avoid repainting above display refresh rates.
@@ -145,8 +147,14 @@ pub(crate) struct State {
     /// Modifier held with the mouse to drag a pane.
     mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
+    bar_key: Option<(smithay::backend::input::Keycode, KeyModifiers)>,
+    bar_animation: bar::BarAnimation,
     tab_notice: Option<Instant>,
     notice: Option<(Instant, &'static str)>,
+    bar_position: BarPosition,
+    status_provider: Option<status::Provider>,
+    status_blocks: Vec<status::Block>,
+    status_ready_at: Option<Instant>,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
     /// Environment variables passed to every shell pane.
@@ -242,6 +250,61 @@ impl State {
         let mouse_drag_leader = compositor_input::parse_modifiers(leader)
             .context("load multiplexer mouse-drag leader")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
+        let status_provider = match status::Provider::spawn(&config.bar.command) {
+            Ok(Some((provider, channel))) => {
+                event_loop
+                    .handle()
+                    .insert_source(channel, |event, _, state| match event {
+                        smithay::reexports::calloop::channel::Event::Msg(
+                            status::Event::Header(clicks),
+                        ) => {
+                            if let Some(provider) = &mut state.status_provider {
+                                provider.enable_clicks(clicks);
+                            }
+                        }
+                        smithay::reexports::calloop::channel::Event::Msg(
+                            status::Event::Blocks(blocks),
+                        ) => {
+                            if state.status_blocks != blocks {
+                                if blocks.is_empty() {
+                                    state.status_ready_at = None;
+                                } else if state.status_blocks.is_empty() {
+                                    state.status_ready_at = Some(Instant::now());
+                                }
+                                state.status_blocks = blocks;
+                                if state.bar_status_requested() {
+                                    if let Err(error) = state.redraw_terminal() {
+                                        state.stop_with_error(error);
+                                    }
+                                    state.request_redraw();
+                                }
+                            }
+                        }
+                        smithay::reexports::calloop::channel::Event::Msg(status::Event::End(
+                            error,
+                        )) => {
+                            eprintln!("ratspace: {error}");
+                            state.status_provider = None;
+                            state.status_blocks.clear();
+                            state.status_ready_at = None;
+                            if state.bar_status_requested() {
+                                if let Err(error) = state.redraw_terminal() {
+                                    state.stop_with_error(error);
+                                }
+                                state.request_redraw();
+                            }
+                        }
+                        smithay::reexports::calloop::channel::Event::Closed => {}
+                    })
+                    .map_err(|error| anyhow!("watch status command: {error:?}"))?;
+                Some(provider)
+            }
+            Ok(None) => None,
+            Err(error) => {
+                eprintln!("ratspace: {error:#}");
+                None
+            }
+        };
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
@@ -303,6 +366,7 @@ impl State {
             seat_state,
             seat,
             xdg_shell_state,
+            overlay_pointer_buttons: HashSet::new(),
             _viewporter_state: viewporter_state,
             desktop: Space::default(),
             window_panes: Vec::new(),
@@ -319,7 +383,6 @@ impl State {
             resize_drag: None,
             drag_target_pane: None,
             drag_preview_area: None,
-            mouse_tab_press: false,
             pane_animations: FxHashMap::default(),
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
@@ -337,8 +400,14 @@ impl State {
             resize_repeat: None,
             mouse_drag_leader,
             leader_pressed_at: None,
+            bar_key: None,
+            bar_animation: bar::BarAnimation::default(),
             tab_notice: None,
             notice: None,
+            bar_position: config.bar.position,
+            status_provider,
+            status_blocks: Vec::new(),
+            status_ready_at: None,
             pane_style,
             environment: config.env.clone(),
             multiplexer: None,
@@ -386,7 +455,6 @@ impl State {
         self.resize_drag = None;
         self.drag_target_pane = None;
         self.drag_preview_area = None;
-        self.mouse_tab_press = false;
         if let Some(output) = &self.output {
             output.change_current_state(
                 Some(smithay::output::Mode {
@@ -597,26 +665,20 @@ impl State {
         )
     }
 
+    /// Vertical origin of a bar element in physical output pixels.
+    pub(crate) fn bar_y(&self, height: usize) -> f64 {
+        match self.bar_position {
+            BarPosition::Top => 0.0,
+            BarPosition::Bottom => (f64::from(self.output_size.1) - height as f64).max(0.0),
+        }
+    }
+
     /// The workspace overlay, its physical size, and fade-in opacity.
     pub(crate) fn tab_overlay(&self) -> Option<(&MemoryRenderBuffer, (usize, usize), f32)> {
-        let opacity = [
-            self.leader_pressed_at
-                .map(|start| (start.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0)),
-            self.notice.map(|(start, _)| {
-                if self.resize_mode {
-                    (start.elapsed().as_secs_f32() / 0.16).min(1.0)
-                } else {
-                    notice_opacity(start)
-                }
-            }),
-            self.tab_notice.map(notice_opacity),
-        ]
-        .into_iter()
-        .flatten()
-        .reduce(f32::max)?;
+        let opacity = self.bar_opacities_at(Instant::now()).0;
         let renderer = self.terminal_renderer.as_ref()?;
         let (buffer, size) = renderer.tab_pixels();
-        (size.0 > 0).then_some((buffer, size, opacity))
+        (size.0 > 0 && opacity > 0.0).then_some((buffer, size, opacity))
     }
 
     /// Notice buffer, physical size, horizontal source offset, and opacity.
@@ -631,6 +693,15 @@ impl State {
             notice_opacity(started)
         };
         (size.0 > 0).then_some((buffer, size, offset, opacity))
+    }
+
+    /// Status blocks fade in while the configured gesture is held.
+    pub(crate) fn status_overlay(
+        &self,
+    ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
+        let opacity = self.bar_opacities_at(Instant::now()).1;
+        let (buffer, size, offset) = self.terminal_renderer.as_ref()?.status_pixels();
+        (size.0 > 0 && opacity > 0.0).then_some((buffer, size, offset, opacity))
     }
 
     /// Returns the logical size of an output mapped into the compositor space.

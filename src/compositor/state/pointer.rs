@@ -181,21 +181,7 @@ impl State {
                             .mouse_drag_leader
                             .contains(crossterm::event::KeyModifiers::SUPER)
                             || modifiers.logo);
-                    if event.state() == ButtonState::Released && self.mouse_tab_press {
-                        self.mouse_tab_press = false;
-                        return None;
-                    }
                     if event.state() == ButtonState::Released && self.resize_drag.take().is_some() {
-                        return None;
-                    }
-                    if event.state() == ButtonState::Pressed
-                        && leader_down
-                        && let Some(tab) = self.tab_at_pointer(location)
-                    {
-                        self.mouse_tab_press = true;
-                        if let Err(error) = self.select_tab(tab) {
-                            self.stop_with_error(error.context("select multiplexer tab"));
-                        }
                         return None;
                     }
                     match event.state() {

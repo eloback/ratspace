@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::{KeyCode, KeyModifiers, ModifierKeyCode};
 use smithay::input::keyboard::{Keysym, keysyms};
 
 use crate::{config::MultiplexerBinding, multiplexer::MultiplexerAction};
@@ -110,6 +110,10 @@ fn parse_key(key: &str) -> Option<KeyCode> {
         "insert" => KeyCode::Insert,
         "delete" => KeyCode::Delete,
         "space" => KeyCode::Char(' '),
+        "shift" => KeyCode::Modifier(ModifierKeyCode::LeftShift),
+        "ctrl" | "control" => KeyCode::Modifier(ModifierKeyCode::LeftControl),
+        "alt" => KeyCode::Modifier(ModifierKeyCode::LeftAlt),
+        "super" => KeyCode::Modifier(ModifierKeyCode::LeftSuper),
         _ => {
             let mut chars = key.chars();
             let character = chars.next()?;
@@ -160,6 +164,16 @@ pub(super) fn crossterm_key(sym: Keysym) -> Option<KeyCode> {
         keysyms::KEY_F1..=keysyms::KEY_F35 => KeyCode::F((raw - keysyms::KEY_F1 + 1) as u8),
         _ => KeyCode::Char(sym.key_char()?),
     })
+}
+
+pub(super) fn key_modifier(key: KeyCode) -> Option<KeyModifiers> {
+    match key {
+        KeyCode::Modifier(ModifierKeyCode::LeftShift) => Some(KeyModifiers::SHIFT),
+        KeyCode::Modifier(ModifierKeyCode::LeftControl) => Some(KeyModifiers::CONTROL),
+        KeyCode::Modifier(ModifierKeyCode::LeftAlt) => Some(KeyModifiers::ALT),
+        KeyCode::Modifier(ModifierKeyCode::LeftSuper) => Some(KeyModifiers::SUPER),
+        _ => None,
+    }
 }
 
 /// Applies Caps Lock to an ASCII letter, including Shift+Caps Lock inversion.

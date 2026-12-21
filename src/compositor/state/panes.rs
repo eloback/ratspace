@@ -96,33 +96,17 @@ impl State {
         if let Some(action) = resize {
             self.resize_focused(action)?;
         }
-        if self
-            .leader_pressed_at
-            .is_some_and(|start| start.elapsed().as_millis() < 180)
-        {
-            self.request_redraw();
-        }
+        self.animate_bar(now);
         if let Some((started, _)) = self.notice {
             let elapsed = started.elapsed();
             if elapsed >= std::time::Duration::from_millis(1800) && !self.resize_mode {
                 self.notice = None;
-                if self.leader_pressed_at.is_some() || self.tab_notice.is_some() {
+                if self.leader_pressed_at.is_some() {
                     self.redraw_terminal()?;
                 }
                 self.request_redraw();
             } else if elapsed < std::time::Duration::from_millis(160)
                 || (!self.resize_mode && elapsed >= std::time::Duration::from_millis(1400))
-            {
-                self.request_redraw();
-            }
-        }
-        if let Some(started) = self.tab_notice {
-            let elapsed = started.elapsed();
-            if elapsed >= std::time::Duration::from_millis(1800) {
-                self.tab_notice = None;
-                self.request_redraw();
-            } else if elapsed < std::time::Duration::from_millis(160)
-                || elapsed >= std::time::Duration::from_millis(1400)
             {
                 self.request_redraw();
             }
@@ -291,6 +275,8 @@ impl State {
             return Ok(());
         };
         if self.leader_pressed_at.is_some() || self.notice.is_some() || self.tab_notice.is_some() {
+            let show_status = self.bar_status_requested()
+                || self.bar_opacities_at(std::time::Instant::now()).1 > 0.0;
             let tabs: Vec<_> = multiplexer
                 .tabs()
                 .map(|(index, name)| (index, name.to_owned()))
@@ -303,6 +289,11 @@ impl State {
                     multiplexer.active_tab_index(),
                     self.output_size.0,
                     self.notice.map(|(_, label)| label),
+                    if show_status {
+                        &self.status_blocks
+                    } else {
+                        &[]
+                    },
                 )?;
         }
         if self.space.visible {
@@ -439,9 +430,14 @@ impl State {
     pub(super) fn tab_at_pointer(&self, location: (f64, f64)) -> Option<usize> {
         let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
-        let (_, (_, height), _) = self.tab_overlay()?;
+        let (_, (_, height), opacity) = self.tab_overlay()?;
         let scale = output.current_scale().fractional_scale();
-        if location.1 * scale < f64::from(self.output_size.1) - height as f64 {
+        let y = location.1 * scale;
+        let top = self.animated_bar_y(height, opacity);
+        if location.0 < 0.0
+            || y < top
+            || y >= (top + height as f64).min(f64::from(self.output_size.1))
+        {
             return None;
         }
         let cell_width = self.terminal_renderer.as_ref()?.tab_cell_width();

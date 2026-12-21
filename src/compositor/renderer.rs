@@ -6,7 +6,7 @@ use ratatui_smithay::RatatuiSmithay;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 use crate::{
-    config::{FontConfig, ThemeConfig},
+    config::{BarConfig, FontConfig, StatusColors, ThemeConfig, UiThemeConfig},
     multiplexer::{Multiplexer, PaneId},
     terminal::{Terminal, buffer::Buffer},
 };
@@ -198,13 +198,41 @@ struct UiPalette {
     space_background: [u8; 3],
 }
 
+fn color(value: &str) -> Result<Color> {
+    value
+        .parse()
+        .with_context(|| format!("invalid color {value}"))
+}
+
+struct BarPalette {
+    text: Color,
+    muted: Color,
+    active: Color,
+    selected: Color,
+    inactive: Color,
+}
+
+#[derive(Default)]
+struct StatusWidth {
+    name: Option<String>,
+    instance: Option<String>,
+    columns: u16,
+}
+
+impl BarPalette {
+    fn new(colors: &UiThemeConfig) -> Result<Self> {
+        Ok(Self {
+            text: color(&colors.text).context("invalid theme.bar.text")?,
+            muted: color(&colors.muted).context("invalid theme.bar.muted")?,
+            active: color(&colors.active).context("invalid theme.bar.active")?,
+            selected: color(&colors.selected).context("invalid theme.bar.selected")?,
+            inactive: color(&colors.inactive).context("invalid theme.bar.inactive")?,
+        })
+    }
+}
+
 impl UiPalette {
     fn new(theme: &ThemeConfig) -> Result<Self> {
-        fn color(value: &str) -> Result<Color> {
-            value
-                .parse()
-                .with_context(|| format!("invalid theme color {value}"))
-        }
         fn rgb(value: &str) -> Result<[u8; 3]> {
             let Color::Rgb(r, g, b) = color(value)? else {
                 bail!("star color must be a hex RGB color: {value}")
@@ -234,13 +262,25 @@ pub(super) struct TerminalRenderer {
     tab_renderer: RatatuiSmithay,
     splash_renderer: Option<RatatuiSmithay>,
     font_family: String,
-    tab_cache: Option<(Vec<(usize, String)>, usize, i32, Option<&'static str>)>,
+    tab_cache: Option<(
+        Vec<(usize, String)>,
+        usize,
+        i32,
+        Option<&'static str>,
+        Vec<super::status::Block>,
+    )>,
     tab_width: usize,
     tab_budget: u16,
     notice_width: usize,
+    status_start: usize,
+    status_width: usize,
+    status_hits: Vec<(usize, u16, u16)>,
+    status_widths: Vec<StatusWidth>,
+    status_colors: StatusColors,
     cells: RatatuiBuffer,
     palette: Palette,
     ui: UiPalette,
+    bar: BarPalette,
     pane_style: PaneStyle,
     font_size: f32,
     default_font_size: f32,
@@ -478,11 +518,13 @@ impl TerminalRenderer {
         width: i32,
         height: i32,
         font: &FontConfig,
+        bar: &BarConfig,
         theme: &ThemeConfig,
         pane_style: PaneStyle,
     ) -> Result<Self> {
         let palette = Palette::new(theme)?;
         let ui = UiPalette::new(theme)?;
+        let bar_palette = BarPalette::new(&theme.bar)?;
         let mut renderer = RatatuiSmithay::new(
             width,
             height,
@@ -495,11 +537,12 @@ impl TerminalRenderer {
         let tab_renderer = RatatuiSmithay::new(
             width,
             height,
-            font.size,
+            bar.font_size.unwrap_or(font.size),
             &font.family,
             palette.foreground_rgb(),
             palette.background_rgb(),
-        )?;
+        )
+        .context("initialize bar font")?;
         let cells = RatatuiBuffer::empty(Self::area(&renderer));
 
         Ok(Self {
@@ -511,9 +554,15 @@ impl TerminalRenderer {
             tab_width: 0,
             tab_budget: 0,
             notice_width: 0,
+            status_start: 0,
+            status_width: 0,
+            status_hits: Vec::new(),
+            status_widths: Vec::new(),
+            status_colors: bar.status_colors,
             cells,
             palette,
             ui,
+            bar: bar_palette,
             pane_style,
             font_size: font.size,
             default_font_size: font.size,
@@ -668,20 +717,20 @@ impl TerminalRenderer {
         active: usize,
         output_width: i32,
         notice: Option<&'static str>,
+        status: &[super::status::Block],
     ) -> Result<()> {
-        if self
-            .tab_cache
-            .as_ref()
-            .is_some_and(|(old_tabs, old_active, old_width, old_notice)| {
+        if self.tab_cache.as_ref().is_some_and(
+            |(old_tabs, old_active, old_width, old_notice, old_status)| {
                 old_tabs == tabs
                     && *old_active == active
                     && *old_width == output_width
                     && *old_notice == notice
-            })
-        {
+                    && old_status == status
+            },
+        ) {
             return Ok(());
         }
-        self.tab_cache = Some((tabs.to_vec(), active, output_width, notice));
+        self.tab_cache = Some((tabs.to_vec(), active, output_width, notice, status.to_vec()));
         let (cell_width, cell_height) = self.tab_renderer.cell_pixel_size();
         let max_cols = (output_width.max(1) as usize / cell_width).min(u16::MAX as usize) as u16;
         let label = notice.map(|label| format!(" {label} "));
@@ -694,9 +743,66 @@ impl TerminalRenderer {
         self.tab_budget = max_cols.saturating_sub(label_cols);
         let positions = tab_positions(tabs, active, self.tab_budget);
         let tab_cols = positions.last().map_or(0, |(_, x, width)| x + width);
-        let cols = tab_cols.saturating_add(label_cols).max(1);
+        if !status.is_empty() {
+            self.status_widths
+                .resize_with(status.len(), StatusWidth::default);
+            for (index, block) in status.iter().enumerate() {
+                let width = &mut self.status_widths[index];
+                if width.name != block.name || width.instance != block.instance {
+                    *width = StatusWidth {
+                        name: block.name.clone(),
+                        instance: block.instance.clone(),
+                        columns: 0,
+                    };
+                }
+                if !block.full_text.is_empty() {
+                    // Reserve a spare cell, while preventing one unusually long value
+                    // from permanently occupying the whole status area.
+                    let columns = ratatui::text::Line::from(block.full_text.as_str())
+                        .width()
+                        .saturating_add(3)
+                        .min(usize::from((max_cols / 2).max(8)))
+                        as u16;
+                    width.columns = width.columns.max(columns);
+                }
+            }
+        }
+        let mut available = max_cols.saturating_sub(tab_cols.saturating_add(label_cols));
+        let mut selected = Vec::new();
+        for (index, block) in status.iter().enumerate().rev() {
+            if block.full_text.is_empty() {
+                continue;
+            }
+            if available < 3 {
+                break;
+            }
+            let full = ratatui::text::Line::from(block.full_text.as_str()).width();
+            let text = if full.saturating_add(2) > usize::from(available) {
+                block.short_text.as_deref().unwrap_or(&block.full_text)
+            } else {
+                &block.full_text
+            };
+            let current_width = full.saturating_add(2).min(u16::MAX as usize) as u16;
+            let width = self.status_widths[index]
+                .columns
+                .max(current_width)
+                .min(available);
+            selected.push((index, text, width));
+            available -= width;
+        }
+        selected.reverse();
+        let status_cols: u16 = selected.iter().map(|(_, _, width)| *width).sum();
+        let status_start = max_cols.saturating_sub(status_cols);
+        let cols = if status_cols > 0 {
+            max_cols
+        } else {
+            tab_cols.saturating_add(label_cols).max(1)
+        };
         self.tab_width = usize::from(tab_cols) * cell_width;
         self.notice_width = usize::from(label_cols) * cell_width;
+        self.status_start = usize::from(status_start) * cell_width;
+        self.status_width = usize::from(status_cols) * cell_width;
+        self.status_hits.clear();
         self.tab_renderer
             .resize((usize::from(cols) * cell_width) as i32, cell_height as i32);
         let mut cells = RatatuiBuffer::empty(Self::area(&self.tab_renderer));
@@ -706,11 +812,11 @@ impl TerminalRenderer {
             };
             let style = if index == active {
                 Style::default()
-                    .fg(self.ui.text)
-                    .bg(self.ui.active)
+                    .fg(self.bar.text)
+                    .bg(self.bar.active)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(self.ui.muted).bg(self.ui.inactive)
+                Style::default().fg(self.bar.muted).bg(self.bar.inactive)
             };
             cells.set_stringn(start, 0, format!(" {name} "), usize::from(width), style);
         }
@@ -720,10 +826,65 @@ impl TerminalRenderer {
                 0,
                 label,
                 usize::from(label_cols),
-                Style::default().fg(self.ui.text).bg(self.ui.selected),
+                Style::default().fg(self.bar.text).bg(self.bar.selected),
             );
         }
+        let mut x = status_start;
+        let count = selected.len();
+        for (position, (index, text, width)) in selected.into_iter().enumerate() {
+            let block = &status[index];
+            let provider_colors =
+                matches!(self.status_colors, StatusColors::Provider) || block.urgent;
+            let fg = provider_colors
+                .then(|| {
+                    block
+                        .color
+                        .as_deref()
+                        .and_then(|color| color.parse::<Color>().ok())
+                })
+                .flatten()
+                .unwrap_or(self.bar.text);
+            let bg = provider_colors
+                .then(|| {
+                    block
+                        .background
+                        .as_deref()
+                        .and_then(|color| color.parse::<Color>().ok())
+                })
+                .flatten()
+                .unwrap_or(self.bar.inactive);
+            let style = Style::default().fg(fg).bg(bg);
+            cells.set_style(Rect::new(x, 0, width, 1), style);
+            cells.set_stringn(x, 0, format!(" {text} "), usize::from(width), style);
+            if position + 1 < count && block.separator && width > 0 {
+                cells.set_stringn(x + width - 1, 0, "│", 1, style.fg(self.bar.muted));
+            }
+            if block.urgent {
+                cells.set_style(
+                    Rect::new(x, 0, width, 1),
+                    style.add_modifier(Modifier::BOLD),
+                );
+            }
+            self.status_hits.push((index, x - status_start, width));
+            x = x.saturating_add(width);
+        }
         self.tab_renderer.draw(&cells, &[0], None)
+    }
+
+    pub(super) fn status_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {
+        let (_, height) = self.tab_renderer.cell_pixel_size();
+        (
+            self.tab_renderer.pixels(),
+            (self.status_width, height),
+            self.status_start,
+        )
+    }
+
+    pub(super) fn status_hit(&self, column: u16) -> Option<(usize, u16, u16)> {
+        self.status_hits
+            .iter()
+            .copied()
+            .find(|(_, start, width)| column >= *start && column < start.saturating_add(*width))
     }
 
     pub(super) fn tab_budget(&self) -> u16 {

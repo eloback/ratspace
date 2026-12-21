@@ -3,6 +3,7 @@ mod palette;
 mod pane_style;
 mod renderer;
 pub(crate) mod state;
+mod status;
 
 use std::time::Duration;
 
@@ -71,6 +72,7 @@ impl Compositor {
             width,
             height,
             &config.font,
+            &config.bar,
             &config.theme,
             state.pane_style,
         )?);

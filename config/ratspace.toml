@@ -15,11 +15,18 @@ mouse_acceleration = 0.0
 [env]
 TERM = "xterm-256color"
 
+[bar]
+command = ["i3status"]
+position = "top" # top or bottom
+font_size = 22.0
+status_colors = "provider" # theme or provider
+
 [bindings]
 leader = "alt"
 
 [bindings.multiplexer]
 keys = [
+  { key = "Shift", action = "ShowBar" },
   { key = "n", action = "NewPane" },
   { key = "t", action = "NewTab" },
   { key = "]", action = "NextTab" },
@@ -83,6 +90,13 @@ inactive_border_color = "#465363"
 [theme]
 foreground = "#d6deeb"
 background = "#111827"
+
+[theme.bar]
+text = "#cbd5e1"
+muted = "#8a9aaa"
+active = "#27384d"
+selected = "#273344"
+inactive = "#1b2534"
 
 [theme.ui]
 text = "#cbd5e1"

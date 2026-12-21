@@ -258,10 +258,6 @@ impl WinitOutput {
                 None
             };
             if let Some((pixels, (width, height), opacity)) = state.tab_overlay() {
-                let physical = output
-                    .current_mode()
-                    .context("output has no current mode")?
-                    .size;
                 let scale = output.current_scale().fractional_scale();
                 let size = (
                     (width as f64 / scale).ceil() as i32,
@@ -270,7 +266,7 @@ impl WinitOutput {
                 elements.push(OutputElement::Terminal(
                     MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
-                        (0.0, f64::from(physical.h) - height as f64),
+                        (0.0, state.animated_bar_y(height, opacity)),
                         pixels,
                         Some(opacity),
                         Some(smithay::utils::Rectangle::from_size(
@@ -282,7 +278,7 @@ impl WinitOutput {
                     .context("upload workspace overlay")?,
                 ));
             }
-            if let Some((pixels, (width, height), offset, opacity)) = state.notice_overlay() {
+            if let Some((pixels, (width, height), offset, opacity)) = state.status_overlay() {
                 let physical = output
                     .current_mode()
                     .context("output has no current mode")?
@@ -295,7 +291,32 @@ impl WinitOutput {
                 elements.push(OutputElement::Terminal(
                     MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
-                        (offset as f64, f64::from(physical.h) - height as f64),
+                        (
+                            f64::from(physical.w) - width as f64,
+                            state.animated_bar_y(height, opacity),
+                        ),
+                        pixels,
+                        Some(opacity),
+                        Some(Rectangle::new(
+                            (offset as f64, 0.0).into(),
+                            (width as f64, height as f64).into(),
+                        )),
+                        Some(size.into()),
+                        Kind::Unspecified,
+                    )
+                    .context("upload status overlay")?,
+                ));
+            }
+            if let Some((pixels, (width, height), offset, opacity)) = state.notice_overlay() {
+                let scale = output.current_scale().fractional_scale();
+                let size = (
+                    (width as f64 / scale).ceil() as i32,
+                    (height as f64 / scale).ceil() as i32,
+                );
+                elements.push(OutputElement::Terminal(
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        (offset as f64, state.animated_bar_y(height, opacity)),
                         pixels,
                         Some(opacity),
                         Some(smithay::utils::Rectangle::new(

@@ -129,6 +129,7 @@ impl State {
             self.dismiss_splash();
         }
 
+        let event = self.process_overlay_pointer(event)?;
         let event = if self.space.visible {
             self.process_space_pointer(event)?
         } else {
@@ -154,17 +155,63 @@ impl State {
             time,
             |state, modifiers, sym| {
                 let leader = state.mouse_drag_leader;
-                let down = (!leader.contains(crossterm::event::KeyModifiers::CONTROL)
-                    || modifiers.ctrl)
-                    && (!leader.contains(crossterm::event::KeyModifiers::ALT) || modifiers.alt)
-                    && (!leader.contains(crossterm::event::KeyModifiers::SHIFT) || modifiers.shift)
-                    && (!leader.contains(crossterm::event::KeyModifiers::SUPER) || modifiers.logo);
-                if down != state.leader_pressed_at.is_some() {
-                    state.leader_pressed_at = down.then(std::time::Instant::now);
+                let mut held = crossterm::event::KeyModifiers::empty();
+                if modifiers.ctrl {
+                    held |= crossterm::event::KeyModifiers::CONTROL;
+                }
+                if modifiers.alt {
+                    held |= crossterm::event::KeyModifiers::ALT;
+                }
+                if modifiers.shift {
+                    held |= crossterm::event::KeyModifiers::SHIFT;
+                }
+                if modifiers.logo {
+                    held |= crossterm::event::KeyModifiers::SUPER;
+                }
+                let down = held.contains(leader);
+                let was_down = state.leader_pressed_at.is_some();
+                if key_state == KeyState::Released
+                    && state.bar_key.is_some_and(|(key, _)| key == key_code)
+                {
+                    state.bar_key = None;
+                }
+                let mut bar_key_pressed = false;
+                if key_state == KeyState::Pressed {
+                    let key = sym
+                        .raw_latin_sym_or_raw_current_sym()
+                        .and_then(compositor_input::crossterm_key);
+                    if let Some(binding) = state.multiplexer_bindings.iter().find(|binding| {
+                        binding.action == MultiplexerAction::ShowBar
+                            && compositor_input::key_modifier(binding.key).is_none()
+                            && Some(binding.key) == key
+                            && held.contains(binding.modifiers)
+                    }) {
+                        state.bar_key = Some((key_code, binding.modifiers));
+                        bar_key_pressed = true;
+                    }
+                }
+                let show_status = state.multiplexer_bindings.iter().any(|binding| {
+                    binding.action == MultiplexerAction::ShowBar
+                        && compositor_input::key_modifier(binding.key)
+                            .is_some_and(|modifier| held.contains(binding.modifiers | modifier))
+                }) || state
+                    .bar_key
+                    .is_some_and(|(_, required)| held.contains(required));
+                let leader_changed = down != was_down;
+                let status_changed = state.set_bar_status(show_status);
+                if leader_changed {
+                    state.set_leader_down(down);
+                }
+                if leader_changed || status_changed {
                     if let Err(error) = state.redraw_terminal() {
                         state.stop_with_error(error);
                     }
                     state.request_redraw();
+                }
+                if bar_key_pressed {
+                    state.suppressed_keys.insert(key_code);
+                    state.shell_key_repeat = None;
+                    return FilterResult::Intercept(());
                 }
                 // Consume the release for any shortcut press intercepted earlier.
                 if key_state == KeyState::Released
