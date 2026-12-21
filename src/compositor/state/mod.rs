@@ -188,6 +188,11 @@ fn notice_opacity(start: Instant) -> f32 {
         .clamp(0.0, 1.0)
 }
 
+fn notice_overlay_opacity(start: Instant, now: Instant, resizing: bool, tabs: f32) -> f32 {
+    let fade_in = (now.saturating_duration_since(start).as_secs_f32() / 0.16).min(1.0);
+    if resizing { fade_in } else { tabs.min(fade_in) }
+}
+
 /// Timing and translated key for repeating shell input.
 struct ShellKeyRepeat {
     key_code: smithay::backend::input::Keycode,
@@ -703,12 +708,10 @@ impl State {
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
         let (started, _) = self.notice?;
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
-        let opacity = if self.resize_mode {
-            (started.elapsed().as_secs_f32() / 0.16).min(1.0)
-        } else {
-            notice_opacity(started)
-        };
-        (size.0 > 0).then_some((buffer, size, offset, opacity))
+        let now = Instant::now();
+        let opacity =
+            notice_overlay_opacity(started, now, self.resize_mode, self.bar_opacities_at(now).0);
+        (size.0 > 0 && opacity > 0.0).then_some((buffer, size, offset, opacity))
     }
 
     /// Status blocks fade in while the configured gesture is held.

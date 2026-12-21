@@ -121,7 +121,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::{FADE_IN, Fade};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn reversing_a_fade_keeps_its_current_value() {
@@ -133,5 +133,27 @@ mod tests {
         fade.set(false, midway);
         assert!((fade.value(midway) - before).abs() < f32::EPSILON);
         assert!(fade.value(midway + FADE_IN / 2) < before);
+    }
+
+    #[test]
+    fn notice_visibility_tracks_tabs_but_resize_notice_stays_visible() {
+        let start = Instant::now();
+        let later = start + Duration::from_secs(3);
+        assert_eq!(
+            super::super::notice_overlay_opacity(start, later, false, 1.0),
+            1.0
+        );
+        assert_eq!(
+            super::super::notice_overlay_opacity(start, later, false, 0.4),
+            0.4
+        );
+        assert_eq!(
+            super::super::notice_overlay_opacity(start, later, false, 0.0),
+            0.0
+        );
+        assert_eq!(
+            super::super::notice_overlay_opacity(start, later, true, 0.0),
+            1.0
+        );
     }
 }

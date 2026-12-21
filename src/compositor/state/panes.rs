@@ -99,15 +99,13 @@ impl State {
         self.animate_bar(now);
         if let Some((started, _)) = self.notice {
             let elapsed = started.elapsed();
-            if elapsed >= std::time::Duration::from_millis(1800) && !self.resize_mode {
-                self.notice = None;
-                if self.leader_pressed_at.is_some() {
-                    self.redraw_terminal()?;
-                }
-                self.request_redraw();
-            } else if elapsed < std::time::Duration::from_millis(160)
-                || (!self.resize_mode && elapsed >= std::time::Duration::from_millis(1400))
+            if !self.resize_mode
+                && self.leader_pressed_at.is_none()
+                && self.bar_opacities_at(now).0 <= 0.0
             {
+                self.notice = None;
+                self.request_redraw();
+            } else if elapsed < std::time::Duration::from_millis(160) {
                 self.request_redraw();
             }
         }
