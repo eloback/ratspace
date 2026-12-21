@@ -81,6 +81,7 @@ impl State {
 
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
+        self.pty_reapers.retain(|reaper| !reaper.is_finished());
         let now = std::time::Instant::now();
         let resize = self.resize_repeat.as_mut().and_then(|(_, action, next)| {
             if now >= *next {
@@ -205,6 +206,7 @@ impl State {
                     OutputPoll::Empty => break,
                     OutputPoll::Closed => {
                         let closed_pane_id = pane_id;
+                        self.closing_panes.remove(&closed_pane_id);
                         self.space
                             .forget(&super::space::Target::Terminal(closed_pane_id));
                         let previous_active =

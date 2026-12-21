@@ -3,13 +3,21 @@ use std::{
     env,
     ffi::OsStr,
     io::{Read, Write},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::net::UnixStream,
+    },
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
     thread::{self, JoinHandle},
 };
 
 use anyhow::{Context, Result, anyhow};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use smithay::reexports::rustix::{
+    event::{PollFd, PollFlags, poll},
+    io::Errno,
+};
 
 use crate::config;
 
@@ -19,6 +27,7 @@ pub struct PtySession {
     writer: Box<dyn Write + Send>,
     output: Receiver<Vec<u8>>,
     reader_thread: Option<JoinHandle<()>>,
+    cancel_reader: Option<UnixStream>,
     child: ChildGuard,
 }
 
@@ -48,7 +57,14 @@ impl PtySession {
         let pair = pty
             .openpty(Self::pty_size(cols, rows))
             .context("create shell PTY")?;
-        let mut reader = pair.master.try_clone_reader().context("open PTY reader")?;
+        let reader = pair.master.try_clone_reader().context("open PTY reader")?;
+        let raw_fd = pair.master.as_raw_fd().context("get PTY file descriptor")?;
+        // The master owns this descriptor throughout duplication.
+        let reader_fd = unsafe { BorrowedFd::borrow_raw(raw_fd) }
+            .try_clone_to_owned()
+            .context("duplicate PTY file descriptor")?;
+        let (cancel_read, cancel_write) =
+            UnixStream::pair().context("create PTY cancellation signal")?;
         let writer = pair.master.take_writer().context("open PTY writer")?;
         let mut command = CommandBuilder::new_default_prog();
         let shell = command.get_shell();
@@ -71,19 +87,7 @@ impl PtySession {
         let (output_tx, output) = mpsc::sync_channel(64);
         let reader_thread = thread::Builder::new()
             .name("ratspace-pty-reader".into())
-            .spawn(move || {
-                let mut buffer = [0_u8; 8192];
-                loop {
-                    match reader.read(&mut buffer) {
-                        Ok(0) | Err(_) => break,
-                        Ok(count) => {
-                            if output_tx.send(buffer[..count].to_vec()).is_err() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            })
+            .spawn(move || relay_output(reader, reader_fd, cancel_read, output_tx))
             .context("start PTY reader")?;
 
         Ok(Self {
@@ -91,6 +95,7 @@ impl PtySession {
             writer,
             output,
             reader_thread: Some(reader_thread),
+            cancel_reader: Some(cancel_write),
             child,
         })
     }
@@ -126,6 +131,32 @@ impl PtySession {
                 .map_err(|_| anyhow!("PTY reader thread panicked"))?;
         }
         Ok(())
+    }
+
+    /// Stop a live PTY and reap its shell without delaying input or rendering.
+    pub fn close(self) -> JoinHandle<()> {
+        let Self {
+            master,
+            writer,
+            output,
+            reader_thread,
+            cancel_reader,
+            mut child,
+        } = self;
+        // Wake a reader blocked either in poll or in the bounded output queue.
+        drop(output);
+        drop(cancel_reader);
+        drop(writer);
+        drop(master);
+        // Deliver the hangup before Ratspace can exit after closing its last pane.
+        let _ = child.child.clone_killer().kill();
+        thread::spawn(move || {
+            let _ = child.child.kill();
+            let _ = child.wait();
+            if let Some(reader) = reader_thread {
+                let _ = reader.join();
+            }
+        })
     }
 
     /// Builds a PTY size with nonzero cell dimensions.
@@ -168,6 +199,41 @@ impl PtySession {
     }
 }
 
+/// Relay PTY output until EOF or the pane is closed.
+fn relay_output(
+    mut reader: impl Read,
+    reader_fd: impl AsFd,
+    cancel_read: impl AsFd,
+    output: SyncSender<Vec<u8>>,
+) {
+    let mut buffer = [0_u8; 8192];
+    let mut fds = [
+        PollFd::new(&reader_fd, PollFlags::IN),
+        PollFd::new(&cancel_read, PollFlags::IN),
+    ];
+    loop {
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(Errno::INTR) => continue,
+            Err(_) => break,
+        }
+        if !fds[1].revents().is_empty() {
+            break;
+        }
+        if fds[0].revents().is_empty() {
+            continue;
+        }
+        match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                if output.send(buffer[..count].to_vec()).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 struct ChildGuard {
     child: Box<dyn Child + Send + Sync>,
     waited: bool,
@@ -193,5 +259,51 @@ impl Drop for ChildGuard {
         if !self.waited {
             let _ = self.child.kill();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn relay_stops_on_cancel_with_pty_still_open() {
+        let (reader, mut writer) = UnixStream::pair().unwrap();
+        let reader_fd = reader.try_clone().unwrap();
+        let (cancel_read, cancel_write) = UnixStream::pair().unwrap();
+        let (output_tx, output) = mpsc::sync_channel(1);
+        let (done_tx, done) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            relay_output(reader, reader_fd, cancel_read, output_tx);
+            done_tx.send(()).unwrap();
+        });
+
+        writer.write_all(b"hello").unwrap();
+        assert_eq!(
+            output.recv_timeout(Duration::from_secs(2)).unwrap(),
+            b"hello"
+        );
+        drop(cancel_write);
+        done.recv_timeout(Duration::from_secs(2)).unwrap();
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn relay_stops_when_output_receiver_is_dropped() {
+        let (reader, mut writer) = UnixStream::pair().unwrap();
+        let reader_fd = reader.try_clone().unwrap();
+        let (cancel_read, _cancel_write) = UnixStream::pair().unwrap();
+        let (output_tx, output) = mpsc::sync_channel(0);
+        let (done_tx, done) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            relay_output(reader, reader_fd, cancel_read, output_tx);
+            done_tx.send(()).unwrap();
+        });
+
+        writer.write_all(b"hello").unwrap();
+        drop(output);
+        done.recv_timeout(Duration::from_secs(2)).unwrap();
+        thread.join().unwrap();
     }
 }

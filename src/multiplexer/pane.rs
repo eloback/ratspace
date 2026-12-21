@@ -100,4 +100,9 @@ impl Pane {
         }
         Ok(())
     }
+
+    /// Close the shell and release its PTY without blocking the compositor.
+    pub(crate) fn close(self) -> std::thread::JoinHandle<()> {
+        self.pty.close()
+    }
 }

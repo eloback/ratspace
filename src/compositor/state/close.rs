@@ -1,0 +1,151 @@
+//! Closing panes and graphical windows without blocking the compositor.
+
+use anyhow::Result;
+use smithay::{
+    desktop::find_popup_root_surface, reexports::wayland_server::protocol::wl_surface::WlSurface,
+    wayland::compositor::get_parent,
+};
+
+use crate::multiplexer::{Multiplexer, PaneId};
+
+use super::{State, space::Target};
+
+impl State {
+    pub(super) fn close_active_pane(&mut self) -> Result<()> {
+        if let Some(pane) = self.multiplexer.as_ref().map(Multiplexer::active_pane_id) {
+            self.request_close_pane(pane)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_active_tab(&mut self) -> Result<()> {
+        let panes = self
+            .multiplexer
+            .as_ref()
+            .map(Multiplexer::active_tab_pane_ids)
+            .unwrap_or_default();
+        for pane in panes {
+            self.request_close_pane(pane)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_focused_window(&self) {
+        let Some(surface) = self
+            .app_focus
+            .as_ref()
+            .map(|surface| self.app_root_surface(surface))
+        else {
+            return;
+        };
+        if let Some(toplevel) = self
+            .desktop
+            .elements()
+            .filter_map(|window| window.toplevel())
+            .find(|toplevel| *toplevel.wl_surface() == surface)
+        {
+            toplevel.send_close();
+        }
+    }
+
+    /// Resolve keyboard focus on a subsurface or popup to its toplevel.
+    pub(super) fn app_root_surface(&self, surface: &WlSurface) -> WlSurface {
+        let mut surface = surface.clone();
+        while let Some(parent) = get_parent(&surface) {
+            surface = parent;
+        }
+        if let Some(popup) = self.popups.find_popup(&surface)
+            && let Ok(root) = find_popup_root_surface(&popup)
+        {
+            surface = root;
+        }
+        surface
+    }
+
+    fn request_close_pane(&mut self, pane: PaneId) -> Result<()> {
+        let windows: Vec<_> = self
+            .desktop
+            .elements()
+            .filter_map(|window| window.toplevel())
+            .filter(|window| {
+                self.window_panes
+                    .iter()
+                    .any(|(surface, id)| *id == pane && surface == window.wl_surface())
+            })
+            .cloned()
+            .collect();
+        if windows.is_empty() {
+            self.finish_close_pane(pane)
+        } else {
+            self.closing_panes.insert(pane);
+            for window in windows {
+                window.send_close();
+            }
+            Ok(())
+        }
+    }
+
+    pub(super) fn finish_close_pane(&mut self, pane_id: PaneId) -> Result<()> {
+        self.closing_panes.remove(&pane_id);
+        let previous = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
+        self.space.forget(&Target::Terminal(pane_id));
+        self.begin_pane_animation();
+        let Some((pane, _)) = self
+            .multiplexer
+            .as_mut()
+            .and_then(|mux| mux.remove_pane(pane_id))
+        else {
+            self.pending_pane_geometry = None;
+            return Ok(());
+        };
+        self.pty_reapers.push(pane.close());
+        if self.dragged_pane == Some(pane_id) {
+            self.dragged_pane = None;
+            self.drag_target_pane = None;
+            self.drag_preview_area = None;
+        }
+        if self
+            .resize_drag
+            .as_ref()
+            .is_some_and(|(id, ..)| *id == pane_id)
+        {
+            self.resize_drag = None;
+        }
+        if self
+            .terminal_mouse_button
+            .as_ref()
+            .is_some_and(|(id, ..)| *id == pane_id)
+        {
+            self.terminal_mouse_button = None;
+        }
+        if self
+            .multiplexer
+            .as_ref()
+            .is_some_and(Multiplexer::all_panes_closed)
+        {
+            self.shell_closed = true;
+            self.loop_signal.stop();
+            return Ok(());
+        }
+        self.finish_pane_animation();
+        let active = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
+        if previous != active || (self.space.visible && self.space.focus.is_none()) {
+            let focused = self.focused_window_for_active_pane();
+            if self.space.visible {
+                let target = focused
+                    .map(Target::App)
+                    .or_else(|| active.map(Target::Terminal));
+                self.space.selected = target.clone();
+                self.space_focus(target);
+            } else {
+                self.set_app_focus(focused);
+            }
+        }
+        if self.space.visible {
+            self.sync_space_layout();
+        }
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+}

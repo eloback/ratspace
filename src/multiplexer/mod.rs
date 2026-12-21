@@ -53,6 +53,12 @@ pub(crate) enum MultiplexerAction {
     Tab9,
     /// Open a new shell pane beside the active pane.
     NewPane,
+    /// Close the active pane and its applications.
+    ClosePane,
+    /// Close every pane in the active tab.
+    CloseTab,
+    /// Ask the focused graphical application to close its window.
+    CloseWindow,
     /// Toggle focus between the active pane's app and its shell.
     ToggleTerminalFocus,
     /// Focus the next pane and its app, when available.
@@ -556,6 +562,11 @@ impl Multiplexer {
         if self.pane(id).is_none_or(Pane::is_open) {
             return None;
         }
+        self.remove_pane(id)
+    }
+
+    /// Removes a pane, whether its shell has exited or is still running.
+    pub(crate) fn remove_pane(&mut self, id: PaneId) -> Option<(Pane, Option<PaneId>)> {
         let tab_index = self.tabs.iter().position(|tab| tab.layout.contains(id));
         let tab_index = tab_index?;
         if !self.tabs[tab_index].layout.remove(id) {
@@ -588,6 +599,10 @@ impl Multiplexer {
         });
         let pane = self.panes.get_mut(id.0)?.take()?;
         Some((pane, replacement))
+    }
+
+    pub(crate) fn active_tab_pane_ids(&self) -> Vec<PaneId> {
+        self.active_tab().layout.pane_ids()
     }
 
     /// Focuses the next live pane in creation order.

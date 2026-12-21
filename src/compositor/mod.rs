@@ -119,9 +119,16 @@ impl Compositor {
         self.state.start_splash()?;
         self.state.request_redraw();
 
-        self.event_loop
+        let result = self
+            .event_loop
             .run(None, &mut self.state, |_| {})
-            .context("run compositor event loop")?;
+            .context("run compositor event loop");
+
+        // The last pane can stop the event loop before its cleanup worker runs.
+        for reaper in self.state.pty_reapers.drain(..) {
+            let _ = reaper.join();
+        }
+        result?;
 
         if let Some(error) = self.state.failure.take() {
             return Err(error);

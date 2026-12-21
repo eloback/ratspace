@@ -290,6 +290,16 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface();
+        let pane = self
+            .window_panes
+            .iter()
+            .find_map(|(window, pane)| (window == wl_surface).then_some(*pane));
+        let was_space_focus =
+            self.space.focus == Some(super::space::Target::App(wl_surface.clone()));
+        let was_app_focus = self
+            .app_focus
+            .as_ref()
+            .is_some_and(|focus| self.app_root_surface(focus) == *wl_surface);
         self.space
             .forget(&super::space::Target::App(wl_surface.clone()));
         self.window_panes
@@ -306,14 +316,29 @@ impl XdgShellHandler for State {
         if let Some(window) = window {
             self.desktop.unmap_elem(&window);
         }
-        if self
-            .app_focus
-            .as_ref()
-            .is_some_and(|focus| focus == wl_surface)
-        {
+        if was_app_focus {
             self.set_app_focus(None);
         }
         self.desktop.refresh();
+        if let Some(pane) = pane
+            && self.closing_panes.contains(&pane)
+            && !self.window_panes.iter().any(|(_, id)| *id == pane)
+        {
+            if let Err(error) = self.finish_close_pane(pane) {
+                self.stop_with_error(error.context("finish closing pane"));
+            }
+            return;
+        }
+        if was_space_focus {
+            let target = self
+                .focused_window_for_active_pane()
+                .map(super::space::Target::App)
+                .or_else(|| pane.map(super::space::Target::Terminal));
+            self.space.selected = target.clone();
+            self.space_focus(target);
+        } else if was_app_focus && !self.space.visible {
+            self.set_app_focus(self.focused_window_for_active_pane());
+        }
         if let Err(error) = self.redraw_terminal() {
             self.stop_with_error(error.context("restore shell after graphical app closed"));
             return;

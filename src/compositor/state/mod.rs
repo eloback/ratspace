@@ -40,6 +40,7 @@ use crate::{
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
 
 mod bar;
+mod close;
 mod focus;
 mod handlers;
 mod layer_shell;
@@ -106,6 +107,10 @@ pub(crate) struct State {
     desktop: Space<Window>,
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
+    /// Panes waiting for their graphical applications to accept a close request.
+    closing_panes: HashSet<PaneId>,
+    /// Background cleanup for explicitly closed shells.
+    pub(super) pty_reapers: Vec<std::thread::JoinHandle<()>>,
     /// Current application keyboard focus, or none while typing into the shell.
     app_focus: Option<WlSurface>,
     /// Whether terminal cells render in front of application surfaces.
@@ -390,6 +395,8 @@ impl State {
             _viewporter_state: viewporter_state,
             desktop: Space::default(),
             window_panes: Vec::new(),
+            closing_panes: HashSet::new(),
+            pty_reapers: Vec::new(),
             app_focus: None,
             terminal_on_top: false,
             pointer_location: None,

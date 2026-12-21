@@ -484,6 +484,17 @@ impl State {
                     self.stop_with_error(error.context("split terminal pane"));
                 }
             }
+            Some(MultiplexerAction::ClosePane) => {
+                if let Err(error) = self.close_active_pane() {
+                    self.stop_with_error(error.context("close pane"));
+                }
+            }
+            Some(MultiplexerAction::CloseTab) => {
+                if let Err(error) = self.close_active_tab() {
+                    self.stop_with_error(error.context("close tab"));
+                }
+            }
+            Some(MultiplexerAction::CloseWindow) => self.close_focused_window(),
             Some(MultiplexerAction::ToggleTerminalFocus) => {
                 if self.space.visible {
                     let target = if matches!(self.space.focus, Some(super::space::Target::App(_))) {

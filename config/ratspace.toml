@@ -28,7 +28,10 @@ leader = "alt"
 keys = [
   { key = "Shift", action = "ShowBar" },
   { key = "n", action = "NewPane" },
+  { key = "q", action = "ClosePane" },
+  { key = "w", action = "CloseWindow" },
   { key = "t", action = "NewTab" },
+  { key = "x", action = "CloseTab" },
   { key = "]", action = "NextTab" },
   { key = "[", action = "PreviousTab" },
   { key = "\\", action = "CycleLayout" },
