@@ -4,6 +4,8 @@ _Your terminals and apps, together in one space 🌌_
 
 Ratspace is a terminal-first desktop environment with a built-in multiplexer.
 
+https://github.com/user-attachments/assets/17322a24-44d2-4594-90d7-ee144d222495
+
 ![](assets/cycle.png)
 
 ## Try it out
