@@ -70,7 +70,7 @@ pub(super) fn fill_rect(
     }
 }
 
-/// Blends a glyph coverage mask over a cell's background color.
+/// Blends a glyph's mask and optional color image over its background.
 pub(super) fn blend_mask(
     buffer: &mut [u8],
     pixel_width: usize,
@@ -91,15 +91,30 @@ pub(super) fn blend_mask(
                 break;
             }
             let coverage = glyph.alpha[mask_y * glyph.width + mask_x] as u32;
-            if coverage == 0 {
+            if coverage == 0 && glyph.color.is_none() {
                 continue;
             }
             let index = (target_y * pixel_width + target_x) * 4;
-            for channel in 0..3 {
-                let background = buffer[index + channel] as u32;
-                buffer[index + channel] =
-                    ((foreground[channel] as u32 * coverage + background * (255 - coverage) + 127)
+            if coverage != 0 {
+                for channel in 0..3 {
+                    let background = buffer[index + channel] as u32;
+                    buffer[index + channel] = ((foreground[channel] as u32 * coverage
+                        + background * (255 - coverage)
+                        + 127)
                         / 255) as u8;
+                }
+            }
+            if let Some(color) = &glyph.color {
+                let offset = (mask_y * glyph.width + mask_x) * 4;
+                let opacity = u32::from(color[offset + 3]);
+                if opacity != 0 {
+                    for channel in 0..3 {
+                        let background = u32::from(buffer[index + channel]);
+                        buffer[index + channel] = (u32::from(color[offset + channel])
+                            + (background * (255 - opacity) + 127) / 255)
+                            .min(255) as u8;
+                    }
+                }
             }
             buffer[index + 3] = 255;
         }
@@ -160,5 +175,36 @@ pub(super) fn cell_area(width: i32, height: i32, cell_width: usize, cell_height:
 pub(super) fn add_row(rows: &mut Vec<u16>, row: u16, row_count: u16) {
     if row < row_count && !rows.contains(&row) {
         rows.push(row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GlyphMask, blend_mask};
+
+    #[test]
+    fn blends_color_glyphs_without_tinting_them() {
+        let glyph = GlyphMask {
+            width: 2,
+            height: 1,
+            alpha: vec![0, 0],
+            color: Some(vec![80, 40, 10, 128, 0, 0, 0, 0]),
+        };
+        let mut pixels = vec![20, 40, 60, 255, 20, 40, 60, 255];
+        blend_mask(&mut pixels, 2, 1, 0, 0, &glyph, [255, 255, 255]);
+        assert_eq!(pixels, [90, 60, 40, 255, 20, 40, 60, 255]);
+    }
+
+    #[test]
+    fn blends_monochrome_glyphs_and_clips_at_the_edge() {
+        let glyph = GlyphMask {
+            width: 2,
+            height: 1,
+            alpha: vec![128, 255],
+            color: None,
+        };
+        let mut pixels = vec![20, 40, 60, 255];
+        blend_mask(&mut pixels, 1, 1, 0, 0, &glyph, [220, 140, 60]);
+        assert_eq!(pixels, [120, 90, 60, 255]);
     }
 }

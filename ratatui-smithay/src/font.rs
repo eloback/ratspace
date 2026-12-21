@@ -25,12 +25,14 @@ pub(super) struct GlyphKey {
     pub(super) columns: u16,
 }
 
-/// Stores a cached monochrome glyph image clipped to its cell span.
+/// Stores a cached glyph clipped to its cell span.
 #[derive(Clone, Debug)]
 pub(super) struct GlyphMask {
     pub(super) width: usize,
     pub(super) height: usize,
     pub(super) alpha: Vec<u8>,
+    /// Premultiplied RGBA, allocated only for glyphs with color images.
+    pub(super) color: Option<Vec<u8>>,
 }
 
 type CachedSize = (
@@ -217,10 +219,18 @@ impl FontRenderer {
         let width = self.cell_width * usize::from(key.columns);
         let height = self.cell_height;
         let mut alpha = vec![0; width * height];
+        let mut color: Option<Vec<u8>> = None;
+        // A text font may contain a monochrome version of an emoji. Honor an
+        // explicit emoji-presentation selector before trying the normal font stack.
+        let emoji_families = key.text.contains('\u{fe0f}').then(|| {
+            std::iter::once(FontFamilyName::Generic(GenericFamily::Emoji))
+                .chain(self.font_families.iter().cloned())
+                .collect::<Vec<_>>()
+        });
         let layout = Self::shape_layout(
             &mut self.layout_context,
             &mut self.font_context,
-            &self.font_families,
+            emoji_families.as_deref().unwrap_or(&self.font_families),
             &key.text,
             self.font_size,
             key.bold,
@@ -287,6 +297,33 @@ impl FontRenderer {
                             else {
                                 continue;
                             };
+                            let destination_index = y as usize * width + x as usize;
+                            if image.content == Content::Color {
+                                if pixel[3] == 0 {
+                                    continue;
+                                }
+                                let colors =
+                                    color.get_or_insert_with(|| vec![0; width * height * 4]);
+                                let destination = &mut colors[destination_index * 4..][..4];
+                                let opacity = u32::from(pixel[3]);
+                                let inverse = 255 - opacity;
+                                for channel in 0..3 {
+                                    let source = if matches!(image.source, Source::ColorOutline(_))
+                                    {
+                                        u32::from(pixel[channel])
+                                    } else {
+                                        (u32::from(pixel[channel]) * opacity + 127) / 255
+                                    };
+                                    destination[channel] = (source
+                                        + (u32::from(destination[channel]) * inverse + 127) / 255)
+                                        .min(255)
+                                        as u8;
+                                }
+                                destination[3] =
+                                    (opacity + (u32::from(destination[3]) * inverse + 127) / 255)
+                                        .min(255) as u8;
+                                continue;
+                            }
                             let mut coverage = match image.content {
                                 Content::Mask => pixel[0],
                                 Content::SubpixelMask => {
@@ -295,12 +332,11 @@ impl FontRenderer {
                                         + u16::from(pixel[2]))
                                         / 3) as u8
                                 }
-                                Content::Color => pixel[3],
+                                Content::Color => unreachable!(),
                             };
                             if block_character {
                                 coverage = if coverage > 0 { 255 } else { 0 };
                             }
-                            let destination_index = y as usize * width + x as usize;
                             alpha[destination_index] = alpha[destination_index].max(coverage);
                         }
                     }
@@ -312,6 +348,7 @@ impl FontRenderer {
             width,
             height,
             alpha,
+            color,
         })
     }
 
