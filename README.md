@@ -1,6 +1,8 @@
-# Ratspace 🐀🌌
+# ratspace 🐀🌌
 
-What if your whole desktop was just a terminal?
+_Your terminals and apps, together in one space 🌌_
+
+Ratspace is a terminal-first desktop environment with a built-in multiplexer.
 
 ![](assets/cycle.png)
 
