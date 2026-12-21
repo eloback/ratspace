@@ -22,6 +22,11 @@ cargo run --features tty -- --tty
 
 See [ratspace.toml](config/ratspace.toml).
 
+## License
+
+Ratspace is licensed under either the [MIT license](LICENSE-MIT) or the
+[Apache License, Version 2.0](LICENSE-APACHE), at your option.
+
 ## Note
 
 I'm building this live:
