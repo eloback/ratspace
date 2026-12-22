@@ -1,6 +1,6 @@
 [package]
 name = "ratatui-smithay"
-description = "Render Ratatui buffers into Smithay memory buffers with damage tracking"
+description = "A Smithay backend for rendering Ratatui widgets in Wayland compositors"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

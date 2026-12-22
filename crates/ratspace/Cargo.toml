@@ -1,6 +1,6 @@
 [package]
 name = "ratspace"
-description = "A terminal-first Wayland compositor with a built-in multiplexer and an infinite canvas"
+description = "Your terminals and apps, together in one space"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
