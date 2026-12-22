@@ -143,6 +143,13 @@ impl State {
             self.dismiss_splash();
         }
 
+        if matches!(&event, InputEvent::PointerButton { event }
+            if event.button_code() == 0x110 && event.state() == ButtonState::Released)
+            && self.selecting.take().is_some()
+        {
+            self.space.pointer_to_app.remove(&0x110);
+            return None;
+        }
         let event = self.process_overlay_pointer(event)?;
         let event = self.process_layer_pointer(event)?;
         let event = if self.space.visible {
@@ -307,10 +314,17 @@ impl State {
                             .iter()
                             .filter(|_| state.space.visible)
                             .chain(state.multiplexer_bindings.iter())
+                            .chain(&state.terminal_bindings)
                             .find(|binding| {
                                 binding.key == binding_key && binding.modifiers == event.modifiers
                             })
                             .map(|binding| binding.action)
+                            .filter(|action| {
+                                !matches!(
+                                    action,
+                                    MultiplexerAction::Copy | MultiplexerAction::Paste
+                                ) || state.focused_terminal_id().is_some()
+                            })
                     })
                     .flatten();
 
@@ -419,6 +433,8 @@ impl State {
                 )
             );
         match binding_action {
+            Some(MultiplexerAction::Copy) => self.copy_selection(),
+            Some(MultiplexerAction::Paste) => self.paste_selection(),
             Some(MultiplexerAction::ToggleSpace) => {
                 if let Err(error) = self.toggle_space() {
                     self.stop_with_error(error.context("switch space"));

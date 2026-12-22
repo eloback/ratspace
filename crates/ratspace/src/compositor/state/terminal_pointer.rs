@@ -1,27 +1,60 @@
 //! Mouse and touchpad input for terminal panes.
 use super::{State, space::Target};
-use crate::multiplexer::PaneId;
+use crate::{multiplexer::PaneId, terminal::selection::Selection};
 use fux_vt::keys::{
     Modifiers,
     mouse::{MouseAction, MouseButton, MouseEvent, ScrollLines},
 };
 
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    pub(super) id: PaneId,
+    anchor: (u16, u16),
+}
+
 impl State {
+    pub(super) fn terminal_grabbed(&self) -> bool {
+        self.terminal_mouse_button.is_some() || self.selecting.is_some()
+    }
+
+    fn set_selection(&mut self, id: PaneId, selection: Option<Selection>) {
+        let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {
+            return;
+        };
+        if pane.terminal().selection == selection {
+            return;
+        }
+        pane.terminal_mut().selection = selection;
+        if let Err(error) = self.redraw_terminal() {
+            self.stop_with_error(error.context("draw terminal selection"));
+        }
+        self.request_redraw();
+    }
+
     fn terminal_pointer_position(&self, location: (f64, f64)) -> Option<(PaneId, u16, u16)> {
-        if self.surface_at_pointer(location).is_some() {
+        if self.selecting.is_none() && self.surface_at_pointer(location).is_some() {
             return None;
         }
         if self.space.visible {
-            let Target::Terminal(id) = self.space.focus.as_ref()? else {
-                return None;
+            let id = match (self.selecting, self.space.focus.as_ref()) {
+                (Some(drag), _) => drag.id,
+                (_, Some(Target::Terminal(id))) => *id,
+                _ => return None,
             };
-            let item = self.space.item(&Target::Terminal(*id))?;
+            let item = self.space.item(&Target::Terminal(id))?;
             let (x, y, width, height) = self.space.geometry(item);
             let (inset_x, inset_y, content_width, content_height) =
                 self.pane_style.space_content(width, height);
             let (px, py) = self.space_point(location);
             let col = px.floor() - x.floor() - f64::from(inset_x);
             let row = py.floor() - y.floor() - f64::from(inset_y);
+            if self.selecting.is_some() {
+                return Some((
+                    id,
+                    (row as u16).min(content_height.saturating_sub(1)),
+                    (col as u16).min(content_width.saturating_sub(1)),
+                ));
+            }
             if col < 0.0
                 || row < 0.0
                 || col >= f64::from(content_width)
@@ -29,7 +62,7 @@ impl State {
             {
                 return None;
             }
-            return Some((*id, row as u16, col as u16));
+            return Some((id, row as u16, col as u16));
         }
         let output = self.output.as_ref()?;
         let size = self.desktop.output_geometry(output)?.size;
@@ -44,6 +77,16 @@ impl State {
             .rev()
             .find_map(|(id, area)| {
                 let area = self.pane_style.inner_area(area);
+                if let Some(drag) = self.selecting {
+                    return (drag.id == id).then(|| {
+                        (
+                            id,
+                            row.saturating_sub(area.y)
+                                .min(area.height.saturating_sub(1)),
+                            col.saturating_sub(area.x).min(area.width.saturating_sub(1)),
+                        )
+                    });
+                }
                 (col >= area.x && row >= area.y && col < area.right() && row < area.bottom())
                     .then_some((id, row.saturating_sub(area.y), col.saturating_sub(area.x)))
             })
@@ -112,8 +155,21 @@ impl State {
         else {
             return false;
         };
-        if self.terminal_mouse_event(id, row, col, MouseAction::Press(button)) {
+        let force_select = button == MouseButton::Left
+            && self
+                .seat
+                .get_keyboard()
+                .is_some_and(|kb| kb.modifier_state().shift);
+        if !force_select && self.terminal_mouse_event(id, row, col, MouseAction::Press(button)) {
             self.terminal_mouse_button = Some((id, button, row, col));
+            return true;
+        }
+        if button == MouseButton::Left {
+            self.selecting = Some(Drag {
+                id,
+                anchor: (row, col),
+            });
+            self.set_selection(id, None);
             return true;
         }
         false
@@ -121,6 +177,12 @@ impl State {
 
     pub(super) fn terminal_pointer_motion(&mut self, location: (f64, f64)) {
         let position = self.terminal_pointer_position(location);
+        if let Some(drag) = self.selecting {
+            if let Some((id, row, col)) = position {
+                self.set_selection(id, Some(Selection::new(drag.anchor, (row, col))));
+            }
+            return;
+        }
         if let Some((id, button, old_row, old_col)) = self.terminal_mouse_button {
             let (row, col) = position
                 .filter(|(pane, _, _)| *pane == id)

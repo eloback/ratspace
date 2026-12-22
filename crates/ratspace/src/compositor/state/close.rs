@@ -112,6 +112,9 @@ impl State {
         {
             self.resize_drag = None;
         }
+        if self.selecting.is_some_and(|drag| drag.id == pane_id) {
+            self.selecting = None;
+        }
         if self
             .terminal_mouse_button
             .as_ref()

@@ -19,6 +19,8 @@ pub(crate) use pane::Pane;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
+    Copy,
+    Paste,
     /// Show the status bar while the binding is held.
     ShowBar,
     /// Switch between the multiplexer and the space overview.

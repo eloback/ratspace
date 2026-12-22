@@ -27,6 +27,34 @@ pub(super) fn resolve_multiplexer_bindings(
     resolve_bindings(bindings, modifiers)
 }
 
+pub(super) fn terminal_bindings(
+    list: Option<&crate::config::BindingList>,
+) -> Result<Vec<KeyBinding>> {
+    let Some(list) = list else {
+        return Ok([
+            ('c', MultiplexerAction::Copy),
+            ('v', MultiplexerAction::Paste),
+        ]
+        .into_iter()
+        .map(|(key, action)| KeyBinding {
+            key: KeyCode::Char(key),
+            modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            action,
+        })
+        .collect());
+    };
+    let bindings = resolve_bindings(&list.keys, KeyModifiers::empty())?;
+    for binding in &bindings {
+        if !matches!(
+            binding.action,
+            MultiplexerAction::Copy | MultiplexerAction::Paste
+        ) {
+            bail!("unsupported terminal action {:?}", binding.action);
+        }
+    }
+    Ok(bindings)
+}
+
 pub(super) fn resolve_bindings(
     bindings: &[MultiplexerBinding],
     modifiers: KeyModifiers,
@@ -255,11 +283,36 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_shortcuts_can_be_remapped_or_disabled_without_the_leader() {
+        let custom =
+            toml::from_str(r#"keys = [{ key = "Insert", with = "shift", action = "Paste" }]"#)
+                .unwrap();
+        let keys = super::terminal_bindings(Some(&custom)).unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].key, KeyCode::Insert);
+        assert_eq!(keys[0].modifiers, KeyModifiers::SHIFT);
+        assert_eq!(keys[0].action, MultiplexerAction::Paste);
+        assert!(
+            super::terminal_bindings(Some(&Default::default()))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn default_binding_lists_resolve_without_duplicates() {
         let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
         let bindings = config.bindings.unwrap();
         resolve_multiplexer_bindings(&bindings.multiplexer.keys, &bindings.leader).unwrap();
         resolve_multiplexer_bindings(&bindings.space.keys, &bindings.leader).unwrap();
         resolve_bindings(&bindings.resize.keys, KeyModifiers::NONE).unwrap();
+        let terminal = super::terminal_bindings(bindings.terminal.as_ref()).unwrap();
+        let defaults = super::terminal_bindings(None).unwrap();
+        assert_eq!(terminal.len(), 2);
+        for (binding, default) in terminal.iter().zip(defaults) {
+            assert_eq!(binding.key, default.key);
+            assert_eq!(binding.modifiers, default.modifiers);
+            assert_eq!(binding.action, default.action);
+        }
     }
 }

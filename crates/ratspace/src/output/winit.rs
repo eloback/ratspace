@@ -80,6 +80,7 @@ impl WinitOutput {
         let mut damage_tracker = OutputDamageTracker::from_output(&output);
         let render_output = output.clone();
         let backend = Rc::new(RefCell::new(backend));
+        state.install_host_clipboard(Rc::clone(&backend));
         let dmabuf_backend = Rc::clone(&backend);
         state.install_dmabuf_support(
             dmabuf_state,
@@ -210,7 +211,7 @@ impl WinitOutput {
                 }
             }
             WinitEvent::CloseRequested => state.stop(),
-            WinitEvent::Focus(_) => {}
+            WinitEvent::Focus(focused) => state.host_focus(focused),
         }
     }
 

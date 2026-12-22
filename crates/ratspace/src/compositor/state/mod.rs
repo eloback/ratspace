@@ -42,6 +42,7 @@ use super::{input as compositor_input, pane_style::PaneStyle, renderer::Terminal
 
 mod api;
 mod bar;
+mod clipboard;
 mod close;
 mod focus;
 mod handlers;
@@ -91,6 +92,7 @@ pub(crate) struct State {
     dmabuf_importer: Option<DmabufImporter>,
     /// State and global for Wayland clipboard and drag-and-drop devices.
     data_device_state: DataDeviceState,
+    clipboard: clipboard::Clipboard,
     /// Keeps wl_output globals alive for the display lifetime.
     _output_manager_state: OutputManagerState,
     /// State for the Wayland keyboard seat.
@@ -128,6 +130,7 @@ pub(crate) struct State {
     terminal_scroll: (Option<PaneId>, f64),
     tab_swipe: touchpad::TabSwipe,
     shell_poll_cursor: usize,
+    selecting: Option<terminal_pointer::Drag>,
     terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
     /// Pane being dragged from its border, if any.
     dragged_pane: Option<PaneId>,
@@ -156,6 +159,7 @@ pub(crate) struct State {
     /// Callback that requests a frame from the host window.
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
+    terminal_bindings: Vec<compositor_input::KeyBinding>,
     multiplexer_bindings: Vec<compositor_input::KeyBinding>,
     space_bindings: Vec<compositor_input::KeyBinding>,
     resize_bindings: Vec<compositor_input::KeyBinding>,
@@ -276,6 +280,10 @@ impl State {
         let multiplexer_bindings =
             compositor_input::resolve_multiplexer_bindings(multiplexer_keys, leader)
                 .context("load multiplexer key bindings")?;
+        let terminal_bindings = compositor_input::terminal_bindings(
+            config.bindings.as_ref().and_then(|b| b.terminal.as_ref()),
+        )
+        .context("load terminal key bindings")?;
         let space_bindings = match &config.bindings {
             Some(bindings) => {
                 compositor_input::resolve_multiplexer_bindings(&bindings.space.keys, leader)
@@ -351,6 +359,7 @@ impl State {
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
+        let clipboard = clipboard::Clipboard::new(event_loop, &display_handle)?;
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
@@ -407,6 +416,7 @@ impl State {
             dmabuf_state: None,
             dmabuf_importer: None,
             data_device_state,
+            clipboard,
             _output_manager_state: output_manager_state,
             seat_state,
             seat,
@@ -432,6 +442,7 @@ impl State {
             terminal_scroll: (None, 0.0),
             tab_swipe: touchpad::TabSwipe::default(),
             shell_poll_cursor: 0,
+            selecting: None,
             terminal_mouse_button: None,
             dragged_pane: None,
             resize_drag: None,
@@ -447,6 +458,7 @@ impl State {
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
+            terminal_bindings,
             multiplexer_bindings,
             space_bindings,
             resize_bindings,

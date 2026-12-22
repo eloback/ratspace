@@ -520,10 +520,9 @@ impl TerminalRenderer {
             }
             let screen = pane.terminal().screen();
             Buffer::render_clipped(
-                screen,
+                pane.terminal(),
                 (x + i32::from(inset_x), y + i32::from(inset_y)),
                 (content_width, content_height),
-                pane.terminal().scroll_offset(),
                 &mut self.cells,
             );
             if focused && pane.terminal().scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
@@ -677,8 +676,7 @@ impl TerminalRenderer {
         {
             let content_area = self.pane_style.inner_area(*pane_area);
             let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen.screen(), content_area, screen.scroll_offset())
-                .render_rows(&rows, &mut self.cells);
+            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
         }
 
         let changed_rows: Vec<_> = (0..area.height).collect();
@@ -697,8 +695,7 @@ impl TerminalRenderer {
         {
             let content_area = self.pane_style.inner_area(*pane_area);
             let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen.screen(), content_area, screen.scroll_offset())
-                .render_rows(&rows, &mut self.cells);
+            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
             let visible_rows: Vec<_> = (content_area.y
                 ..content_area.y.saturating_add(content_area.height))
                 .filter(|row| *row < area.height)

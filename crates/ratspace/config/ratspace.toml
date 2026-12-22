@@ -24,6 +24,13 @@ status_colors = "provider" # theme or provider
 [bindings]
 leader = "alt"
 
+# Terminal shortcuts do not require the leader. Shift-drag overrides TUI mouse capture.
+[bindings.terminal]
+keys = [
+  { key = "c", with = "ctrl|shift", action = "Copy" },
+  { key = "v", with = "ctrl|shift", action = "Paste" },
+]
+
 [bindings.multiplexer]
 keys = [
   { key = "Shift", action = "ShowBar" },

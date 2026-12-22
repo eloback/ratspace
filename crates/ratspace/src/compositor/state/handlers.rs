@@ -16,12 +16,9 @@ use smithay::{
         compositor::{CompositorClientState, CompositorHandler, CompositorState},
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         output::OutputHandler,
-        selection::{
-            SelectionHandler,
-            data_device::{
-                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-                set_data_device_focus,
-            },
+        selection::data_device::{
+            ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+            set_data_device_focus,
         },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -168,11 +165,6 @@ delegate_output!(State);
 delegate_xdg_shell!(State);
 delegate_data_device!(State);
 delegate_viewporter!(State);
-
-/// Stores per-seat clipboard selection state for connected Wayland clients.
-impl SelectionHandler for State {
-    type SelectionUserData = ();
-}
 
 /// Handles client initiated drag-and-drop requests.
 impl ClientDndGrabHandler for State {}

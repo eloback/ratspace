@@ -94,7 +94,7 @@ impl State {
             || self.resize_mode
             || self.resize_drag.is_some()
             || self.dragged_pane.is_some()
-            || self.terminal_mouse_button.is_some()
+            || self.terminal_grabbed()
             || self.space.drag.is_some()
             || self
                 .seat

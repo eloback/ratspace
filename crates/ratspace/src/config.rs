@@ -116,6 +116,8 @@ pub(crate) struct BindingsConfig {
     #[serde(default)]
     pub(crate) multiplexer: BindingList,
     #[serde(default)]
+    pub(crate) terminal: Option<BindingList>,
+    #[serde(default)]
     pub(crate) space: BindingList,
     #[serde(default)]
     pub(crate) resize: BindingList,

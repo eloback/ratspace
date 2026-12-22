@@ -426,14 +426,10 @@ impl State {
     pub(super) fn send_pointer_motion(&mut self, location: Point<f64, Logical>, time: u32) {
         let focus = self.surface_at_pointer((location.x, location.y));
         let pointer = self.seat.get_pointer().expect("pointer was created");
-        if (focus.is_none() && !pointer.is_grabbed()) || self.terminal_mouse_button.is_some() {
+        if (focus.is_none() && !pointer.is_grabbed()) || self.terminal_grabbed() {
             self.terminal_pointer_motion((location.x, location.y));
         }
-        let focus = if self.terminal_mouse_button.is_some() {
-            None
-        } else {
-            focus
-        };
+        let focus = if self.terminal_grabbed() { None } else { focus };
         // A click grab keeps sending motion to its original surface even when
         // the cursor leaves it. Continue using that window's coordinate system.
         let target = if pointer.is_grabbed() {
@@ -474,7 +470,7 @@ impl State {
             && self
                 .pointer_location
                 .is_some_and(|location| self.surface_at_pointer(location).is_none());
-        if (is_terminal || self.terminal_mouse_button.is_some())
+        if (is_terminal || self.terminal_grabbed())
             && self.terminal_pointer_button(
                 button,
                 state == smithay::backend::input::ButtonState::Pressed,
