@@ -21,10 +21,13 @@ impl State {
         let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {
             return;
         };
-        if pane.terminal().selection == selection {
+        let Some(terminal) = pane.terminal_mut() else {
+            return;
+        };
+        if terminal.selection == selection {
             return;
         }
-        pane.terminal_mut().selection = selection;
+        terminal.selection = selection;
         if let Err(error) = self.redraw_terminal() {
             self.stop_with_error(error.context("draw terminal selection"));
         }
@@ -103,6 +106,30 @@ impl State {
             .get_keyboard()
             .expect("keyboard was created")
             .modifier_state();
+        if let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
+            && pane.component_name().is_some()
+        {
+            use crossterm::event::{Event, MouseButton as Button, MouseEventKind as Kind};
+            let button = |b| match b {
+                MouseButton::Middle => Button::Middle,
+                MouseButton::Right => Button::Right,
+                _ => Button::Left,
+            };
+            let kind = match action {
+                MouseAction::Press(MouseButton::WheelUp) => Kind::ScrollUp,
+                MouseAction::Press(MouseButton::WheelDown) => Kind::ScrollDown,
+                MouseAction::Press(b) => Kind::Down(button(b)),
+                MouseAction::Release(Some(b)) => Kind::Up(button(b)),
+                MouseAction::Motion(Some(b)) => Kind::Drag(button(b)),
+                _ => Kind::Moved,
+            };
+            return pane.component_event(Event::Mouse(crossterm::event::MouseEvent {
+                kind,
+                column: col,
+                row,
+                modifiers: super::compositor_input::held_modifiers(&modifiers),
+            }));
+        }
         let event = MouseEvent {
             action,
             row,
@@ -118,7 +145,7 @@ impl State {
             .as_ref()
             .and_then(|mux| mux.pane(id))
             .and_then(|pane| {
-                pane.terminal()
+                pane.terminal()?
                     .screen()
                     .encode_mouse(event, ScrollLines::new(3).unwrap())
             })
@@ -160,7 +187,14 @@ impl State {
                 .seat
                 .get_keyboard()
                 .is_some_and(|kb| kb.modifier_state().shift);
-        if !force_select && self.terminal_mouse_event(id, row, col, MouseAction::Press(button)) {
+        let component = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| mux.pane(id))
+            .is_some_and(|p| p.component_name().is_some());
+        if (component || !force_select)
+            && self.terminal_mouse_event(id, row, col, MouseAction::Press(button))
+        {
             self.terminal_mouse_button = Some((id, button, row, col));
             return true;
         }
@@ -220,7 +254,9 @@ impl State {
         }
         if !reported && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
         {
-            pane.terminal_mut().scroll(-(steps as isize) * 3);
+            if let Some(terminal) = pane.terminal_mut() {
+                terminal.scroll(-(steps as isize) * 3);
+            }
             if let Err(error) = self.redraw_terminal() {
                 self.stop_with_error(error.context("scroll terminal"));
             }

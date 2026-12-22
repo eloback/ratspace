@@ -1,7 +1,7 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
 mod transfer;
 
-use super::{State, space::Target};
+use super::State;
 use crate::multiplexer::PaneId;
 use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
@@ -153,27 +153,15 @@ impl State {
         );
     }
 
-    pub(super) fn focused_terminal_id(&self) -> Option<PaneId> {
-        if self.app_focus.is_some() || self.layer_focus.is_some() {
-            return None;
-        }
-        let mux = self.multiplexer.as_ref()?;
-        let id = mux.active_pane_id();
-        if self.space.visible && self.space.focus != Some(Target::Terminal(id)) {
-            return None;
-        }
-        mux.pane(id)?.is_open().then_some(id)
-    }
-
     pub(super) fn copy_selection(&mut self) {
-        let Some(id) = self.focused_terminal_id() else {
+        let Some(id) = self.focused_pane_id() else {
             return;
         };
         let Some(text) = self
             .multiplexer
             .as_ref()
             .and_then(|mux| mux.pane(id))
-            .and_then(|pane| pane.terminal().selected_text())
+            .and_then(|pane| pane.terminal()?.selected_text())
         else {
             return;
         };
@@ -187,7 +175,7 @@ impl State {
     }
 
     pub(super) fn paste_selection(&mut self) {
-        let Some(id) = self.focused_terminal_id() else {
+        let Some(id) = self.focused_pane_id() else {
             return;
         };
         let offer = current_data_device_selection_userdata(&self.seat).map(|offer| offer.clone());
@@ -219,7 +207,7 @@ impl State {
 
     fn paste_text(&mut self, id: PaneId, text: &str) {
         if text.is_empty()
-            || self.focused_terminal_id() != Some(id)
+            || self.focused_pane_id() != Some(id)
             || (self.clipboard.backend.is_some() && !self.clipboard.host_focused)
         {
             return;
@@ -227,10 +215,14 @@ impl State {
         let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {
             return;
         };
+        let Some(terminal) = pane.terminal_mut() else {
+            pane.component_event(crossterm::event::Event::Paste(text.to_owned()));
+            return;
+        };
         let mut bytes = Vec::with_capacity(text.len() + 12);
-        let bracketed = pane.terminal().screen().mode(fux_vt::Mode::BracketedPaste);
+        let bracketed = terminal.screen().mode(fux_vt::Mode::BracketedPaste);
         fux_vt::keys::encode::paste(text, bracketed, &mut bytes);
-        let redraw = pane.terminal_mut().scroll_to_bottom();
+        let redraw = terminal.scroll_to_bottom();
         if let Err(error) = pane.write_to_shell(&bytes) {
             self.stop_with_error(error.context("paste into terminal"));
         } else if redraw {

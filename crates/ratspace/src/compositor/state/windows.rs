@@ -379,11 +379,10 @@ impl State {
                 };
                 let (_, _, cols, rows) = self.pane_style.space_content(item.width, item.height);
                 let (cols, rows) = (cols.max(1), rows.max(1));
-                if let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) {
-                    let window = pane.terminal().screen().window();
-                    if window.cols() != cols || window.rows() != rows {
-                        pane.resize(cols, rows)?;
-                    }
+                if let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+                    && pane.size() != (cols, rows)
+                {
+                    pane.resize(cols, rows)?;
                 }
             }
         }

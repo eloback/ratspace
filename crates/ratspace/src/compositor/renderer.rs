@@ -7,8 +7,8 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 use crate::{
     config::{BarConfig, FontConfig, StatusColors, ThemeConfig, UiThemeConfig},
-    multiplexer::{Multiplexer, PaneId},
-    terminal::{Terminal, buffer::Buffer, status::State as ProgramState},
+    multiplexer::{Multiplexer, Pane, PaneId},
+    terminal::{buffer::Buffer, status::State as ProgramState},
 };
 
 use super::{palette::Palette, pane_style::PaneStyle, state::space::Space};
@@ -28,6 +28,44 @@ struct TabCache {
 struct TabLabel {
     name: String,
     status: Option<ProgramState>,
+}
+
+fn draw_pane(pane: &Pane, area: Rect, cells: &mut RatatuiBuffer) {
+    if let Some(terminal) = pane.terminal() {
+        let rows: Vec<_> = (0..area.height).collect();
+        Buffer::new(terminal, area).render_rows(&rows, cells);
+    } else {
+        draw_component(
+            pane,
+            (area.x.into(), area.y.into()),
+            (area.width, area.height),
+            cells,
+        );
+    }
+}
+
+/// Clip the retained pane-local frame to the viewport, including negative Space origins.
+fn draw_component(
+    pane: &Pane,
+    (x, y): (i32, i32),
+    (width, height): (u16, u16),
+    cells: &mut RatatuiBuffer,
+) {
+    let Some(frame) = pane.component_frame() else {
+        return;
+    };
+    let left = x.max(0);
+    let right = (x + i32::from(width.min(frame.area.width))).min(i32::from(cells.area.width));
+    if right <= left {
+        return;
+    }
+    let bottom = (y + i32::from(height.min(frame.area.height))).min(i32::from(cells.area.height));
+    let len = (right - left) as usize;
+    for row in y.max(0)..bottom {
+        let src = frame.index_of((left - x) as u16, (row - y) as u16);
+        let dst = cells.index_of(left as u16, row as u16);
+        cells.content[dst..dst + len].clone_from_slice(&frame.content[src..src + len]);
+    }
 }
 
 fn program_marker(state: ProgramState) -> (&'static str, Color) {
@@ -499,7 +537,7 @@ impl TerminalRenderer {
             let Some(pane) = mux.pane(*id) else { continue };
             if y >= 0
                 && y < i32::from(area.height)
-                && let Some(report) = pane.terminal().statuses.indicator()
+                && let Some(report) = pane.statuses().indicator()
             {
                 let (symbol, color) = program_marker(report.state);
                 let left = x + i32::from(inset_x);
@@ -518,14 +556,23 @@ impl TerminalRenderer {
                         .set_string((end - width) as u16, y as u16, label, header.fg(color));
                 }
             }
-            let screen = pane.terminal().screen();
+            let Some(terminal) = pane.terminal() else {
+                draw_component(
+                    pane,
+                    (x + i32::from(inset_x), y + i32::from(inset_y)),
+                    (content_width, content_height),
+                    &mut self.cells,
+                );
+                continue;
+            };
+            let screen = terminal.screen();
             Buffer::render_clipped(
-                pane.terminal(),
+                terminal,
                 (x + i32::from(inset_x), y + i32::from(inset_y)),
                 (content_width, content_height),
                 &mut self.cells,
             );
-            if focused && pane.terminal().scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
+            if focused && terminal.scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
                 let (row, col) = screen.cursor_position();
                 let (sx, sy) = (
                     x + i32::from(inset_x) + i32::from(col),
@@ -659,7 +706,7 @@ impl TerminalRenderer {
     /// Combines pane screens into one output buffer and repaints changed cells.
     pub(super) fn draw_panes(
         &mut self,
-        panes: &[(PaneId, &Terminal, Rect)],
+        panes: &[(PaneId, &Pane, Rect)],
         active_pane: PaneId,
         floating_panes: &[PaneId],
         hidden_panes: &[PaneId],
@@ -675,8 +722,7 @@ impl TerminalRenderer {
             .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
         {
             let content_area = self.pane_style.inner_area(*pane_area);
-            let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
+            draw_pane(screen, content_area, &mut self.cells);
         }
 
         let changed_rows: Vec<_> = (0..area.height).collect();
@@ -694,8 +740,7 @@ impl TerminalRenderer {
             .filter(|(pane_id, _, _)| floating_panes.contains(pane_id))
         {
             let content_area = self.pane_style.inner_area(*pane_area);
-            let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen, content_area).render_rows(&rows, &mut self.cells);
+            draw_pane(screen, content_area, &mut self.cells);
             let visible_rows: Vec<_> = (content_area.y
                 ..content_area.y.saturating_add(content_area.height))
                 .filter(|row| *row < area.height)
@@ -726,7 +771,8 @@ impl TerminalRenderer {
             panes
                 .iter()
                 .find(|(id, _, _)| *id == active)
-                .and_then(|(_, screen, pane_area)| {
+                .and_then(|(_, pane, pane_area)| {
+                    let screen = pane.terminal()?;
                     (screen.scroll_offset() == 0)
                         .then(|| {
                             Self::visible_cursor(

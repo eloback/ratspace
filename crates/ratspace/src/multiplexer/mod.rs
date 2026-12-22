@@ -2,6 +2,7 @@
 //!
 //! Key bindings use key names such as `F2`, `Enter`, or `t`, prefixed by a configured leader modifier.
 
+mod component;
 mod layout;
 mod pane;
 
@@ -19,6 +20,7 @@ pub(crate) use pane::Pane;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
+    ToggleComponent,
     Copy,
     Paste,
     /// Show the status bar while the binding is held.
@@ -364,9 +366,7 @@ impl Multiplexer {
             let mut priority = 0;
             let mut status = None;
             tab.layout.for_each_pane(|id| {
-                if let Some(report) = self
-                    .pane(id)
-                    .and_then(|p| p.terminal().statuses.indicator())
+                if let Some(report) = self.pane(id).and_then(|p| p.statuses().indicator())
                     && report.priority() > priority
                 {
                     priority = report.priority();
@@ -654,11 +654,16 @@ impl Multiplexer {
         self.tabs[tab_index].floating_positions.remove(&id);
         self.tabs[tab_index].floating_sizes.remove(&id);
         let was_active = tab_index == self.active_tab;
-        let replacement = self.tabs[tab_index].layout.pane_ids().first().copied();
-        if self.tabs[tab_index].active_pane == id {
-            if let Some(replacement) = replacement {
-                self.tabs[tab_index].active_pane = replacement;
-            }
+        let remaining = self.tabs[tab_index].layout.pane_ids();
+        let replacement = self
+            .pane(id)
+            .and_then(Pane::source)
+            .filter(|source| remaining.contains(source))
+            .or_else(|| remaining.first().copied());
+        if self.tabs[tab_index].active_pane == id
+            && let Some(replacement) = replacement
+        {
+            self.tabs[tab_index].active_pane = replacement;
         }
         if replacement.is_none() && self.tabs.len() > 1 {
             self.tabs.remove(tab_index);

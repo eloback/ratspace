@@ -1,31 +1,38 @@
-use std::{collections::HashMap, ffi::OsStr};
-
 use anyhow::Result;
+use crossterm::event::Event;
+use ratatui::buffer::Buffer;
+use std::{collections::HashMap, ffi::OsStr, path::Path, thread};
 
-use super::PaneId;
+use super::{PaneId, component::Component};
 use crate::terminal::{
     Terminal,
     pty::{OutputPoll, PtySession},
+    status::Statuses,
 };
 
-/// Owns one shell PTY and the VT state used to render its pane.
+/// A layout leaf owns either a shell session or a native component.
 pub(crate) struct Pane {
-    /// VT emulator for this pane's shell output.
-    terminal: Terminal,
-    /// Shell process and PTY connected to the emulator.
-    pty: PtySession,
-    /// Whether the shell still has an open PTY output stream.
+    content: Content,
     open: bool,
-    /// Whether the shell process and PTY reader have been reaped.
-    reaped: bool,
+}
+
+enum Content {
+    Shell {
+        terminal: Box<Terminal>,
+        pty: PtySession,
+        reaped: bool,
+    },
+    Component(Box<Component>),
 }
 
 impl Pane {
     pub(crate) fn process_id(&self) -> Option<u32> {
-        self.pty.process_id()
+        match &self.content {
+            Content::Shell { pty, .. } => pty.process_id(),
+            Content::Component(c) => Some(c.pid()),
+        }
     }
 
-    /// Starts a shell and creates its terminal state at the requested size.
     pub(crate) fn new(
         cols: u16,
         rows: u16,
@@ -34,77 +41,177 @@ impl Pane {
         id: PaneId,
     ) -> Result<Self> {
         Ok(Self {
-            terminal: Terminal::new(cols, rows)?,
-            pty: PtySession::new(cols, rows, wayland_display, environment, &id.external())?,
+            content: Content::Shell {
+                terminal: Box::new(Terminal::new(cols, rows)?),
+                pty: PtySession::new(cols, rows, wayland_display, environment, &id.external())?,
+                reaped: false,
+            },
             open: true,
-            reaped: false,
         })
     }
 
-    /// Returns this pane's VT emulator.
-    pub(crate) fn terminal(&self) -> &Terminal {
-        &self.terminal
+    pub(crate) fn component(
+        name: &str,
+        cwd: &Path,
+        display: &OsStr,
+        env: &HashMap<String, String>,
+        id: PaneId,
+        source: PaneId,
+    ) -> Result<Self> {
+        let component = Component::spawn(name, cwd, display, env, id, source)?;
+        Ok(Self {
+            content: Content::Component(Box::new(component)),
+            open: true,
+        })
     }
 
-    pub(crate) fn terminal_mut(&mut self) -> &mut Terminal {
-        &mut self.terminal
+    pub(crate) fn working_directory(&self) -> Option<std::path::PathBuf> {
+        let cwd = |pid| {
+            std::fs::read_link(format!("/proc/{pid}/cwd"))
+                .ok()
+                .filter(|path| path.is_dir())
+        };
+        if let Content::Shell { pty, .. } = &self.content
+            && let Some(path) = pty.foreground_pid().and_then(cwd)
+        {
+            return Some(path);
+        }
+        self.process_id().and_then(cwd)
     }
 
-    /// Parses shell output and sends any terminal replies back through its PTY.
+    pub(crate) fn source(&self) -> Option<PaneId> {
+        match &self.content {
+            Content::Component(c) => Some(c.source),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn component_name(&self) -> Option<&str> {
+        match &self.content {
+            Content::Component(c) => Some(&c.name),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn component_frame(&self) -> Option<&Buffer> {
+        match &self.content {
+            Content::Component(c) => c.frame.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn component_event(&self, event: Event) -> bool {
+        if let Content::Component(c) = &self.content {
+            c.send(event);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn terminal(&self) -> Option<&Terminal> {
+        match &self.content {
+            Content::Shell { terminal, .. } => Some(terminal),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn terminal_mut(&mut self) -> Option<&mut Terminal> {
+        match &mut self.content {
+            Content::Shell { terminal, .. } => Some(terminal),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn statuses(&self) -> &Statuses {
+        match &self.content {
+            Content::Shell { terminal, .. } => &terminal.statuses,
+            Content::Component(c) => &c.statuses,
+        }
+    }
+
+    pub(crate) fn statuses_mut(&mut self) -> &mut Statuses {
+        match &mut self.content {
+            Content::Shell { terminal, .. } => &mut terminal.statuses,
+            Content::Component(c) => &mut c.statuses,
+        }
+    }
+
     pub(crate) fn process_output(&mut self, bytes: &[u8]) -> Result<()> {
-        let replies = self.terminal.process_output(bytes)?;
-        if !replies.is_empty() {
-            self.pty.write(&replies)?;
+        if let Content::Shell { terminal, pty, .. } = &mut self.content {
+            let replies = terminal.process_output(bytes)?;
+            if !replies.is_empty() {
+                pty.write(&replies)?;
+            }
         }
         Ok(())
     }
 
-    /// Reads one queued shell output chunk and records when the shell exits.
-    pub(crate) fn poll_output(&mut self) -> OutputPoll {
+    pub(crate) fn poll_output(&mut self, visible: bool, focused: bool) -> OutputPoll {
         if !self.open {
             return OutputPoll::Closed;
         }
-        let output = self.pty.poll_output();
+        let output = match &mut self.content {
+            Content::Shell { pty, .. } => pty.poll_output(),
+            Content::Component(c) => c.poll(visible, focused),
+        };
         if matches!(output, OutputPoll::Closed) {
             self.open = false;
         }
         output
     }
 
-    /// Returns whether the shell PTY is still open.
     pub(crate) fn is_open(&self) -> bool {
         self.open
     }
 
-    /// Writes keyboard input or terminal replies to the shell PTY.
     pub(crate) fn write_to_shell(&mut self, bytes: &[u8]) -> Result<()> {
-        self.pty.write(bytes)
-    }
-
-    /// Resizes the VT emulator and the shell PTY together.
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
-        let report = self.terminal.resize(cols, rows)?;
-        if self.open {
-            if let Some(report) = report {
-                self.pty.write(&report)?;
-            }
-            self.pty.resize(cols, rows)
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Waits for the shell process and reaps its PTY reader thread.
-    pub(crate) fn wait(&mut self) -> Result<()> {
-        if !self.reaped {
-            self.pty.wait()?;
-            self.reaped = true;
+        if let Content::Shell { pty, .. } = &mut self.content {
+            pty.write(bytes)?;
         }
         Ok(())
     }
 
-    /// Close the shell and release its PTY without blocking the compositor.
-    pub(crate) fn close(self) -> std::thread::JoinHandle<()> {
-        self.pty.close()
+    pub(crate) fn size(&self) -> (u16, u16) {
+        match &self.content {
+            Content::Component(c) => c.size,
+            Content::Shell { terminal, .. } => {
+                let window = terminal.screen().window();
+                (window.cols(), window.rows())
+            }
+        }
+    }
+
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
+        match &mut self.content {
+            Content::Shell { terminal, pty, .. } => {
+                let report = terminal.resize(cols, rows)?;
+                if self.open {
+                    if let Some(report) = report {
+                        pty.write(&report)?;
+                    }
+                    pty.resize(cols, rows)?;
+                }
+            }
+            Content::Component(c) => c.resize(cols, rows),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn wait(&mut self) -> Result<()> {
+        if let Content::Shell { pty, reaped, .. } = &mut self.content
+            && !*reaped
+        {
+            pty.wait()?;
+            *reaped = true;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn close(self) -> thread::JoinHandle<()> {
+        match self.content {
+            Content::Shell { pty, .. } => pty.close(),
+            Content::Component(c) => thread::spawn(move || drop(c)),
+        }
     }
 }

@@ -71,8 +71,7 @@ impl State {
             .map(|(pane, owner)| {
                 let tab = pane_tabs.get(&pane);
                 let records = owner
-                    .terminal()
-                    .statuses
+                    .statuses()
                     .records()
                     .map(|(report, inherited_app)| {
                         let mut record = json!(report);
@@ -89,7 +88,8 @@ impl State {
                 let mut value = json!({
                     "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
                     "active": pane == active_pane, "pid": owner.process_id(),
-                    "open": owner.is_open(),
+                    "open": owner.is_open(), "component": owner.component_name(),
+                    "source_pane": owner.source().map(|id| id.external()),
                     "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
                     "geometry": geometry.get(&pane),
                     "space": space_panes.get(&pane)

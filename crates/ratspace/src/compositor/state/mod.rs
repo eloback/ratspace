@@ -208,6 +208,7 @@ fn notice_overlay_opacity(start: Instant, now: Instant, resizing: bool, tabs: f3
 
 /// Timing and translated key for repeating shell input.
 struct ShellKeyRepeat {
+    pane: PaneId,
     key_code: smithay::backend::input::Keycode,
     event: crossterm::event::KeyEvent,
     next_repeat: Instant,
@@ -275,6 +276,10 @@ impl State {
             .context("load space key bindings")?;
         let resize_bindings = compositor_input::ModeBindings::resolve(&bindings.resize)
             .context("load resize key bindings")?;
+        anyhow::ensure!(
+            !resize_bindings.keys.iter().any(|b| b.component.is_some()),
+            "component shortcuts belong in multiplexer or space bindings"
+        );
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let status_provider = match status::Provider::spawn(&config.bar.command) {
             Ok(Some((provider, channel))) => {

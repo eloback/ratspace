@@ -9,6 +9,7 @@ use crate::{
 
 /// A validated multiplexer key binding ready for input matching.
 pub(super) struct KeyBinding {
+    pub(super) component: Option<String>,
     /// Key code that triggers this action.
     pub(super) key: KeyCode,
     /// Modifiers required with the key.
@@ -53,6 +54,7 @@ pub(super) fn terminal_bindings(
         ]
         .into_iter()
         .map(|(key, action)| KeyBinding {
+            component: None,
             key: KeyCode::Char(key),
             modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
             action,
@@ -94,7 +96,20 @@ fn resolve_bindings(
             bail!("duplicate key binding for {:?}", binding.key);
         }
 
+        match (&binding.component, binding.action) {
+            (Some(name), MultiplexerAction::ToggleComponent) if !name.trim().is_empty() => {
+                if name.contains('/') && !std::path::Path::new(name).is_absolute() {
+                    bail!("component must be an executable on PATH or an absolute path");
+                }
+            }
+            (_, MultiplexerAction::ToggleComponent) => {
+                bail!("ToggleComponent requires a component name")
+            }
+            (Some(_), _) => bail!("component is only valid for ToggleComponent"),
+            _ => {}
+        }
         resolved.push(KeyBinding {
+            component: binding.component.clone(),
             key,
             modifiers,
             action: binding.action,
@@ -315,6 +330,17 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn component_bindings_require_a_name_or_absolute_path() {
+        for component in ["", "./from-project"] {
+            let config = toml::from_str(&format!(
+                r#"keys = [{{ key = "e", action = "ToggleComponent", component = "{component}" }}]"#
+            ))
+            .unwrap();
+            assert!(ModeBindings::resolve(&config).is_err());
+        }
     }
 
     #[test]

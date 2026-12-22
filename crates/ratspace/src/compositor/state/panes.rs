@@ -6,7 +6,6 @@ use smithay::utils::{Logical, Size};
 
 use crate::{
     multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId, SplitAxis},
-    terminal::input,
     terminal::pty::OutputPoll,
 };
 
@@ -127,31 +126,14 @@ impl State {
                 }
             }
         }
-        if self.app_focus.is_none() {
-            let now = std::time::Instant::now();
-            let repeat_event = self.shell_key_repeat.as_mut().and_then(|repeat| {
-                if now >= repeat.next_repeat {
-                    repeat.next_repeat += repeat.interval;
-                    Some(repeat.event)
-                } else {
-                    None
-                }
-            });
-            if let Some(event) = repeat_event {
-                let bytes = self
-                    .multiplexer
-                    .as_ref()
-                    .and_then(Multiplexer::active_pane)
-                    .filter(|pane| pane.is_open())
-                    .and_then(|pane| input::encode_key(event, pane.terminal()));
-                if let Some(bytes) = bytes {
-                    self.multiplexer
-                        .as_mut()
-                        .and_then(Multiplexer::active_pane_mut)
-                        .context("active pane disappeared")?
-                        .write_to_shell(&bytes)
-                        .context("write repeated keyboard input to shell")?;
-                }
+        let focused = self.focused_pane_id().filter(|_| !self.resize_mode);
+        if let Some(repeat) = &mut self.shell_key_repeat {
+            if Some(repeat.pane) != focused {
+                self.shell_key_repeat = None;
+            } else if now >= repeat.next_repeat {
+                repeat.next_repeat += repeat.interval;
+                let event = repeat.event;
+                self.send_pane_key(event)?;
             }
         }
 
@@ -160,9 +142,9 @@ impl State {
         let mut pane_ids: Vec<_> = self
             .multiplexer
             .as_ref()
-            .map(Multiplexer::pane_ids)
             .into_iter()
-            .flatten()
+            .flat_map(Multiplexer::panes)
+            .map(|(id, pane)| (id, pane.component_name().is_some()))
             .collect();
         let count = pane_ids.len();
         let start = self.shell_poll_cursor.checked_rem(count).unwrap_or(0);
@@ -170,11 +152,18 @@ impl State {
         let poll_start = std::time::Instant::now();
         let mut visited = 0;
         let tabs_visible = self.space.visible && self.tab_overlay().is_some();
-        for pane_id in pane_ids {
+        for (pane_id, component) in pane_ids {
             visited += 1;
             let mut chunks = 0;
             let visible = !self.space.visible || self.space_terminal_visible(pane_id);
             let watch_tab = !visible && tabs_visible;
+            let component_visible = component
+                && visible
+                && (self.space.visible
+                    || self
+                        .multiplexer
+                        .as_ref()
+                        .is_some_and(|mux| mux.pane_is_visible(pane_id)));
             loop {
                 let output = {
                     let Some(pane) = self
@@ -187,7 +176,7 @@ impl State {
                     if !pane.is_open() {
                         break;
                     }
-                    pane.poll_output()
+                    pane.poll_output(component_visible, focused == Some(pane_id))
                 };
                 match output {
                     OutputPoll::Data(bytes) => {
@@ -197,8 +186,7 @@ impl State {
                             .as_mut()
                             .and_then(|multiplexer| multiplexer.pane_mut(pane_id))
                             .context("pane disappeared")?;
-                        let marker =
-                            |pane: &Pane| pane.terminal().statuses.indicator().map(|r| r.state);
+                        let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
                         pane.process_output(&bytes)?;
                         changed |= visible || (watch_tab && before != marker(pane));
@@ -209,8 +197,17 @@ impl State {
                             break;
                         }
                     }
+                    OutputPoll::Redraw => {
+                        changed |= component_visible;
+                        break;
+                    }
                     OutputPoll::Empty => break,
                     OutputPoll::Closed => {
+                        if component {
+                            // Drop stale pointer grabs and restore focus just as for an explicit close.
+                            self.finish_close_pane(pane_id)?;
+                            return Ok(());
+                        }
                         let closed_pane_id = pane_id;
                         self.closing_panes.remove(&closed_pane_id);
                         self.space
@@ -319,11 +316,7 @@ impl State {
         let pane_areas = self.pane_arrangement();
         let panes: Vec<_> = pane_areas
             .into_iter()
-            .filter_map(|(id, pane_area)| {
-                multiplexer
-                    .pane(id)
-                    .map(|pane| (id, pane.terminal(), pane_area))
-            })
+            .filter_map(|(id, pane_area)| multiplexer.pane(id).map(|pane| (id, pane, pane_area)))
             .collect();
         let active_pane = multiplexer.active_pane_id();
         let floating_panes: Vec<_> = multiplexer.floating_pane_ids().collect();
@@ -479,8 +472,21 @@ impl State {
         Some(((x, y), (w, h).into()))
     }
 
+    /// Toggle a component in the current tab, keeping its source pane alive.
+    pub(super) fn toggle_component(&mut self, name: &str) -> Result<()> {
+        if let Some(mux) = &self.multiplexer
+            && let Some(id) = mux
+                .active_tab_pane_ids()
+                .into_iter()
+                .find(|id| mux.pane(*id).and_then(Pane::component_name) == Some(name))
+        {
+            return self.request_close_pane(id);
+        }
+        self.split_active_pane(Some(name))
+    }
+
     /// Splits the active pane along its longer pixel dimension.
-    pub(super) fn split_active_pane(&mut self) -> Result<()> {
+    pub(super) fn split_active_pane(&mut self, component: Option<&str>) -> Result<()> {
         let (cols, rows) = self.terminal_size();
         let area = Rect::new(0, 0, cols, rows);
         let Some(multiplexer) = &self.multiplexer else {
@@ -513,13 +519,29 @@ impl State {
         {
             return Ok(());
         }
-        let pane = Pane::new(
-            new_content_area.width,
-            new_content_area.height,
-            &self.socket_name,
-            &self.environment,
-            multiplexer.next_pane_id(),
-        )?;
+        let id = multiplexer.next_pane_id();
+        let pane = if let Some(name) = component {
+            let cwd = multiplexer
+                .active_pane()
+                .and_then(Pane::working_directory)
+                .context("cannot determine source pane directory")?;
+            Pane::component(
+                name,
+                &cwd,
+                &self.socket_name,
+                &self.environment,
+                id,
+                active_id,
+            )?
+        } else {
+            Pane::new(
+                new_content_area.width,
+                new_content_area.height,
+                &self.socket_name,
+                &self.environment,
+                id,
+            )?
+        };
         self.begin_pane_animation();
         self.multiplexer
             .as_mut()

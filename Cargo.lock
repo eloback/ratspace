@@ -2235,6 +2235,7 @@ dependencies = [
  "portable-pty",
  "ratatui",
  "ratatui-smithay",
+ "ratspace-component",
  "raw-window-handle",
  "rustc-hash",
  "serde",

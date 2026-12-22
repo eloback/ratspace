@@ -5,13 +5,56 @@ use smithay::{reexports::wayland_server::protocol::wl_surface::WlSurface, utils:
 
 use crate::{
     compositor::input as compositor_input,
-    multiplexer::{Multiplexer, MultiplexerAction},
+    multiplexer::{Multiplexer, MultiplexerAction, PaneId},
     terminal::input,
 };
 
 use super::State;
 
 impl State {
+    pub(super) fn focused_pane_id(&self) -> Option<PaneId> {
+        if self.app_focus.is_some() || self.layer_focus.is_some() {
+            return None;
+        }
+        let mux = self.multiplexer.as_ref()?;
+        let id = mux.active_pane_id();
+        if self.space.visible && self.space.focus != Some(super::space::Target::Terminal(id)) {
+            return None;
+        }
+        mux.pane(id)?.is_open().then_some(id)
+    }
+
+    /// Deliver both initial and repeated keys through the same focus checks.
+    pub(super) fn send_pane_key(
+        &mut self,
+        event: crossterm::event::KeyEvent,
+    ) -> Result<Option<PaneId>> {
+        let Some(id) = self.focused_pane_id() else {
+            return Ok(None);
+        };
+        let Some(pane) = self
+            .multiplexer
+            .as_mut()
+            .and_then(Multiplexer::active_pane_mut)
+        else {
+            return Ok(None);
+        };
+        if let Some(terminal) = pane.terminal_mut() {
+            let Some(bytes) = input::encode_key(event, terminal) else {
+                return Ok(None);
+            };
+            let scrolled = terminal.scroll_to_bottom();
+            pane.write_to_shell(&bytes)?;
+            if scrolled {
+                self.redraw_terminal()?;
+                self.request_redraw();
+            }
+        } else {
+            pane.component_event(crossterm::event::Event::Key(event));
+        }
+        Ok(Some(id))
+    }
+
     /// Focuses the next pane's app, or returns to its shell.
     pub(super) fn focus_next_pane(&mut self) -> Result<()> {
         let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
@@ -167,6 +210,7 @@ impl State {
         let key_state = event.state();
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
+        let mut component = None;
         let mut binding_action = None;
         let mut vt_switch = None;
         keyboard.input::<(), _>(
@@ -289,12 +333,15 @@ impl State {
                             .find(|binding| {
                                 binding.key == binding_key && binding.modifiers == event.modifiers
                             })
-                            .map(|binding| binding.action)
+                            .map(|binding| {
+                                component = binding.component.clone();
+                                binding.action
+                            })
                             .filter(|action| {
                                 !matches!(
                                     action,
                                     MultiplexerAction::Copy | MultiplexerAction::Paste
-                                ) || state.focused_terminal_id().is_some()
+                                ) || state.focused_pane_id().is_some()
                             })
                     })
                     .flatten();
@@ -337,55 +384,25 @@ impl State {
                         binding_action = Some(action);
                         return FilterResult::Intercept(());
                     }
-                    let encoded = key_event.and_then(|event| {
-                        state
-                            .multiplexer
-                            .as_ref()
-                            .and_then(Multiplexer::active_pane)
-                            .filter(|pane| pane.is_open())
-                            .and_then(|pane| input::encode_key(event, pane.terminal()))
-                    });
-                    let should_repeat = encoded.is_some();
-                    let mut scrolled = false;
-                    let write_error = if let Some(bytes) = encoded {
-                        state
-                            .multiplexer
-                            .as_mut()
-                            .and_then(Multiplexer::active_pane_mut)
-                            .and_then(|pane| {
-                                scrolled = pane.terminal_mut().scroll_to_bottom();
-                                pane.write_to_shell(&bytes).err()
-                            })
-                    } else {
-                        None
-                    };
-                    if scrolled {
-                        if let Err(error) = state.redraw_terminal() {
-                            state.stop_with_error(error);
+                    if let Some(event) = key_event {
+                        match state.send_pane_key(event) {
+                            Ok(Some(pane)) if state.keyboard_repeat_rate > 0 => {
+                                state.shell_key_repeat = Some(super::ShellKeyRepeat {
+                                    pane,
+                                    key_code,
+                                    event,
+                                    next_repeat: std::time::Instant::now()
+                                        + state.keyboard_repeat_delay,
+                                    interval: std::time::Duration::from_secs_f64(
+                                        1.0 / f64::from(state.keyboard_repeat_rate),
+                                    ),
+                                });
+                            }
+                            Err(error) => {
+                                state.stop_with_error(error.context("send keyboard input to pane"))
+                            }
+                            _ => {}
                         }
-                        state.request_redraw();
-                    }
-                    if write_error.is_none()
-                        && should_repeat
-                        && state.keyboard_repeat_rate > 0
-                        && let Some(event) = key_event
-                        && state
-                            .multiplexer
-                            .as_ref()
-                            .and_then(Multiplexer::active_pane)
-                            .is_some_and(|pane| pane.is_open())
-                    {
-                        state.shell_key_repeat = Some(super::ShellKeyRepeat {
-                            key_code,
-                            event,
-                            next_repeat: std::time::Instant::now() + state.keyboard_repeat_delay,
-                            interval: std::time::Duration::from_secs_f64(
-                                1.0 / f64::from(state.keyboard_repeat_rate),
-                            ),
-                        });
-                    }
-                    if let Some(error) = write_error {
-                        state.stop_with_error(error.context("write keyboard input to shell"));
                     }
                 }
                 FilterResult::Intercept(())
@@ -398,6 +415,7 @@ impl State {
                 binding_action,
                 Some(
                     MultiplexerAction::NewPane
+                        | MultiplexerAction::ToggleComponent
                         | MultiplexerAction::NewTab
                         | MultiplexerAction::CycleLayout
                         | MultiplexerAction::ToggleFloatingPane
@@ -480,8 +498,18 @@ impl State {
                     self.stop_with_error(error.context("toggle space fullscreen"));
                 }
             }
+            Some(MultiplexerAction::ToggleComponent) => {
+                if let Some(name) = component
+                    && let Err(error) = self.toggle_component(&name)
+                {
+                    eprintln!("ratspace: {error:#}");
+                    self.notice = Some((std::time::Instant::now(), "Component unavailable"));
+                    let _ = self.redraw_terminal();
+                    self.request_redraw();
+                }
+            }
             Some(MultiplexerAction::NewPane) => {
-                if let Err(error) = self.split_active_pane() {
+                if let Err(error) = self.split_active_pane(None) {
                     self.stop_with_error(error.context("split terminal pane"));
                 }
             }
@@ -588,11 +616,15 @@ impl State {
             }
             _ => {}
         }
+        if self.shell_closed {
+            return vt_switch;
+        }
         let sync_focus = self.space.visible
             && matches!(
                 binding_action,
                 Some(
                     MultiplexerAction::NewPane
+                        | MultiplexerAction::ToggleComponent
                         | MultiplexerAction::NewTab
                         | MultiplexerAction::NextTab
                         | MultiplexerAction::PreviousTab

@@ -116,10 +116,10 @@ impl State {
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},
                 {"method":"tab.focus", "description":"Focus a tab"},
-                {"method":"pane.list", "description":"List terminal panes"},
-                {"method":"pane.get", "description":"Inspect a terminal pane"},
+                {"method":"pane.list", "description":"List panes"},
+                {"method":"pane.get", "description":"Inspect a pane"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
-                {"method":"pane.focus", "description":"Focus a terminal pane"},
+                {"method":"pane.focus", "description":"Focus a pane"},
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
                 {"method":"app.focus", "description":"Focus a graphical app"},
@@ -212,7 +212,7 @@ impl State {
         if !pane.is_open() || self.closing_panes.contains(&id) {
             return Err(RpcError::new(-32000, "pane is closing"));
         }
-        let statuses = &mut pane.terminal_mut().statuses;
+        let statuses = pane.statuses_mut();
         let marker = |r: &Report| (r.state, r.progress);
         let before = statuses.indicator().map(marker);
         let changed = statuses.report(report);

@@ -35,6 +35,8 @@ pub struct PtySession {
 
 /// The result of polling the shell PTY's output queue.
 pub enum OutputPoll {
+    /// A native component provided a new frame.
+    Redraw,
     /// Bytes are available to parse and render.
     Data(Vec<u8>),
     /// The reader has no new bytes yet.
@@ -46,6 +48,14 @@ pub enum OutputPoll {
 impl PtySession {
     pub fn process_id(&self) -> Option<u32> {
         self.child.child.process_id()
+    }
+
+    /// Prefer the foreground job when the shell is running an editor or agent.
+    pub fn foreground_pid(&self) -> Option<u32> {
+        self.master
+            .process_group_leader()
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid > 0)
     }
 
     /// Starts the selected shell at the requested terminal size.

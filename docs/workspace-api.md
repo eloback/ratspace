@@ -53,6 +53,14 @@ If several are running, select one explicitly. The socket's parent directory
 is private (0700) and the socket is owner-only (0600). Processes running as
 the same user can access the API and its focus actions.
 
+## Native components
+
+Component panes participate in the same list, focus, status and event APIs as
+shell panes. Their `component` field identifies the configured executable or
+built-in name. Their `source_pane` field records the pane that launched them
+and may refer to a pane that has closed. Both fields are null for shells.
+See [native components](components.md) for the SDK and key bindings.
+
 ## Program status
 
 A program can report what it is doing without changing focus, renaming a pane,

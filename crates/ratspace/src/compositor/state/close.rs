@@ -62,7 +62,7 @@ impl State {
         surface
     }
 
-    fn request_close_pane(&mut self, pane: PaneId) -> Result<()> {
+    pub(super) fn request_close_pane(&mut self, pane: PaneId) -> Result<()> {
         let windows: Vec<_> = self
             .desktop
             .elements()

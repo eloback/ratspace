@@ -1,0 +1,163 @@
+//! Component processes exchange pane-local input and Ratatui cells over pipes.
+//! Both pipes are serviced off the compositor thread with bounded queues.
+use anyhow::{Context, Result};
+use crossterm::event::Event;
+use ratatui::buffer::Buffer;
+use ratspace_component::protocol::{self, Request};
+use std::{
+    collections::HashMap,
+    ffi::OsStr,
+    io::{BufReader, BufWriter, Write},
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
+    thread,
+    time::Instant,
+};
+
+use super::PaneId;
+use crate::terminal::{pty::OutputPoll, status::Statuses};
+
+pub(super) struct Component {
+    pub name: String,
+    pub source: PaneId,
+    focused: bool,
+    child: Child,
+    input: SyncSender<Request>,
+    output: Receiver<Buffer>,
+    pub frame: Option<Buffer>,
+    pub statuses: Statuses,
+    pub size: (u16, u16),
+    sent_size: Option<(u16, u16)>,
+    next_tick: Instant,
+}
+
+impl Component {
+    pub fn spawn(
+        name: &str,
+        cwd: &Path,
+        display: &OsStr,
+        env: &HashMap<String, String>,
+        id: PaneId,
+        source: PaneId,
+    ) -> Result<Self> {
+        let mut child = Command::new(name)
+            .current_dir(cwd)
+            .envs(env)
+            .env("WAYLAND_DISPLAY", display)
+            .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
+            .env("RATSPACE_PANE", id.external())
+            .env("RATSPACE_SOURCE_PANE", source.external())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("start component {name}"))?;
+        let mut stdin = BufWriter::new(child.stdin.take().unwrap());
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let (input, requests) = mpsc::sync_channel(128);
+        let (frames, output) = mpsc::sync_channel(2);
+        let component = Self {
+            name: name.to_owned(),
+            source,
+            focused: false,
+            child,
+            input,
+            output,
+            frame: None,
+            statuses: Statuses::default(),
+            size: (1, 1),
+            sent_size: None,
+            next_tick: Instant::now() + protocol::TICK_INTERVAL,
+        };
+        thread::Builder::new()
+            .name("component-input".into())
+            .spawn(move || {
+                for request in requests {
+                    if serde_json::to_writer(&mut stdin, &request).is_err()
+                        || stdin.write_all(b"\n").is_err()
+                        || stdin.flush().is_err()
+                    {
+                        break;
+                    }
+                }
+            })?;
+        thread::Builder::new()
+            .name("component-output".into())
+            .spawn(move || {
+                loop {
+                    match protocol::read_frame(&mut stdout) {
+                        Ok(frame) => {
+                            if frames.send(frame).is_err() {
+                                break;
+                            }
+                        }
+                        Err(error) => {
+                            if error.kind() != std::io::ErrorKind::UnexpectedEof {
+                                eprintln!(
+                                    "ratspace: invalid component frame in {}: {error}",
+                                    id.external()
+                                );
+                            }
+                            break;
+                        }
+                    }
+                }
+            })?;
+        Ok(component)
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn send(&self, event: Event) {
+        let _ = self.input.try_send(Request::Input(event));
+    }
+
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        self.size = (cols.max(1), rows.max(1));
+        if self.sent_size != Some(self.size)
+            && self
+                .input
+                .try_send(Request::Input(Event::Resize(self.size.0, self.size.1)))
+                .is_ok()
+        {
+            self.sent_size = Some(self.size);
+        }
+    }
+
+    pub fn poll(&mut self, visible: bool, focused: bool) -> OutputPoll {
+        if self.sent_size != Some(self.size) {
+            self.resize(self.size.0, self.size.1);
+        }
+        if focused != self.focused {
+            let event = if focused {
+                Event::FocusGained
+            } else {
+                Event::FocusLost
+            };
+            if self.input.try_send(Request::Input(event)).is_ok() {
+                self.focused = focused;
+            }
+        }
+        if visible && Instant::now() >= self.next_tick {
+            let _ = self.input.try_send(Request::Tick);
+            self.next_tick = Instant::now() + protocol::TICK_INTERVAL;
+        }
+        match self.output.try_recv() {
+            Ok(frame) if (frame.area.width, frame.area.height) == self.size => {
+                self.frame = Some(frame);
+                OutputPoll::Redraw
+            }
+            Ok(_) | Err(TryRecvError::Empty) => OutputPoll::Empty,
+            Err(TryRecvError::Disconnected) => OutputPoll::Closed,
+        }
+    }
+}
+
+impl Drop for Component {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

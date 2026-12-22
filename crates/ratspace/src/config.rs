@@ -315,6 +315,9 @@ pub(crate) enum PaneBorder {
 /// A key assigned to a multiplexer action.
 #[derive(Debug, Deserialize)]
 pub(crate) struct MultiplexerBinding {
+    /// Built-in component name or executable for ToggleComponent.
+    #[serde(default)]
+    pub(crate) component: Option<String>,
     /// Key that triggers the configured action.
     pub(crate) key: String,
     /// Additional modifiers required for this binding.
