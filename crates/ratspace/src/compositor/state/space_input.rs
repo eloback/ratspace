@@ -29,6 +29,7 @@ impl State {
         &mut self,
         event: InputEvent<I>,
     ) -> Option<InputEvent<I>> {
+        let resizing = matches!(self.space.drag, Some(super::space::Drag::Resize { .. }));
         match event {
             InputEvent::PointerMotionAbsolute { event } => {
                 if let Some(output) = self.output.as_ref()
@@ -96,7 +97,7 @@ impl State {
                     }
                     return None;
                 }
-                if self.space.transition.is_some() {
+                if self.space.transition.is_some() || resizing {
                     return None;
                 }
                 if event.button() == Some(MouseButton::Middle) {
@@ -140,10 +141,12 @@ impl State {
                             .item(&target)
                             .map(|item| (item.width, item.height))
                     }) {
+                        // Keep the camera and cell dimensions fixed under the grab.
+                        self.space.pending_zoom = 0.0;
+                        self.space.wheel_zoom_remainder = 0.0;
                         self.space.drag = Some(super::space::Drag::Resize {
                             target,
-                            width: f64::from(width),
-                            height: f64::from(height),
+                            start: world,
                             original: (width, height),
                         });
                     } else if is_header || self.leader_pressed_at.is_some() {
@@ -178,6 +181,13 @@ impl State {
                 }
                 let _ = self.redraw_terminal();
                 self.request_redraw();
+                None
+            }
+            InputEvent::GesturePinchBegin { .. }
+            | InputEvent::GesturePinchUpdate { .. }
+            | InputEvent::PointerAxis { .. }
+                if resizing =>
+            {
                 None
             }
             InputEvent::GesturePinchBegin { .. } => {
@@ -385,27 +395,33 @@ impl State {
                 }
                 super::space::Drag::Resize {
                     target,
-                    mut width,
-                    mut height,
+                    start,
                     original,
                 } => {
-                    width = (width + delta.0).clamp(8.0, f64::from(u16::MAX));
-                    height = (height + delta.1).clamp(4.0, f64::from(u16::MAX));
+                    // Measure from the initial grab so reversing at minimum size
+                    // doesn't detach the bottom-right corner from the pointer.
+                    let width = f64::from(original.0) + (after.0 - start.0);
+                    let height = f64::from(original.1) + (after.1 - start.1);
                     changed = self.resize_space_item(
                         &target,
-                        width.round() as u16,
-                        height.round() as u16,
+                        width.round().max(8.0) as u16,
+                        height.round().max(4.0) as u16,
                     );
                     super::space::Drag::Resize {
                         target,
-                        width,
-                        height,
+                        start,
                         original,
                     }
                 }
             });
             if changed {
-                if let Err(error) = self.update_space_placements(false) {
+                if let Some(surface) = self.space.resizing_app() {
+                    // This drag only changes the app's extent. The terminal behind
+                    // it stays hidden and the other windows haven't moved.
+                    if let Some((_, size)) = self.space_app_bounds(surface) {
+                        super::xdg_shell::resize_interactive(&self.desktop, surface, size);
+                    }
+                } else if let Err(error) = self.update_space_placements(false) {
                     self.stop_with_error(error.context("move space object"));
                 }
                 self.request_redraw();

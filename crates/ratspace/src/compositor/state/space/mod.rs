@@ -93,8 +93,7 @@ pub(in crate::compositor) enum Drag {
     },
     Resize {
         target: Target,
-        width: f64,
-        height: f64,
+        start: (f64, f64),
         original: (u16, u16),
     },
 }
@@ -144,6 +143,16 @@ pub(in crate::compositor) struct Space {
 }
 
 impl Space {
+    pub(super) fn resizing_app(&self) -> Option<&WlSurface> {
+        match &self.drag {
+            Some(Drag::Resize {
+                target: Target::App(surface),
+                ..
+            }) => Some(surface),
+            _ => None,
+        }
+    }
+
     pub(super) fn forget(&mut self, target: &Target) {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {

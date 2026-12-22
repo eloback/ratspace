@@ -95,7 +95,12 @@ impl CompositorHandler for State {
             self.window_pane_id(surface)
                 .and_then(|pane_id| self.pane_bounds_target(pane_id).map(|(_, size)| size))
         };
-        super::xdg_shell::handle_commit(&self.desktop, surface, pane_size);
+        super::xdg_shell::handle_commit(
+            &self.desktop,
+            surface,
+            pane_size,
+            self.space.resizing_app() == Some(surface),
+        );
         self.desktop.refresh();
         self.request_redraw();
     }
