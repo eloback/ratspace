@@ -40,6 +40,7 @@ use crate::{
 
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
 
+mod api;
 mod bar;
 mod close;
 mod focus;
@@ -110,6 +111,7 @@ pub(crate) struct State {
     desktop: Space<Window>,
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
+    api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
     /// Background cleanup for explicitly closed shells.
@@ -418,6 +420,7 @@ impl State {
             _cursor_shape_state: cursor_shape_state,
             desktop: Space::default(),
             window_panes: Vec::new(),
+            api: api::WorkspaceApi::default(),
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),
             app_focus: None,

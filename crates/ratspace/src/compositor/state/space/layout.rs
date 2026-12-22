@@ -95,7 +95,16 @@ impl State {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id);
-        let pane = Pane::new(WIDTH, HEIGHT, &self.socket_name, &self.environment)?;
+        let pane = Pane::new(
+            WIDTH,
+            HEIGHT,
+            &self.socket_name,
+            &self.environment,
+            self.multiplexer
+                .as_ref()
+                .context("multiplexer unavailable")?
+                .next_pane_id(),
+        )?;
         let mux = self
             .multiplexer
             .as_mut()

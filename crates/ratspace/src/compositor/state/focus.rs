@@ -615,27 +615,7 @@ impl State {
             )
             || (self.space.visible && numbered_tab_changed);
         if sync_focus {
-            let active_pane = self.multiplexer.as_ref().map(|mux| mux.active_pane_id());
-            let target = self
-                .app_focus
-                .as_ref()
-                .map(|surface| self.app_root_surface(surface))
-                .or_else(|| {
-                    let terminal_selected = active_pane.is_some_and(|pane| {
-                        self.space.focus == Some(super::space::Target::Terminal(pane))
-                    });
-                    (!terminal_selected)
-                        .then(|| self.focused_window_for_active_pane())
-                        .flatten()
-                })
-                .map(super::space::Target::App)
-                .or_else(|| {
-                    self.multiplexer
-                        .as_ref()
-                        .map(|mux| super::space::Target::Terminal(mux.active_pane_id()))
-                });
-            self.space.selected = target.clone();
-            self.space_focus(target);
+            self.sync_space_focus();
         }
         if refresh_space || (self.space.visible && numbered_tab_changed) {
             self.sync_space_layout();
@@ -671,6 +651,31 @@ impl State {
             self.pan_space_tab();
         }
         vt_switch
+    }
+
+    /// Keep Space selection and keyboard focus aligned after multiplexer navigation.
+    pub(super) fn sync_space_focus(&mut self) {
+        let active_pane = self.multiplexer.as_ref().map(|mux| mux.active_pane_id());
+        let target = self
+            .app_focus
+            .as_ref()
+            .map(|surface| self.app_root_surface(surface))
+            .or_else(|| {
+                let terminal_selected = active_pane.is_some_and(|pane| {
+                    self.space.focus == Some(super::space::Target::Terminal(pane))
+                });
+                (!terminal_selected)
+                    .then(|| self.focused_window_for_active_pane())
+                    .flatten()
+            })
+            .map(super::space::Target::App)
+            .or_else(|| {
+                self.multiplexer
+                    .as_ref()
+                    .map(|mux| super::space::Target::Terminal(mux.active_pane_id()))
+            });
+        self.space.selected = target.clone();
+        self.space_focus(target);
     }
 
     /// Moves keyboard focus between a Wayland app and the shell.

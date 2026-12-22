@@ -52,6 +52,7 @@ impl PtySession {
         rows: u16,
         wayland_display: &OsStr,
         environment: &HashMap<String, String>,
+        pane_id: &str,
     ) -> Result<Self> {
         let pty = native_pty_system();
         let pair = pty
@@ -76,6 +77,7 @@ impl PtySession {
             command.env(name, value);
         }
         command.env(config::WAYLAND_DISPLAY, wayland_display);
+        command.env("RATSPACE_PANE", pane_id);
         let child = pair
             .slave
             .spawn_command(command)

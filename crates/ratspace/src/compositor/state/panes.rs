@@ -528,6 +528,7 @@ impl State {
             new_content_area.height,
             &self.socket_name,
             &self.environment,
+            multiplexer.next_pane_id(),
         )?;
         self.begin_pane_animation();
         self.multiplexer
@@ -567,6 +568,10 @@ impl State {
             content_area.height,
             &self.socket_name,
             &self.environment,
+            self.multiplexer
+                .as_ref()
+                .context("multiplexer is not running")?
+                .next_pane_id(),
         )?;
         self.begin_pane_animation();
         self.capture_tab_transition();

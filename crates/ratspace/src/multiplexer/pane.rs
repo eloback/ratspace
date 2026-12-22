@@ -2,6 +2,7 @@ use std::{collections::HashMap, ffi::OsStr};
 
 use anyhow::Result;
 
+use super::PaneId;
 use crate::terminal::{
     Terminal,
     pty::{OutputPoll, PtySession},
@@ -30,10 +31,11 @@ impl Pane {
         rows: u16,
         wayland_display: &OsStr,
         environment: &HashMap<String, String>,
+        id: PaneId,
     ) -> Result<Self> {
         Ok(Self {
             terminal: Terminal::new(cols, rows)?,
-            pty: PtySession::new(cols, rows, wayland_display, environment)?,
+            pty: PtySession::new(cols, rows, wayland_display, environment, &id.external())?,
             open: true,
             reaped: false,
         })

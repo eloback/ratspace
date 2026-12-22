@@ -216,6 +216,7 @@ impl XdgShellHandler for State {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
+        self.api.register_app(wl_surface.clone());
         let pane_id = wl_surface
             .client()
             .and_then(|client| client.get_credentials(&self.display_handle).ok())
@@ -292,6 +293,7 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface();
+        self.api.unregister_app(wl_surface);
         let pane = self
             .window_panes
             .iter()

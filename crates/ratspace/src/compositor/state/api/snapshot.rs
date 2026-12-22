@@ -1,0 +1,130 @@
+//! Workspace state shared by inspection and event subscriptions.
+use super::{PaneId, State, Target};
+use anyhow::{Context, Result};
+use rustc_hash::FxHashMap;
+use serde_json::{Value, json};
+use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
+
+impl State {
+    pub(super) fn api_snapshot(&self) -> Result<Value> {
+        let mux = self
+            .multiplexer
+            .as_ref()
+            .context("multiplexer unavailable")?;
+        let active_tab = mux.active_tab_index();
+        let active_pane = mux.active_pane_id();
+        let info: Vec<_> = mux.tab_info().collect();
+        let (cols, rows) = if self.space.visible {
+            self.space.layout_size
+        } else {
+            self.terminal_size()
+        };
+        let arrangements = mux.space_tabs(ratatui::layout::Rect::new(0, 0, cols, rows));
+        let mut geometry = FxHashMap::default();
+        for (_, panes) in arrangements {
+            for (id, rect) in panes {
+                geometry.insert(
+                    id,
+                    json!({
+                        "x": rect.x, "y": rect.y, "width": rect.width, "height": rect.height
+                    }),
+                );
+            }
+        }
+        let mut space_panes = FxHashMap::default();
+        let mut space_apps = FxHashMap::default();
+        if self.space.visible {
+            for (z, item) in self.space.items.iter().enumerate() {
+                let placement = json!({
+                    "x": item.x, "y": item.y, "width": item.width, "height": item.height,
+                    "z": z, "selected": self.space.selected.as_ref() == Some(&item.target)
+                });
+                match &item.target {
+                    Target::Terminal(pane) => {
+                        space_panes.insert(*pane, placement);
+                    }
+                    Target::App(surface) => {
+                        if let Some(id) = self.api.app_ids.get(surface) {
+                            space_apps.insert(*id, placement);
+                        }
+                    }
+                }
+            }
+        }
+        let pane_tabs: FxHashMap<_, _> = info
+            .iter()
+            .flat_map(|tab| tab.panes.iter().map(move |pane| (*pane, tab)))
+            .collect();
+        let tabs: Vec<_> = info
+            .iter()
+            .map(|tab| {
+                json!({
+                    "id": tab.id, "number": tab.number, "focused": tab.index == active_tab,
+                    "layout": tab.layout.name(),
+                    "panes": tab.panes.iter().map(|id| id.external()).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let keyboard_available = self.layer_focus.is_none() && !self.resize_mode;
+        let panes: Vec<_> = mux.pane_ids().map(|pane| {
+            let tab = pane_tabs.get(&pane);
+            let focused = pane == active_pane && keyboard_available && self.app_focus.is_none()
+                && (!self.space.visible || self.space.focus == Some(Target::Terminal(pane)));
+            json!({
+                "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
+                "active": pane == active_pane, "pid": mux.pane(pane).and_then(|p| p.process_id()),
+                "open": mux.pane(pane).is_some_and(|p| p.is_open()),
+                "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
+                "geometry": geometry.get(&pane),
+                "space": space_panes.get(&pane)
+            })
+        }).collect();
+        let focused_app = self
+            .app_focus
+            .as_ref()
+            .map(|focus| self.app_root_surface(focus));
+        let owners: FxHashMap<_, _> = self
+            .window_panes
+            .iter()
+            .filter_map(|(surface, pane)| Some((*self.api.app_ids.get(surface)?, *pane)))
+            .collect();
+        let mut apps: Vec<_> = self
+            .desktop
+            .elements()
+            .filter_map(|window| {
+                let surface = window.toplevel()?.wl_surface();
+                let id = self.api.app_ids.get(surface)?;
+                let (title, app_id) = with_states(surface, |states| {
+                    states
+                        .data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .and_then(|data| data.lock().ok())
+                        .map(|data| (data.title.clone(), data.app_id.clone()))
+                        .unwrap_or_default()
+                });
+                let pane = owners.get(id).copied();
+                let focused = keyboard_available && focused_app.as_ref() == Some(surface);
+                Some((
+                    *id,
+                    json!({
+                        "id": format!("app-{id}"), "pane": pane.map(PaneId::external),
+                        "hidden_by_terminal": pane.is_some_and(|id| self.terminal_visible_panes.contains(&id)),
+                        "app_id": app_id, "title": title, "focused": focused,
+                        "space": space_apps.get(id)
+                    }),
+                ))
+            })
+            .collect();
+        apps.sort_by_key(|(id, _)| *id);
+        let mode = if self.space.visible {
+            "space"
+        } else {
+            "multiplexer"
+        };
+        let mut snapshot = json!({"mode": mode});
+        snapshot["tabs"] = Value::Array(tabs);
+        snapshot["panes"] = Value::Array(panes);
+        snapshot["apps"] = Value::Array(apps.into_iter().map(|(_, value)| value).collect());
+        Ok(snapshot)
+    }
+}
