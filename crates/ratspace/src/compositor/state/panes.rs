@@ -10,7 +10,7 @@ use crate::{
     terminal::pty::OutputPoll,
 };
 
-use super::super::renderer::{FONT_SIZE_STEP, tab_positions};
+use super::super::renderer::FONT_SIZE_STEP;
 use super::State;
 
 impl State {
@@ -169,10 +169,12 @@ impl State {
         pane_ids.rotate_left(start);
         let poll_start = std::time::Instant::now();
         let mut visited = 0;
+        let tabs_visible = self.space.visible && self.tab_overlay().is_some();
         for pane_id in pane_ids {
             visited += 1;
             let mut chunks = 0;
             let visible = !self.space.visible || self.space_terminal_visible(pane_id);
+            let watch_tab = !visible && tabs_visible;
             loop {
                 let output = {
                     let Some(pane) = self
@@ -190,12 +192,16 @@ impl State {
                 match output {
                     OutputPoll::Data(bytes) => {
                         chunks += 1;
-                        self.multiplexer
+                        let pane = self
+                            .multiplexer
                             .as_mut()
                             .and_then(|multiplexer| multiplexer.pane_mut(pane_id))
-                            .context("pane disappeared")?
-                            .process_output(&bytes)?;
-                        changed |= visible;
+                            .context("pane disappeared")?;
+                        let marker =
+                            |pane: &Pane| pane.terminal().statuses.indicator().map(|r| r.state);
+                        let before = if watch_tab { marker(pane) } else { None };
+                        pane.process_output(&bytes)?;
+                        changed |= visible || (watch_tab && before != marker(pane));
                         // Yield to input even if a PTY continuously produces output.
                         if chunks >= 4
                             || poll_start.elapsed() >= std::time::Duration::from_millis(4)
@@ -277,16 +283,11 @@ impl State {
         if self.leader_pressed_at.is_some() || self.notice.is_some() || self.tab_notice.is_some() {
             let show_status = self.bar_status_requested()
                 || self.bar_opacities_at(std::time::Instant::now()).1 > 0.0;
-            let tabs: Vec<_> = multiplexer
-                .tabs()
-                .map(|(index, name)| (index, name.to_owned()))
-                .collect();
             self.terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
                 .draw_tabs(
-                    &tabs,
-                    multiplexer.active_tab_index(),
+                    multiplexer,
                     self.output_size.0,
                     self.notice.map(|(_, label)| label),
                     if show_status {
@@ -439,7 +440,6 @@ impl State {
     }
 
     pub(super) fn tab_at_pointer(&self, location: (f64, f64)) -> Option<usize> {
-        let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
         let (_, (_, height), opacity) = self.tab_overlay()?;
         let scale = output.current_scale().fractional_scale();
@@ -451,19 +451,9 @@ impl State {
         {
             return None;
         }
-        let cell_width = self.terminal_renderer.as_ref()?.tab_cell_width();
-        let col = (location.0 * scale / cell_width as f64).floor() as u16;
-        let cols = self.terminal_renderer.as_ref()?.tab_budget();
-        let tabs: Vec<_> = multiplexer
-            .tabs()
-            .map(|(index, name)| (index, name.to_owned()))
-            .collect();
-        for (index, start, width) in tab_positions(&tabs, multiplexer.active_tab_index(), cols) {
-            if col >= start && col < start.saturating_add(width) {
-                return Some(index);
-            }
-        }
-        None
+        let renderer = self.terminal_renderer.as_ref()?;
+        let col = (location.0 * scale / renderer.tab_cell_width() as f64).floor() as u16;
+        renderer.tab_hit(col)
     }
 
     pub(super) fn pane_bounds_target(

@@ -10,6 +10,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 
 use self::layout::PaneLayout;
+use crate::terminal::status::State as ProgramState;
 
 pub(crate) use layout::SplitAxis;
 pub(crate) use pane::Pane;
@@ -353,6 +354,25 @@ impl Multiplexer {
             .iter()
             .enumerate()
             .map(|(index, tab)| (index, tab.name.as_str()))
+    }
+
+    /// Tab labels in display order, with the most urgent pane status.
+    pub(crate) fn tab_labels(&self) -> impl Iterator<Item = (&str, Option<ProgramState>)> {
+        self.tabs.iter().map(|tab| {
+            let mut priority = 0;
+            let mut status = None;
+            tab.layout.for_each_pane(|id| {
+                if let Some(report) = self
+                    .pane(id)
+                    .and_then(|p| p.terminal().statuses.indicator())
+                    && report.priority() > priority
+                {
+                    priority = report.priority();
+                    status = Some(report.state);
+                }
+            });
+            (tab.name.as_str(), status)
+        })
     }
 
     pub(crate) fn active_tab_index(&self) -> usize {

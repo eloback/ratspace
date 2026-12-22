@@ -8,7 +8,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use crate::{
     config::{BarConfig, FontConfig, StatusColors, ThemeConfig, UiThemeConfig},
     multiplexer::{Multiplexer, PaneId},
-    terminal::{Terminal, buffer::Buffer},
+    terminal::{Terminal, buffer::Buffer, status::State as ProgramState},
 };
 
 use super::{palette::Palette, pane_style::PaneStyle, state::space::Space};
@@ -17,19 +17,38 @@ pub(super) const FONT_SIZE_STEP: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 8.0;
 const MAX_FONT_SIZE: f32 = 72.0;
 
-/// Cell ranges for workspace numbers; shared with mouse hit testing.
-pub(super) fn tab_positions(
-    tabs: &[(usize, String)],
+struct TabCache {
+    tabs: Vec<TabLabel>,
     active: usize,
-    width: u16,
-) -> Vec<(usize, u16, u16)> {
+    output_width: i32,
+    notice: Option<&'static str>,
+    status: Vec<super::status::Block>,
+}
+
+struct TabLabel {
+    name: String,
+    status: Option<ProgramState>,
+}
+
+fn program_marker(state: ProgramState) -> (&'static str, Color) {
+    match state {
+        ProgramState::Blocked => ("?", Color::Yellow),
+        ProgramState::Error => ("!", Color::Red),
+        ProgramState::Working => ("●", Color::Cyan),
+        ProgramState::Done => ("✓", Color::Green),
+        ProgramState::Idle | ProgramState::Clear => ("", Color::Reset),
+    }
+}
+
+/// Cell ranges for workspace numbers, shared with mouse hit testing.
+fn tab_positions(tabs: &[TabLabel], active: usize, width: u16) -> Vec<(usize, u16, u16)> {
     if width == 0 || tabs.is_empty() {
         return Vec::new();
     }
     let budget = width;
-    let active = tabs.iter().position(|(id, _)| *id == active).unwrap_or(0);
+    let active = active.min(tabs.len() - 1);
     let item_width = |i: usize| -> u16 {
-        (ratatui::text::Line::from(tabs[i].1.as_str())
+        (ratatui::text::Line::from(tabs[i].name.as_str())
             .width()
             .saturating_add(2))
         .min(u16::MAX as usize) as u16
@@ -53,7 +72,7 @@ pub(super) fn tab_positions(
     (start..end)
         .filter_map(|i| {
             let w = item_width(i).min(budget.saturating_sub(x));
-            let item = (tabs[i].0, x, w);
+            let item = (i, x, w);
             x += w;
             (w > 0).then_some(item)
         })
@@ -262,15 +281,9 @@ pub(super) struct TerminalRenderer {
     tab_renderer: RatatuiSmithay,
     splash_renderer: Option<RatatuiSmithay>,
     font_family: String,
-    tab_cache: Option<(
-        Vec<(usize, String)>,
-        usize,
-        i32,
-        Option<&'static str>,
-        Vec<super::status::Block>,
-    )>,
+    tab_cache: Option<TabCache>,
     tab_width: usize,
-    tab_budget: u16,
+    tab_hits: Vec<(usize, u16, u16)>,
     notice_width: usize,
     status_start: usize,
     status_width: usize,
@@ -484,6 +497,27 @@ impl TerminalRenderer {
                 );
             }
             let Some(pane) = mux.pane(*id) else { continue };
+            if y >= 0
+                && y < i32::from(area.height)
+                && let Some(report) = pane.terminal().statuses.indicator()
+            {
+                let (symbol, color) = program_marker(report.state);
+                let left = x + i32::from(inset_x);
+                let end = left + i32::from(content_width);
+                // Keep the handle and corners intact even on narrow, zoomed-out panes.
+                if end > left + 1 && end > 0 && end <= i32::from(area.width) {
+                    let percentage = report.progress.map(|n| match report.state {
+                        ProgramState::Blocked => format!("? {n}%"),
+                        _ => format!("{n}%"),
+                    });
+                    let (label, width) = percentage
+                        .as_deref()
+                        .filter(|text| end - text.len() as i32 > left && end >= text.len() as i32)
+                        .map_or((symbol, 1), |text| (text, text.len() as i32));
+                    self.cells
+                        .set_string((end - width) as u16, y as u16, label, header.fg(color));
+                }
+            }
             let screen = pane.terminal().screen();
             Buffer::render_clipped(
                 screen,
@@ -552,7 +586,7 @@ impl TerminalRenderer {
             font_family: font.family.clone(),
             tab_cache: None,
             tab_width: 0,
-            tab_budget: 0,
+            tab_hits: Vec::new(),
             notice_width: 0,
             status_start: 0,
             status_width: 0,
@@ -713,24 +747,32 @@ impl TerminalRenderer {
     /// Render the compact workspace overlay into its own buffer.
     pub(super) fn draw_tabs(
         &mut self,
-        tabs: &[(usize, String)],
-        active: usize,
+        mux: &Multiplexer,
         output_width: i32,
         notice: Option<&'static str>,
         status: &[super::status::Block],
     ) -> Result<()> {
-        if self.tab_cache.as_ref().is_some_and(
-            |(old_tabs, old_active, old_width, old_notice, old_status)| {
-                old_tabs == tabs
-                    && *old_active == active
-                    && *old_width == output_width
-                    && *old_notice == notice
-                    && old_status == status
-            },
-        ) {
+        let active = mux.active_tab_index();
+        if self.tab_cache.as_ref().is_some_and(|old| {
+            old.active == active
+                && old.output_width == output_width
+                && old.notice == notice
+                && old.status == status
+                && old
+                    .tabs
+                    .iter()
+                    .map(|t| (t.name.as_str(), t.status))
+                    .eq(mux.tab_labels())
+        }) {
             return Ok(());
         }
-        self.tab_cache = Some((tabs.to_vec(), active, output_width, notice, status.to_vec()));
+        let tabs: Vec<_> = mux
+            .tab_labels()
+            .map(|(name, status)| TabLabel {
+                name: name.to_owned(),
+                status,
+            })
+            .collect();
         let (cell_width, cell_height) = self.tab_renderer.cell_pixel_size();
         let max_cols = (output_width.max(1) as usize / cell_width).min(u16::MAX as usize) as u16;
         let label = notice.map(|label| format!(" {label} "));
@@ -740,9 +782,8 @@ impl TerminalRenderer {
                 .min(u16::MAX as usize) as u16
         });
         let label_cols = label_cols.min(max_cols.saturating_sub(1));
-        self.tab_budget = max_cols.saturating_sub(label_cols);
-        let positions = tab_positions(tabs, active, self.tab_budget);
-        let tab_cols = positions.last().map_or(0, |(_, x, width)| x + width);
+        self.tab_hits = tab_positions(&tabs, active, max_cols.saturating_sub(label_cols));
+        let tab_cols = self.tab_hits.last().map_or(0, |(_, x, width)| x + width);
         if !status.is_empty() {
             self.status_widths
                 .resize_with(status.len(), StatusWidth::default);
@@ -806,10 +847,8 @@ impl TerminalRenderer {
         self.tab_renderer
             .resize((usize::from(cols) * cell_width) as i32, cell_height as i32);
         let mut cells = RatatuiBuffer::empty(Self::area(&self.tab_renderer));
-        for (index, start, width) in positions {
-            let Some((_, name)) = tabs.iter().find(|(tab, _)| *tab == index) else {
-                continue;
-            };
+        for &(index, start, width) in &self.tab_hits {
+            let TabLabel { name, status } = &tabs[index];
             let style = if index == active {
                 Style::default()
                     .fg(self.bar.text)
@@ -819,6 +858,19 @@ impl TerminalRenderer {
                 Style::default().fg(self.bar.muted).bg(self.bar.inactive)
             };
             cells.set_stringn(start, 0, format!(" {name} "), usize::from(width), style);
+            // Use existing padding so progress never shifts tab numbers or hit regions.
+            if let Some(state) = status
+                && usize::from(width) >= name.len() + 2
+            {
+                let (symbol, color) = program_marker(*state);
+                cells.set_stringn(
+                    start + width - 1,
+                    0,
+                    symbol,
+                    1,
+                    style.fg(self.palette.resolve_color(color, self.bar.text)),
+                );
+            }
         }
         if let Some(label) = label {
             cells.set_stringn(
@@ -868,7 +920,15 @@ impl TerminalRenderer {
             self.status_hits.push((index, x - status_start, width));
             x = x.saturating_add(width);
         }
-        self.tab_renderer.draw(&cells, &[0], None)
+        self.tab_renderer.draw(&cells, &[0], None)?;
+        self.tab_cache = Some(TabCache {
+            tabs,
+            active,
+            output_width,
+            notice,
+            status: status.to_vec(),
+        });
+        Ok(())
     }
 
     pub(super) fn status_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {
@@ -887,8 +947,10 @@ impl TerminalRenderer {
             .find(|(_, start, width)| column >= *start && column < start.saturating_add(*width))
     }
 
-    pub(super) fn tab_budget(&self) -> u16 {
-        self.tab_budget
+    pub(super) fn tab_hit(&self, column: u16) -> Option<usize> {
+        self.tab_hits.iter().find_map(|&(id, start, width)| {
+            (column >= start && column < start.saturating_add(width)).then_some(id)
+        })
     }
 
     pub(super) fn notice_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {

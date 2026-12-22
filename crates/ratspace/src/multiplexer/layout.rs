@@ -357,10 +357,15 @@ impl PaneLayout {
     /// Returns pane IDs in stable depth-first order.
     pub(crate) fn pane_ids(&self) -> Vec<PaneId> {
         let mut panes = Vec::new();
-        if let Some(root) = &self.root {
-            Self::collect_ids(root, &mut panes);
-        }
+        self.for_each_pane(|id| panes.push(id));
         panes
+    }
+
+    /// Visit pane IDs without allocating a list for each rendered tab.
+    pub(super) fn for_each_pane(&self, mut visit: impl FnMut(PaneId)) {
+        if let Some(root) = &self.root {
+            Self::visit_node(root, &mut visit);
+        }
     }
 
     /// Checks whether a pane belongs to this tree.
@@ -381,12 +386,12 @@ impl PaneLayout {
         true
     }
 
-    fn collect_ids(node: &Node, panes: &mut Vec<PaneId>) {
+    fn visit_node(node: &Node, visit: &mut impl FnMut(PaneId)) {
         match node {
-            Node::Pane(id) => panes.push(*id),
+            Node::Pane(id) => visit(*id),
             Node::Split { first, second, .. } => {
-                Self::collect_ids(first, panes);
-                Self::collect_ids(second, panes);
+                Self::visit_node(first, visit);
+                Self::visit_node(second, visit);
             }
         }
     }
