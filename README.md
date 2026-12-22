@@ -22,8 +22,9 @@ cargo run --features tty -- --tty
 
 ## Components
 
-Press **Alt+E** to browse the focused pane’s project and review Git diffs.
-[Learn how to use the explorer](docs/components.md#explore-a-project).
+Press **Alt+E** to [browse the focused pane’s project and review Git diffs](docs/components.md#explore-a-project).
+Run `ratspace component new my-panel` to [build your own Ratatui pane](docs/components.md#create-a-component)
+and preview it in any terminal with `cargo run`.
 
 ## Configuration
 

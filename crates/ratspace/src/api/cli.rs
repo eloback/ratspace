@@ -1,4 +1,6 @@
 //! Human and script friendly client for the local workspace API.
+mod component;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
@@ -32,6 +34,11 @@ pub(crate) struct Cli {
 pub(crate) enum Command {
     #[command(hide = true)]
     Explorer,
+    /// Build your own native Ratatui panes.
+    Component {
+        #[command(subcommand)]
+        command: component::ComponentCommand,
+    },
     /// List, inspect or focus tabs.
     Tab {
         #[command(subcommand)]
@@ -121,6 +128,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let (method, target) = match command.context("API command is required")? {
         Command::Explorer => return crate::explorer::run(),
+        Command::Component { command } => return command.run(json_output),
         Command::Tab { command } => command.request("tab", None),
         Command::Pane { command } => command.request("pane", pane_context),
         Command::App { command } => command.request("app", None),

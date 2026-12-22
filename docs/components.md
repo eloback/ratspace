@@ -29,14 +29,40 @@ untracked files. Selecting a changed file in the changes list opens its diff.
 The tree refreshes about every two seconds while visible. Previews are
 read-only and limited to 512 KiB. No editor or shell is started.
 
-## Try a component
+## Create a component
 
-Build the [counter example](../crates/ratspace-component/examples/counter.rs)
-from the workspace root.
+You can build and preview a component without starting Ratspace. From the
+Ratspace checkout, run
 
 ```sh
-cargo build -p ratspace-component --example counter
-realpath target/debug/examples/counter
+cargo run -- component new ../my-panel
+cd ../my-panel
+cargo run
+```
+
+With `ratspace` on your PATH, use `ratspace component new my-panel` from any
+directory. This creates a standalone Cargo project from the
+[counter example](../crates/ratspace-component/examples/counter.rs).
+It refuses to overwrite an existing directory.
+
+Click or press **Enter** to increment the counter. Resize the terminal to
+test your layout. **Ctrl+C** exits the preview. Edit `src/main.rs` and run
+`cargo run` again. The preview uses the same component, input handler and
+timer as the native pane. Only the preview reserves Ctrl+C.
+
+The SDK is still unpublished. The generated `Cargo.toml` uses the local SDK
+path. If the original checkout has moved, pass
+`--sdk /path/to/ratspace/crates/ratspace-component` when creating the project.
+When sharing the source, tell collaborators to point this dependency at their
+own checkout. People using a prebuilt executable don't need the SDK.
+
+## Open it as a native pane
+
+From the generated project, build the binary and get its absolute path.
+
+```sh
+cargo build
+realpath target/debug/my-panel
 ```
 
 Add an entry to the existing `keys` array under `[bindings.multiplexer]` in
@@ -47,14 +73,17 @@ Add an entry to the existing `keys` array under `[bindings.multiplexer]` in
 ```
 
 Restart Ratspace once to load the binding. **Alt+U** now opens and closes
-the component. Use a name on Ratspace's PATH or an absolute path.
-The name `explorer` is reserved for the built-in browser.
-The binding takes one executable, without shell expansion or arguments.
-A binding in `[bindings.space]` works only in Space.
+the component. After editing it, close the pane, run `cargo build` and
+reopen it to try the updated binary. Ratspace itself can keep running.
+
+You can also install with `cargo install --path .` and use `component = "my-panel"`
+if the install directory is on Ratspace's PATH. The name `explorer` is reserved
+for the built-in browser. The binding takes one executable, without shell
+expansion or arguments. A binding in `[bindings.space]` works only in Space.
 
 ## Implement a component
 
-Add a path dependency on `crates/ratspace-component` in your project. A minimal
+Replace the counter in `src/main.rs` with any Ratatui widgets. A minimal
 read-only component only needs `render`.
 
 ```rust
