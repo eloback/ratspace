@@ -53,6 +53,78 @@ If several are running, select one explicitly. The socket's parent directory
 is private (0700) and the socket is owner-only (0600). Processes running as
 the same user can access the API and its focus actions.
 
+## Program status
+
+A program can report what it is doing without changing focus, renaming a pane,
+or opening the bar. Run this in a Ratspace shell and hold the leader key to see
+the tab marker. In Space, look at the right end of the terminal header.
+
+```sh
+(
+  ratspace status working "Compiling" --app cargo --progress 37
+  sleep 3
+  ratspace status blocked "Deploy to staging?" --kind permission
+  sleep 3
+  ratspace status done "Demo complete"
+)
+```
+
+These commands update the calling pane through `RATSPACE_SOCKET` and
+`RATSPACE_PANE`. They are silent on success unless you pass `--json`.
+From outside Ratspace or with an explicit `--socket`, specify the target with
+`--pane pane-1`. Run `ratspace pane inspect` to see the full `statuses` array
+or `ratspace events` to watch for pane updates with `statuses` in `fields`.
+
+| State | Marker | Meaning |
+| --- | --- | --- |
+| `working` | ● | Running. Space shows a percentage when supplied. |
+| `blocked` | ? | Needs input. Optional `--kind` is `permission`, `question`, or `auth`. |
+| `error` | ! | Failed |
+| `done` | ✓ | Finished |
+| `idle` | none | At rest |
+| `clear` | none | Remove a record and its children |
+
+The tab shows one marker across all its panes. Blocked work takes priority,
+followed by errors, running work and completion. Each Space terminal uses the
+same order within its own pane. No graphical window content is covered.
+`working` and `blocked` accept an integer `--progress` from 0 to 100.
+
+By default, each report replaces the pane's root record. Use `--id` to track
+several tasks independently. Each record inherits `app` from its nearest
+ancestor when omitted. Clearing the root removes all records.
+
+```sh
+ratspace status working --app ci
+ratspace status working --id build/tests --title Tests --progress 58
+ratspace status error "Lint failed" --id lint
+ratspace status clear --id build
+ratspace status clear
+```
+
+An ID has up to eight slash-separated segments and at most 128 bytes total.
+Each segment and app name uses 1–32 ASCII letters, digits or `_.+-`.
+Titles and messages are single-line UTF-8 strings without control characters,
+limited to 192 and 2048 bytes respectively. Each pane keeps up to 64 records
+in update order and evicts the least recently updated one first.
+
+Programs can also write the [Program Status Protocol (OSC 7501)](https://www.superlogical.com/rex/docs/build/program-status)
+directly to their PTY. This works over SSH when the terminal stream passes
+through unchanged. Use standard base64 for `msg` and `title` in escape
+sequences. The CLI and JSON API take plain text.
+
+```sh
+printf '\033]7501;state=working:progress=37:app=cargo:msg=QnVpbGQ=\007'
+printf '\033]7501;state=clear\007'
+```
+
+Ratspace also accepts OSC 9;4 progress reports until a richer report arrives.
+A full terminal reset or `ratspace status clear` restores this fallback.
+Shell prompt markers (OSC 133 A) remove working and blocked records. Without
+shell integration, programs should clear transient reports on exit. Done and
+error records remain until replaced, cleared or reset. Closing the pane drops
+all its records. Treat status text as untrusted program output and keep secrets
+out of it since other local API clients can see it.
+
 ## Socket protocol
 
 Connect to `$RATSPACE_SOCKET` and write a newline-terminated JSON-RPC 2.0
@@ -78,8 +150,16 @@ Retry once the interaction ends.
 | `tab.list`, `pane.list`, `app.list` | none | Array of matching objects |
 | `tab.get`, `pane.get`, `app.get` | optional `id` | One object; defaults to active tab, active pane, or focused app |
 | `tab.focus`, `pane.focus`, `app.focus` | `id` | Focuses the item |
+| `pane.status` | pane `id`, `status` object | Returns whether the stored records changed |
 | `events.subscribe` | none | Initial snapshot, followed by notifications |
 | `ping`, `api.list` | none | Version or method list |
+
+Here is a request to update one task. The outer `id` identifies the request,
+`params.id` selects the pane and the optional `status.id` selects the record.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"pane.status","params":{"id":"pane-1","status":{"id":"build","state":"working","progress":37,"message":"Compiling"}}}
+```
 
 Raw API calls do not inherit shell context. Pass the pane ID explicitly when
 needed. A tab includes its `layout` (`split`, `master-stack`, `grid`, or
