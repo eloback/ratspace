@@ -2,6 +2,7 @@ pub(crate) mod buffer;
 
 pub mod input;
 pub mod pty;
+pub(crate) mod status;
 
 use anyhow::{Context, Result};
 use fux_vt::{Parser, Screen, Sink, Size, keys::encode::KeyMode};
@@ -9,6 +10,7 @@ use fux_vt::{Parser, Screen, Sink, Size, keys::encode::KeyMode};
 /// Emulates the VT screen used by the shell running in Ratspace.
 pub struct Terminal {
     emulator: Parser,
+    pub(crate) statuses: status::Statuses,
     scroll_offset: usize,
 }
 
@@ -20,6 +22,7 @@ impl Terminal {
             .context("create terminal emulator")?;
         Ok(Self {
             emulator,
+            statuses: status::Statuses::default(),
             scroll_offset: 0,
         })
     }
@@ -49,17 +52,12 @@ impl Terminal {
         let history_before = self.screen().history_numbers().end;
         let mut sink = ReplySink::default();
         let mut remaining = bytes;
-        while !remaining.is_empty() || self.emulator.has_work_left() {
-            let Some((consumed, _)) = self.emulator.process_until_stop(remaining, &mut sink) else {
-                break;
-            };
-            remaining = remaining
-                .get(consumed..)
-                .context("terminal parser consumed beyond output")?;
-            if consumed == 0 && !self.emulator.has_work_left() {
-                break;
-            }
+        while let Some(end) = self.statuses.scan(remaining) {
+            self.emulator.process_all(&remaining[..end], &mut sink);
+            sink.reply(status::REPLY);
+            remaining = &remaining[end..];
         }
+        self.emulator.process_all(remaining, &mut sink);
         if self.scroll_offset > 0 {
             let added = self
                 .screen()

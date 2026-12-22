@@ -66,19 +66,38 @@ impl State {
             })
             .collect();
         let keyboard_available = self.layer_focus.is_none() && !self.resize_mode;
-        let panes: Vec<_> = mux.pane_ids().map(|pane| {
-            let tab = pane_tabs.get(&pane);
-            let focused = pane == active_pane && keyboard_available && self.app_focus.is_none()
-                && (!self.space.visible || self.space.focus == Some(Target::Terminal(pane)));
-            json!({
-                "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
-                "active": pane == active_pane, "pid": mux.pane(pane).and_then(|p| p.process_id()),
-                "open": mux.pane(pane).is_some_and(|p| p.is_open()),
-                "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
-                "geometry": geometry.get(&pane),
-                "space": space_panes.get(&pane)
+        let panes: Vec<_> = mux
+            .panes()
+            .map(|(pane, owner)| {
+                let tab = pane_tabs.get(&pane);
+                let records = owner
+                    .terminal()
+                    .statuses
+                    .records()
+                    .map(|(report, inherited_app)| {
+                        let mut record = json!(report);
+                        if let Some(app) = inherited_app {
+                            record["app"] = json!(app);
+                        }
+                        record
+                    })
+                    .collect();
+                let focused = pane == active_pane
+                    && keyboard_available
+                    && self.app_focus.is_none()
+                    && (!self.space.visible || self.space.focus == Some(Target::Terminal(pane)));
+                let mut value = json!({
+                    "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
+                    "active": pane == active_pane, "pid": owner.process_id(),
+                    "open": owner.is_open(),
+                    "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
+                    "geometry": geometry.get(&pane),
+                    "space": space_panes.get(&pane)
+                });
+                value["statuses"] = Value::Array(records);
+                value
             })
-        }).collect();
+            .collect();
         let focused_app = self
             .app_focus
             .as_ref()

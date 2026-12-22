@@ -234,12 +234,16 @@ impl Multiplexer {
         self.panes.get_mut(id.0)?.as_mut()
     }
 
-    /// Returns every stable pane identifier in creation order.
-    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+    /// Returns live panes with their stable identifiers in creation order.
+    pub(crate) fn panes(&self) -> impl Iterator<Item = (PaneId, &Pane)> {
         self.panes
             .iter()
             .enumerate()
-            .filter_map(|(index, pane)| pane.as_ref().map(|_| PaneId(index)))
+            .filter_map(|(index, pane)| Some((PaneId(index), pane.as_ref()?)))
+    }
+
+    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+        self.panes().map(|(id, _)| id)
     }
 
     pub(crate) fn next_pane_id(&self) -> PaneId {

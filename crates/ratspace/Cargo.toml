@@ -23,10 +23,12 @@ tty = [
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22"
 clap = { version = "4.6", features = ["derive"] }
 crossterm = "0.29.0"
 dirs = "7.0"
 fux-vt = "0.17.0"
+memchr = "2"
 portable-pty = "0.9.0"
 ratatui.workspace = true
 ratatui-smithay.workspace = true

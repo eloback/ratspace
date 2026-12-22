@@ -6,6 +6,7 @@ use crate::{
         server::{Server, Subscriber},
     },
     multiplexer::{LayoutMode, PaneId},
+    terminal::status::Report,
 };
 use anyhow::{Context, Result};
 use rustc_hash::FxHashMap;
@@ -117,6 +118,7 @@ impl State {
                 {"method":"tab.focus", "description":"Focus a tab"},
                 {"method":"pane.list", "description":"List terminal panes"},
                 {"method":"pane.get", "description":"Inspect a terminal pane"},
+                {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.focus", "description":"Focus a terminal pane"},
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
@@ -169,6 +171,7 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
+            "pane.status" => self.api_report_status(request),
             "pane.focus" => {
                 let pane = PaneId::from_external(request.numeric_id("pane")?)
                     .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
@@ -193,6 +196,35 @@ impl State {
             }
             _ => Err(RpcError::new(-32601, "method not found")),
         }
+    }
+
+    fn api_report_status(&mut self, request: &Request) -> Result<Value, RpcError> {
+        let id = PaneId::from_external(request.numeric_id("pane")?)
+            .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+        let report: Report = serde::Deserialize::deserialize(&request.params["status"])
+            .map_err(|e| RpcError::new(-32602, format!("invalid status: {e}")))?;
+        report.validate().map_err(RpcError::invalid)?;
+        let pane = self
+            .multiplexer
+            .as_mut()
+            .and_then(|mux| mux.pane_mut(id))
+            .ok_or_else(|| RpcError::not_found("pane"))?;
+        if !pane.is_open() || self.closing_panes.contains(&id) {
+            return Err(RpcError::new(-32000, "pane is closing"));
+        }
+        let statuses = &mut pane.terminal_mut().statuses;
+        let marker = |r: &Report| (r.state, r.progress);
+        let before = statuses.indicator().map(marker);
+        let changed = statuses.report(report);
+        let after = statuses.indicator().map(marker);
+        let space_changed =
+            before != after && self.space.visible && self.space_terminal_visible(id);
+        let bar_changed = before.map(|m| m.0) != after.map(|m| m.0) && self.tab_overlay().is_some();
+        if space_changed || bar_changed {
+            self.redraw_terminal()?;
+            self.request_redraw();
+        }
+        Ok(json!({"changed": changed}))
     }
 
     fn api_focus_target(

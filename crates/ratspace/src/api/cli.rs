@@ -45,6 +45,14 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: EntityCommand,
     },
+    /// Report program status in the calling terminal.
+    Status {
+        /// Target a specific pane instead of RATSPACE_PANE.
+        #[arg(long)]
+        pane: Option<String>,
+        #[command(flatten)]
+        report: crate::terminal::status::Report,
+    },
     /// Inspect the whole workspace.
     Workspace {
         #[command(subcommand)]
@@ -84,19 +92,10 @@ pub(crate) enum ApiCommand {
 }
 
 impl EntityCommand {
-    fn request(self, kind: &str, use_pane_context: bool) -> (String, Option<String>) {
+    fn request(self, kind: &str, context: Option<String>) -> (String, Option<String>) {
         match self {
             Self::List => (format!("{kind}.list"), None),
-            Self::Inspect { id } => (
-                format!("{kind}.get"),
-                id.or_else(|| {
-                    if kind == "pane" && use_pane_context {
-                        std::env::var("RATSPACE_PANE").ok()
-                    } else {
-                        None
-                    }
-                }),
-            ),
+            Self::Inspect { id } => (format!("{kind}.get"), id.or(context)),
             Self::Focus { id } => (format!("{kind}.focus"), Some(id)),
         }
     }
@@ -112,11 +111,24 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let inherited_socket = std::env::var_os("RATSPACE_SOCKET").map(PathBuf::from);
     // Pane IDs are local to the instance that spawned the shell. Discovery
     // can connect to a different instance with the same pane number.
-    let use_pane_context = socket.is_none() && inherited_socket.is_some();
+    let pane_context = if socket.is_none() && inherited_socket.is_some() {
+        std::env::var("RATSPACE_PANE").ok()
+    } else {
+        None
+    };
+    let mut params = json!({});
     let (method, target) = match command.context("API command is required")? {
-        Command::Tab { command } => command.request("tab", false),
-        Command::Pane { command } => command.request("pane", use_pane_context),
-        Command::App { command } => command.request("app", false),
+        Command::Tab { command } => command.request("tab", None),
+        Command::Pane { command } => command.request("pane", pane_context),
+        Command::App { command } => command.request("app", None),
+        Command::Status { pane, report } => {
+            let pane = pane
+                .or(pane_context)
+                .context("use --pane pane-N when reporting outside a Ratspace shell")?;
+            report.validate().map_err(anyhow::Error::msg)?;
+            params["status"] = json!(report);
+            ("pane.status".into(), Some(pane))
+        }
         Command::Workspace {
             command: WorkspaceCommand::Snapshot,
         } => ("workspace.snapshot".into(), None),
@@ -133,7 +145,9 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     };
     stream.set_read_timeout(Some(super::REQUEST_TIMEOUT))?;
     stream.set_write_timeout(Some(super::REQUEST_TIMEOUT))?;
-    let params = target.map_or(json!({}), |id| json!({"id": id}));
+    if let Some(id) = target {
+        params["id"] = Value::String(id);
+    }
     let mut request =
         serde_json::to_vec(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))?;
     request.push(b'\n');
@@ -180,6 +194,9 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             let consumed = bytes.len();
             reader.consume(consumed);
         }
+        return Ok(());
+    }
+    if method == "pane.status" && !json_output {
         return Ok(());
     }
     if json_output || !result.is_array() {
