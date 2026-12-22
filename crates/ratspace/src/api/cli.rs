@@ -164,10 +164,21 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         writeln!(output, "{result}")?;
         output.flush()?;
         reader.get_ref().set_read_timeout(None)?;
-        if let Err(error) = std::io::copy(&mut reader, &mut output)
-            && error.kind() != std::io::ErrorKind::BrokenPipe
-        {
-            return Err(error.into());
+        // A pipe may buffer a short event indefinitely when the workspace
+        // goes quiet. Flush each received chunk, including the final newline.
+        loop {
+            let bytes = reader.fill_buf()?;
+            if bytes.is_empty() {
+                break;
+            }
+            if let Err(error) = output.write_all(bytes).and_then(|_| output.flush()) {
+                if error.kind() == std::io::ErrorKind::BrokenPipe {
+                    break;
+                }
+                return Err(error.into());
+            }
+            let consumed = bytes.len();
+            reader.consume(consumed);
         }
         return Ok(());
     }
