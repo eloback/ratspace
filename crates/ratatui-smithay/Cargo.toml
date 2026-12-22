@@ -1,0 +1,21 @@
+[package]
+name = "ratatui-smithay"
+description = "Render Ratatui buffers into Smithay memory buffers with damage tracking"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version = "1.88"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["ratatui", "smithay", "wayland", "tui", "renderer"]
+categories = ["command-line-interface", "rendering"]
+
+[dependencies]
+anyhow.workspace = true
+parley = { version = "0.9.0", default-features = false, features = ["system"] }
+ratatui.workspace = true
+rustc-hash.workspace = true
+smithay.workspace = true
+swash = { version = "0.2.10", default-features = false, features = ["std", "render"] }
+unicode-width = "0.2.3"

@@ -1,0 +1,42 @@
+[package]
+name = "ratspace"
+description = "A terminal-first Wayland compositor with a built-in multiplexer and an infinite canvas"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version = "1.95"
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["wayland", "compositor", "terminal", "multiplexer", "ratatui"]
+categories = ["command-line-utilities", "gui"]
+
+[features]
+default = []
+tty = [
+    "smithay/backend_udev",
+    "smithay/backend_gbm",
+    "smithay/backend_libinput",
+    "smithay/backend_session_libseat",
+    "dep:xcursor",
+]
+
+[dependencies]
+anyhow.workspace = true
+crossterm = "0.29.0"
+fux-vt = "0.17.0"
+portable-pty = "0.9.0"
+ratatui.workspace = true
+ratatui-smithay.workspace = true
+rustc-hash.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+smithay = { workspace = true, features = [
+    "backend_drm",
+    "backend_winit",
+    "wayland_frontend",
+    "desktop",
+    "use_system_lib",
+] }
+toml = "0.8"
+xcursor = { version = "0.3.11", optional = true }

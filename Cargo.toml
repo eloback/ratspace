@@ -1,34 +1,18 @@
 [workspace]
-members = ["ratatui-smithay"]
+members = ["crates/*"]
+default-members = ["crates/ratspace"]
 resolver = "3"
 
-[package]
-name = "ratspace"
+[workspace.package]
 version = "0.1.0"
+authors = ["Orhun Parmaksız"]
 edition = "2024"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/orhun/ratspace"
 
-[features]
-default = []
-tty = [
-    "smithay/backend_drm",
-    "smithay/backend_udev",
-    "smithay/backend_gbm",
-    "smithay/backend_libinput",
-    "smithay/backend_session_libseat",
-    "dep:xcursor",
-]
-
-[dependencies]
+[workspace.dependencies]
 anyhow = "1.0.104"
-crossterm = "0.29.0"
-fux-vt = "0.17.0"
-portable-pty = "0.9.0"
 ratatui = { version = "0.30.2", default-features = false }
-ratatui-smithay = { path = "ratatui-smithay" }
+ratatui-smithay = { version = "0.1.0", path = "crates/ratatui-smithay" }
 rustc-hash = "2.1"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-smithay = { version = "0.7.0", default-features = false, features = ["backend_drm", "backend_winit", "wayland_frontend", "desktop", "use_system_lib"] }
-toml = "0.8"
-xcursor = { version = "0.3.11", optional = true }
+smithay = { version = "0.7.0", default-features = false }
