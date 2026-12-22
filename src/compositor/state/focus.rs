@@ -59,7 +59,7 @@ impl State {
         if !pane_changed {
             return Ok(());
         }
-        let surface = self.focused_window_in_active_pane();
+        let surface = self.focused_window_for_active_pane();
         let focus_changed = self.app_focus != surface;
         if focus_changed {
             self.set_app_focus(surface);
@@ -89,12 +89,13 @@ impl State {
         {
             if let Some(pane) = self.window_pane_id(&surface) {
                 self.begin_window_fade(surface, pane, 1.0);
+                self.terminal_visible_panes.insert(pane);
             }
-            self.terminal_on_top = true;
             self.set_app_focus(None);
         } else if let Some(surface) = self.focused_window_in_active_pane() {
             if let Some(pane) = self.window_pane_id(&surface) {
                 self.begin_window_fade(surface.clone(), pane, 0.0);
+                self.terminal_visible_panes.remove(&pane);
             }
             self.set_app_focus(Some(surface));
         } else {
@@ -524,16 +525,24 @@ impl State {
                                 Some(super::space::Target::App(surface)),
                                 super::space::Target::Terminal(_),
                             ) => Some((surface.clone(), 1.0)),
-                            (
-                                Some(super::space::Target::Terminal(_)),
-                                super::space::Target::App(surface),
-                            ) => Some((surface.clone(), 0.0)),
+                            (_, super::space::Target::App(surface))
+                                if self.window_pane_id(surface).is_some_and(|pane| {
+                                    self.terminal_visible_panes.contains(&pane)
+                                }) =>
+                            {
+                                Some((surface.clone(), 0.0))
+                            }
                             _ => None,
                         };
                         if let Some((surface, to)) = surface
                             && let Some(pane) = self.window_pane_id(&surface)
                         {
                             self.begin_window_fade(surface, pane, to);
+                            if to == 1.0 {
+                                self.terminal_visible_panes.insert(pane);
+                            } else {
+                                self.terminal_visible_panes.remove(&pane);
+                            }
                         }
                         self.space.selected = Some(target.clone());
                         self.space_focus(Some(target));
@@ -675,9 +684,6 @@ impl State {
             layer.or_else(|| surface.clone()),
             SERIAL_COUNTER.next_serial(),
         );
-        if surface.is_some() {
-            self.terminal_on_top = false;
-        }
         self.app_focus = surface;
     }
 }

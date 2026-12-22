@@ -560,7 +560,7 @@ impl TtyBackend {
             false,
         );
         let transition = state.tab_transition();
-        let incoming_offset = transition.map_or(0, |(_, _, _, incoming, _)| incoming);
+        let incoming_offset = transition.map_or(0, |(_, _, _, incoming)| incoming);
         let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
             let source_size = state.terminal_source_size();
             let logical_size = state
@@ -667,27 +667,16 @@ impl TtyBackend {
                 .into_iter()
                 .map(OutputElement::CursorSurface),
         );
-        // Render elements are front-to-back, so place the terminal first when it is on top.
-        if state.terminal_on_top() {
-            elements.extend(terminal_element);
-            elements.extend(app_elements.into_iter().map(|element| {
-                OutputElement::Window(RelocateRenderElement::from_element(
-                    element,
-                    (incoming_offset, 0),
-                    Relocate::Relative,
-                ))
-            }));
-        } else {
-            elements.extend(app_elements.into_iter().map(|element| {
-                OutputElement::Window(RelocateRenderElement::from_element(
-                    element,
-                    (incoming_offset, 0),
-                    Relocate::Relative,
-                ))
-            }));
-            elements.extend(terminal_element);
-        }
-        if let Some((pixels, source_size, offset, _, terminal_on_top)) = transition {
+        // Application surfaces render above their pane terminals.
+        elements.extend(app_elements.into_iter().map(|element| {
+            OutputElement::Window(RelocateRenderElement::from_element(
+                element,
+                (incoming_offset, 0),
+                Relocate::Relative,
+            ))
+        }));
+        elements.extend(terminal_element);
+        if let Some((pixels, source_size, offset, _)) = transition {
             let logical_size = state
                 .output_geometry_size(&self.output)
                 .context("output is not mapped in the desktop space")?;
@@ -717,13 +706,8 @@ impl TtyBackend {
                         Relocate::Relative,
                     ))
                 });
-            if terminal_on_top {
-                elements.push(old_terminal);
-                elements.extend(old_windows);
-            } else {
-                elements.extend(old_windows);
-                elements.push(old_terminal);
-            }
+            elements.extend(old_windows);
+            elements.push(old_terminal);
         }
 
         elements.extend(

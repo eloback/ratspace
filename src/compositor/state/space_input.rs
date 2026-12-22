@@ -116,7 +116,12 @@ impl State {
                 }
                 let world = self.space_point(location);
                 self.cancel_space_camera();
-                let target = self.space.at(world.0, world.1, &self.window_panes);
+                let target = self.space.at(
+                    world.0,
+                    world.1,
+                    &self.window_panes,
+                    &self.terminal_visible_panes,
+                );
                 if let Some(target) = target {
                     self.raise_space_pane(&target);
                     self.space.last_blank_click = None;
@@ -222,7 +227,12 @@ impl State {
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
                 let point = self.space_point(location);
                 let over_terminal = matches!(
-                    self.space.at(point.0, point.1, &self.window_panes),
+                    self.space.at(
+                        point.0,
+                        point.1,
+                        &self.window_panes,
+                        &self.terminal_visible_panes
+                    ),
                     Some(super::space::Target::Terminal(_))
                 );
                 let can_swipe = over_terminal

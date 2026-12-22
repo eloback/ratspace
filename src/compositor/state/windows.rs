@@ -164,8 +164,7 @@ impl State {
                 .filter(|animation| animation.surface == surface)
                 .map(|animation| 1.0 - animation.amount());
             if !previous_tab
-                && self.space.visible
-                && self.space.focus == Some(super::space::Target::Terminal(pane_id))
+                && self.terminal_visible_panes.contains(&pane_id)
                 && window_fade.is_none()
             {
                 continue;
@@ -234,7 +233,7 @@ impl State {
                         continue;
                     }
                     // Terminals replaced by an app do not cover anything themselves.
-                    if self.space.focus != Some(super::space::Target::Terminal(id))
+                    if !self.terminal_visible_panes.contains(&id)
                         && self.window_panes.iter().any(|(_, pane)| *pane == id)
                     {
                         continue;

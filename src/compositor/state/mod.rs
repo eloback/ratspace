@@ -116,8 +116,8 @@ pub(crate) struct State {
     pub(super) pty_reapers: Vec<std::thread::JoinHandle<()>>,
     /// Current application keyboard focus, or none while typing into the shell.
     app_focus: Option<WlSurface>,
-    /// Whether terminal cells render in front of application surfaces.
-    terminal_on_top: bool,
+    /// Panes whose terminal is shown instead of their graphical windows.
+    terminal_visible_panes: HashSet<PaneId>,
     window_fade: Option<WindowFade>,
     /// Most recent pointer position in output logical coordinates.
     pointer_location: Option<(f64, f64)>,
@@ -240,7 +240,6 @@ struct TabTransition {
     pixels: MemoryRenderBuffer,
     source_size: (f64, f64),
     windows: Vec<(WlSurface, ((i32, i32), Size<i32, Logical>), bool)>,
-    terminal_on_top: bool,
 }
 
 struct Splash {
@@ -422,7 +421,7 @@ impl State {
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),
             app_focus: None,
-            terminal_on_top: false,
+            terminal_visible_panes: HashSet::new(),
             window_fade: None,
             pointer_location: None,
             software_cursor: false,
@@ -479,11 +478,6 @@ impl State {
             .as_ref()
             .map(TerminalRenderer::cell_size)
             .expect("terminal renderer initialized with compositor output")
-    }
-
-    /// Indicates whether the terminal should cover application surfaces.
-    pub(crate) fn terminal_on_top(&self) -> bool {
-        self.terminal_on_top && self.window_fade.is_none()
     }
 
     /// Resizes the output and updates the terminal and shell dimensions.
@@ -594,7 +588,12 @@ impl State {
             && (matches!(self.space.drag, Some(space::Drag::Resize { .. })) || {
                 let world = self.space_point(location);
                 self.space
-                    .at(world.0, world.1, &self.window_panes)
+                    .at(
+                        world.0,
+                        world.1,
+                        &self.window_panes,
+                        &self.terminal_visible_panes,
+                    )
                     .is_some_and(|target| self.space_resize_hit(&target, world).is_some())
             })
     }

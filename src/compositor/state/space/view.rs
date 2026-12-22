@@ -19,7 +19,6 @@ impl State {
         let entering = !self.space.visible;
         if entering {
             self.space.original_app_focus = self.app_focus.clone();
-            self.space.original_terminal_on_top = self.terminal_on_top;
             let (mux_cols, mux_rows) = self.terminal_size();
             self.space.layout_size = (mux_cols, mux_rows);
             let mux = self
@@ -178,7 +177,6 @@ impl State {
                 }
             }
             self.space.visible = true;
-            self.terminal_on_top = false;
             let target = self
                 .space
                 .original_app_focus
@@ -188,11 +186,7 @@ impl State {
                     self.window_pane_id(surface) == Some(active_pane)
                         && self.space.item(&Target::App(surface.clone())).is_some()
                 })
-                .or_else(|| {
-                    (!self.space.original_terminal_on_top)
-                        .then(|| self.focused_window_for_active_pane())
-                        .flatten()
-                })
+                .or_else(|| self.focused_window_for_active_pane())
                 .map(Target::App)
                 .unwrap_or(Target::Terminal(active_pane));
             self.space.selected = Some(target.clone());
@@ -351,12 +345,10 @@ impl State {
                         .set_font_size(self.space.mux_font_size)?;
                     match self.space.exit_focus.take() {
                         Some(Target::Terminal(_)) => {
-                            self.terminal_on_top = true;
                             self.set_app_focus(None);
                         }
                         Some(Target::App(surface)) => self.set_app_focus(Some(surface)),
                         None => {
-                            self.terminal_on_top = self.space.original_terminal_on_top;
                             let original = self.space.original_app_focus.take().filter(|surface| {
                                 self.window_pane_id(surface).is_some_and(|id| {
                                     self.multiplexer

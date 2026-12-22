@@ -230,6 +230,7 @@ impl XdgShellHandler for State {
         let window = Window::new_wayland_window(surface.clone());
         self.desktop.map_element(window, location, true);
         if let Some(pane_id) = pane_id {
+            self.terminal_visible_panes.remove(&pane_id);
             self.window_panes.push((wl_surface.clone(), pane_id));
             if self.space.visible {
                 self.space_register_app(wl_surface.clone(), pane_id);

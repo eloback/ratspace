@@ -125,7 +125,6 @@ pub(in crate::compositor) struct Space {
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,
     pub(in crate::compositor) original_app_focus: Option<WlSurface>,
-    pub(in crate::compositor) original_terminal_on_top: bool,
     pub(in crate::compositor) exit_focus: Option<Target>,
     pub(in crate::compositor) layout_size: (u16, u16),
     pub(in crate::compositor) x: f64,
@@ -205,13 +204,14 @@ impl Space {
         x: f64,
         y: f64,
         windows: &[(WlSurface, PaneId)],
+        terminal_visible_panes: &std::collections::HashSet<PaneId>,
     ) -> Option<Target> {
         self.items
             .iter()
             .rev()
             .find(|item| {
                 if let Target::Terminal(id) = item.target
-                    && self.focus != Some(Target::Terminal(id))
+                    && !terminal_visible_panes.contains(&id)
                     && windows.iter().any(|(_, pane)| *pane == id)
                 {
                     return false;
@@ -220,7 +220,7 @@ impl Space {
                     && windows
                         .iter()
                         .find(|(window, _)| window == surface)
-                        .is_some_and(|(_, pane)| self.focus == Some(Target::Terminal(*pane)))
+                        .is_some_and(|(_, pane)| terminal_visible_panes.contains(pane))
                 {
                     return false;
                 }
@@ -335,7 +335,7 @@ impl State {
         if self.space.transition.is_some() {
             return true;
         }
-        if self.space.focus != Some(Target::Terminal(pane))
+        if !self.terminal_visible_panes.contains(&pane)
             && self
                 .window_fade
                 .as_ref()

@@ -87,6 +87,7 @@ impl State {
                     windows: self
                         .window_panes
                         .iter()
+                        .filter(|(_, id)| !self.terminal_visible_panes.contains(id))
                         .filter_map(|(surface, id)| {
                             self.pane_bounds(*id).map(|bounds| {
                                 let floating = self
@@ -97,7 +98,6 @@ impl State {
                             })
                         })
                         .collect(),
-                    terminal_on_top: self.terminal_on_top,
                 })
         };
     }
@@ -122,19 +122,12 @@ impl State {
         (f64, f64),
         i32,
         i32,
-        bool,
     )> {
         let animation = self.tab_transition.as_ref()?;
         let progress =
             animation.started.elapsed().as_secs_f64() / super::TAB_SWITCH_DURATION.as_secs_f64();
         let (outgoing, incoming) = tab_offsets(self.output_size.0, animation.direction, progress);
-        Some((
-            &animation.pixels,
-            animation.source_size,
-            outgoing,
-            incoming,
-            animation.terminal_on_top,
-        ))
+        Some((&animation.pixels, animation.source_size, outgoing, incoming))
     }
 
     /// Advances pane animation frames and redraws while a transition is active.
@@ -169,7 +162,8 @@ impl State {
                         None => true,
                     }
                 } else if animation.to == 1.0 {
-                    self.app_focus.is_some() || !self.terminal_on_top
+                    self.app_focus.is_some()
+                        || !self.terminal_visible_panes.contains(&animation.pane)
                 } else {
                     self.app_focus
                         .as_ref()

@@ -87,6 +87,7 @@ impl State {
 
     pub(super) fn finish_close_pane(&mut self, pane_id: PaneId) -> Result<()> {
         self.closing_panes.remove(&pane_id);
+        self.terminal_visible_panes.remove(&pane_id);
         let previous = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
         self.space.forget(&Target::Terminal(pane_id));
         self.begin_pane_animation();

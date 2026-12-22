@@ -203,11 +203,9 @@ impl State {
                                 self.drag_target_pane = None;
                                 self.drag_preview_area = None;
                                 if changed || dragging || !border || surface.is_some() {
-                                    let focused = surface.clone().or_else(|| {
-                                        (!self.terminal_on_top)
-                                            .then(|| self.focused_window_for_active_pane())
-                                            .flatten()
-                                    });
+                                    let focused = surface
+                                        .clone()
+                                        .or_else(|| self.focused_window_for_active_pane());
                                     self.set_app_focus(focused);
                                     let _ = self.redraw_terminal();
                                     self.request_redraw();
@@ -388,9 +386,6 @@ impl State {
                 Some((surface, offset.to_f64()))
             });
         }
-        if self.terminal_on_top {
-            return None;
-        }
         let point = Point::<f64, Logical>::from(location);
         let mut windows: Vec<_> = self.desktop.elements().rev().cloned().collect();
         windows.sort_by_key(|window| {
@@ -410,6 +405,12 @@ impl State {
                 self.window_pane_id(surface)
                     .is_some_and(|pane| multiplexer.pane_is_visible(pane))
             }) {
+                return None;
+            }
+            if self
+                .window_pane_id(surface)
+                .is_some_and(|pane| self.terminal_visible_panes.contains(&pane))
+            {
                 return None;
             }
             let mapping = self.window_mapping(&window)?;
