@@ -2,8 +2,8 @@
 
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
-    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_output, delegate_seat,
-    delegate_shm, delegate_viewporter, delegate_xdg_shell,
+    delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
+    delegate_output, delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_shell,
     desktop::Window,
     input::{Seat, SeatHandler, SeatState},
     reexports::wayland_server::{
@@ -134,11 +134,12 @@ impl SeatHandler for State {
         image: smithay::input::pointer::CursorImageStatus,
     ) {
         self.cursor_image = image;
-        if self.software_cursor {
-            self.request_redraw();
-        }
+        self.request_redraw();
     }
 }
+
+impl smithay::wayland::tablet_manager::TabletSeatHandler for State {}
+delegate_cursor_shape!(State);
 
 /// Stores surface bookkeeping for each connected Wayland client.
 #[derive(Default)]

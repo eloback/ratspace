@@ -14,14 +14,16 @@ use smithay::{
             element::{
                 Kind,
                 memory::MemoryRenderBufferRenderElement,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 utils::{Relocate, RelocateRenderElement},
             },
             gles::GlesRenderer,
         },
         winit::{self, WinitEvent, WinitGraphicsBackend},
     },
+    input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
-    reexports::calloop::EventLoop,
+    reexports::{calloop::EventLoop, wayland_server::Resource},
     utils::{Rectangle, Transform},
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
@@ -100,7 +102,8 @@ impl WinitOutput {
             }
         }));
 
-        let resize_cursor = Cell::new(false);
+        let cursor_visible = Cell::new(true);
+        let cursor_icon = Cell::new(None);
         event_loop
             .handle()
             .insert_source(winit_events, move |event, _, state| {
@@ -112,13 +115,24 @@ impl WinitOutput {
                     &mut damage_tracker,
                     &render_output,
                 );
-                let show_resize_cursor = state.space_resize_cursor();
-                if resize_cursor.replace(show_resize_cursor) != show_resize_cursor {
-                    backend.window().set_cursor(if show_resize_cursor {
-                        smithay::input::pointer::CursorIcon::NwseResize
-                    } else {
-                        smithay::input::pointer::CursorIcon::Default
-                    });
+                let cursor = state
+                    .pointer_cursor()
+                    .map(|(_, image)| image)
+                    .unwrap_or_else(CursorImageStatus::default_named);
+                let icon = match cursor {
+                    CursorImageStatus::Named(icon) => Some(icon),
+                    CursorImageStatus::Hidden => None,
+                    CursorImageStatus::Surface(surface) if surface.is_alive() => None,
+                    _ => Some(CursorIcon::Default),
+                };
+                let visible = icon.is_some();
+                if cursor_visible.replace(visible) != visible {
+                    backend.window().set_cursor_visible(visible);
+                }
+                if cursor_icon.replace(icon) != icon
+                    && let Some(icon) = icon
+                {
+                    backend.window().set_cursor(icon);
                 }
                 if pending_redraw.replace(false) {
                     backend.window().request_redraw();
@@ -212,6 +226,25 @@ impl WinitOutput {
         let damage = {
             let (renderer, mut framebuffer) = backend.bind().context("bind Winit framebuffer")?;
             let mut elements = Vec::new();
+            if let Some(((x, y), CursorImageStatus::Surface(surface))) = state.pointer_cursor()
+                && surface.is_alive()
+            {
+                let hotspot = smithay::wayland::compositor::with_states(&surface, |states| {
+                    states
+                        .data_map
+                        .get::<CursorImageSurfaceData>()
+                        .and_then(|data| data.lock().ok().map(|attrs| attrs.hotspot))
+                        .unwrap_or_default()
+                });
+                let scale = output.current_scale().fractional_scale();
+                let location = (
+                    ((x - f64::from(hotspot.x)) * scale).round() as i32,
+                    ((y - f64::from(hotspot.y)) * scale).round() as i32,
+                );
+                elements.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
+                    renderer, &surface, location, scale, 1.0, Kind::Cursor,
+                ).into_iter().map(OutputElement::Layer));
+            }
             if let Some((pixels, source_size, opacity)) = state.splash_overlay() {
                 let logical_size = state
                     .output_geometry_size(output)

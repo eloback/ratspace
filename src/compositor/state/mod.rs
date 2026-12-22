@@ -22,6 +22,7 @@ use smithay::{
     utils::{Logical, Size},
     wayland::{
         compositor::CompositorState,
+        cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
@@ -103,6 +104,7 @@ pub(crate) struct State {
     overlay_pointer_buttons: HashSet<u32>,
     /// Keeps the wp_viewporter global alive for the display lifetime.
     _viewporter_state: ViewporterState,
+    _cursor_shape_state: CursorShapeManagerState,
     /// Surface space containing application windows above the terminal.
     desktop: Space<Window>,
     /// Associates each application window with the pane active when it opened.
@@ -333,6 +335,7 @@ impl State {
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
+        let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
@@ -393,6 +396,7 @@ impl State {
             layer_pointer_buttons: HashSet::new(),
             overlay_pointer_buttons: HashSet::new(),
             _viewporter_state: viewporter_state,
+            _cursor_shape_state: cursor_shape_state,
             desktop: Space::default(),
             window_panes: Vec::new(),
             closing_panes: HashSet::new(),
@@ -574,7 +578,6 @@ impl State {
             })
     }
 
-    #[cfg(feature = "tty")]
     pub(crate) fn pointer_cursor(
         &self,
     ) -> Option<((f64, f64), smithay::input::pointer::CursorImageStatus)> {
@@ -583,7 +586,12 @@ impl State {
             smithay::input::pointer::CursorImageStatus::Named(
                 smithay::input::pointer::CursorIcon::NwseResize,
             )
-        } else if self.surface_at_pointer(location).is_some() {
+        } else if self.surface_at_pointer(location).is_some()
+            || self
+                .seat
+                .get_pointer()
+                .is_some_and(|pointer| pointer.is_grabbed() && pointer.current_focus().is_some())
+        {
             self.cursor_image.clone()
         } else {
             smithay::input::pointer::CursorImageStatus::default_named()
@@ -593,7 +601,13 @@ impl State {
 
     fn set_pointer_location(&mut self, location: (f64, f64)) -> (f64, f64) {
         let old = self.pointer_location.replace(location);
-        if self.software_cursor && old != Some(location) {
+        if (self.software_cursor
+            || matches!(
+                self.cursor_image,
+                smithay::input::pointer::CursorImageStatus::Surface(_)
+            ))
+            && old != Some(location)
+        {
             self.request_redraw();
         }
         location
@@ -758,9 +772,7 @@ impl State {
                 |_, _| Some(output.clone()),
             );
         }
-        if self.software_cursor
-            && let smithay::input::pointer::CursorImageStatus::Surface(surface) = &self.cursor_image
-        {
+        if let smithay::input::pointer::CursorImageStatus::Surface(surface) = &self.cursor_image {
             smithay::desktop::utils::send_frames_surface_tree(
                 surface,
                 output,
