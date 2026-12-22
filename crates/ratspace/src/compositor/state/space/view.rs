@@ -18,7 +18,6 @@ impl State {
         self.space.last_entrance_frame = None;
         let entering = !self.space.visible;
         if entering {
-            self.space.original_app_focus = self.app_focus.clone();
             let (mux_cols, mux_rows) = self.terminal_size();
             self.space.layout_size = (mux_cols, mux_rows);
             let mux = self
@@ -178,8 +177,7 @@ impl State {
             }
             self.space.visible = true;
             let target = self
-                .space
-                .original_app_focus
+                .app_focus
                 .as_ref()
                 .map(|surface| self.app_root_surface(surface))
                 .filter(|surface| {
@@ -343,22 +341,23 @@ impl State {
                         .as_mut()
                         .unwrap()
                         .set_font_size(self.space.mux_font_size)?;
-                    match self.space.exit_focus.take() {
-                        Some(Target::Terminal(_)) => {
-                            self.set_app_focus(None);
-                        }
-                        Some(Target::App(surface)) => self.set_app_focus(Some(surface)),
-                        None => {
-                            let original = self.space.original_app_focus.take().filter(|surface| {
-                                self.window_pane_id(surface).is_some_and(|id| {
-                                    self.multiplexer
+                    // A click on empty space clears selection. Restore the active
+                    // pane's current window, respecting any shell reveal since entry.
+                    let focus = match self.space.exit_focus.take() {
+                        Some(Target::App(surface))
+                            if self.window_pane_id(&surface).is_some_and(|id| {
+                                !self.terminal_visible_panes.contains(&id)
+                                    && self
+                                        .multiplexer
                                         .as_ref()
                                         .is_some_and(|mux| mux.active_pane_id() == id)
-                                })
-                            });
-                            self.set_app_focus(original);
+                            }) =>
+                        {
+                            Some(surface)
                         }
-                    }
+                        _ => self.focused_window_for_active_pane(),
+                    };
+                    self.set_app_focus(focus);
                     self.resize_terminal()?;
                     self.request_redraw();
                     return Ok(());

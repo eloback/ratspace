@@ -644,6 +644,17 @@ impl State {
     }
 
     pub(super) fn select_tab(&mut self, index: usize) -> Result<()> {
+        if self.select_tab_layout(index) {
+            self.set_app_focus(self.focused_window_for_active_pane());
+            self.resize_terminal()?;
+            self.request_redraw();
+        }
+        Ok(())
+    }
+
+    /// Select a tab without sending keyboard focus to an intermediate pane.
+    /// The caller sets the final focus and refreshes the new layout.
+    pub(super) fn select_tab_layout(&mut self, index: usize) -> bool {
         let old = self
             .multiplexer
             .as_ref()
@@ -654,7 +665,7 @@ impl State {
                 .as_ref()
                 .is_none_or(|mux| index >= mux.tabs().count())
         {
-            return Ok(());
+            return false;
         }
         self.begin_pane_animation();
         self.capture_tab_transition();
@@ -664,14 +675,11 @@ impl State {
             .is_some_and(|mux| mux.select_tab(index));
         if changed {
             self.finish_tab_animation(if index < old { -1 } else { 1 });
-            self.set_app_focus(self.focused_window_for_active_pane());
-            self.resize_terminal()?;
-            self.request_redraw();
         } else {
             self.pending_pane_geometry = None;
             self.tab_transition = None;
         }
-        Ok(())
+        changed
     }
 
     pub(super) fn cycle_layout(&mut self) -> Result<()> {

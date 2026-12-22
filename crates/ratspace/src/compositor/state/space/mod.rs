@@ -124,7 +124,6 @@ pub(in crate::compositor) struct Space {
     saved_camera: Option<((f64, f64), f32)>,
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,
-    pub(in crate::compositor) original_app_focus: Option<WlSurface>,
     pub(in crate::compositor) exit_focus: Option<Target>,
     pub(in crate::compositor) layout_size: (u16, u16),
     pub(in crate::compositor) x: f64,

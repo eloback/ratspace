@@ -36,8 +36,9 @@ under `params`.
 - `pane focus` reveals the terminal in that pane. `app focus` brings the chosen
   window forward. Both leave other panes' terminal visibility alone.
 - In Space, focusing a tab pans to the tab. Focusing a pane or app centers it.
-- `pane inspect` without an ID uses `RATSPACE_PANE` inside a Ratspace terminal
-  unless you pass `--socket`. Otherwise it inspects the active pane.
+- `pane inspect` without an ID uses `RATSPACE_PANE` when connecting through
+  `RATSPACE_SOCKET`. With `--socket` or automatic discovery it inspects the
+  active pane of the selected instance.
 - `tab inspect` and `app inspect` without an ID use the focused tab or app.
 
 IDs such as `tab-1`, `pane-1` and `app-1` are stable for the lifetime of the
@@ -48,15 +49,17 @@ Each shell started by Ratspace receives `RATSPACE_SOCKET` and `RATSPACE_PANE`.
 An explicit `--socket PATH` takes precedence over `RATSPACE_SOCKET`. Without
 either, the CLI discovers a running instance in `$XDG_RUNTIME_DIR` (or `/tmp`
 if the runtime path is unavailable, non-UTF-8, or too long for a Unix socket).
-If several are running, select one explicitly. The socket's parent directory is private (0700) and the
-socket is owner-only (0600). Processes running as the same user can access the
-API and its focus actions.
+If several are running, select one explicitly. The socket's parent directory
+is private (0700) and the socket is owner-only (0600). Processes running as
+the same user can access the API and its focus actions.
 
 ## Socket protocol
 
 Connect to `$RATSPACE_SOCKET` and write a newline-terminated JSON-RPC 2.0
 request. Each ordinary connection handles one request and returns one
-newline-terminated JSON response. Requests are limited to 64 KiB.
+newline-terminated JSON response. Send one object with a request ID within
+five seconds. The 64 KiB limit includes the newline. Batch requests and
+notifications from clients are unsupported.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"pane.list","params":{}}
@@ -65,6 +68,9 @@ newline-terminated JSON response. Requests are limited to 64 KiB.
 The response contains `jsonrpc`, the request `id`, and either `result` or an
 `error` object with `code` and `message`. Pass IDs and displayed tab numbers
 as strings, for example `{"id":"2"}` in the `params` field of `tab.focus`.
+Use IDs exactly as returned. A focus request can fail with `-32000` during
+a drag, resize, Space transition, or while another surface holds input.
+Retry once the interaction ends.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
@@ -86,7 +92,7 @@ its pane is showing the shell over the app. In Space, panes and apps include
 `space` coordinates, size, stacking order (`z`), and selection state. Outside
 Space the field is null. Space coordinates are world coordinates in terminal cells.
 
-For `events.subscribe`, keep the connection open. Its response includes a
+For `events.subscribe`, keep the read side of the connection open. Its response includes a
 `sequence` and complete `workspace` snapshot. Subsequent JSON-RPC
 notifications have method `event` and params containing `sequence`, type
 `workspace.changed`, a `changes` array, and a replacement `workspace` snapshot.

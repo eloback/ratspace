@@ -1,13 +1,14 @@
 //! Local socket transport. The compositor owns and executes all requests.
-use super::{Request, Response};
+use super::{MAX_REQUEST, REQUEST_TIMEOUT, Request, Response};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use smithay::reexports::calloop::{
     EventLoop, Interest, Mode, PostAction, channel, generic::Generic,
 };
+use smithay::reexports::rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     fs::{self, DirBuilder, Permissions},
-    io::{BufRead, BufReader, BufWriter, Read, Write},
+    io::{BufWriter, Read, Write},
     os::unix::{
         fs::{DirBuilderExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -15,14 +16,14 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Weak, mpsc},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const MAX_REQUEST: u64 = 64 * 1024;
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) struct Message {
     pub request: Request,
+    pub deadline: Instant,
     pub reply: mpsc::SyncSender<Response>,
     pub subscription: Option<Subscriber>,
 }
@@ -105,41 +106,81 @@ impl Drop for Server {
     }
 }
 
-fn serve(stream: UnixStream, sender: channel::Sender<Message>) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+/// Limit the entire frame, even when a client trickles bytes into the socket.
+fn read_request(mut stream: &UnixStream) -> Result<Request, Response> {
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut line = Vec::new();
-    BufReader::new((&stream).take(MAX_REQUEST + 1)).read_until(b'\n', &mut line)?;
-    if line.is_empty() {
-        return Ok(());
-    }
-    let request = if line.len() as u64 > MAX_REQUEST {
-        Err(Response::error(Value::Null, -32600, "request too large"))
-    } else {
-        match serde_json::from_slice::<Value>(&line) {
-            Ok(value) => serde_json::from_value::<Request>(value)
-                .map_err(|_| Response::error(Value::Null, -32600, "invalid request")),
-            Err(_) => Err(Response::error(Value::Null, -32700, "invalid JSON")),
+    let mut buffer = [0; 4096];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let timeout = || Response::error(Value::Null, -32000, "request timed out");
+        if remaining.is_zero() {
+            return Err(timeout());
         }
-    };
+        let read_error = || Response::error(Value::Null, -32000, "failed to read request");
+        stream
+            .set_read_timeout(Some(remaining))
+            .map_err(|_| read_error())?;
+        let n = match stream.read(&mut buffer) {
+            Ok(n) => n,
+            Err(error) => match error.kind() {
+                std::io::ErrorKind::Interrupted => continue,
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                    return Err(timeout());
+                }
+                _ => return Err(read_error()),
+            },
+        };
+        if n == 0 {
+            return Err(Response::error(Value::Null, -32700, "incomplete request"));
+        }
+        let end = buffer[..n].iter().position(|byte| *byte == b'\n');
+        let chunk = &buffer[..end.map_or(n, |i| i + 1)];
+        if line.len() + chunk.len() > MAX_REQUEST {
+            return Err(Response::error(Value::Null, -32600, "request too large"));
+        }
+        line.extend_from_slice(chunk);
+        if end.is_some() {
+            break;
+        }
+    }
+
+    // Serde also accepts positional arrays for structs. Never dispatch one as a call.
+    if line.trim_ascii_start().starts_with(b"[") {
+        return Err(Response::error(
+            Value::Null,
+            -32600,
+            "expected a request object",
+        ));
+    }
+    let request: Request = serde_json::from_slice(&line).map_err(|error| {
+        if error.is_data() {
+            Response::error(Value::Null, -32600, "invalid request")
+        } else {
+            Response::error(Value::Null, -32700, "invalid JSON")
+        }
+    })?;
+    if !(request.id.is_null() || request.id.is_string() || request.id.is_number()) {
+        return Err(Response::error(Value::Null, -32600, "invalid request id"));
+    }
+    if request.jsonrpc != "2.0" {
+        return Err(Response::error(request.id, -32600, "expected JSON-RPC 2.0"));
+    }
+    if !(request.params.is_null() || request.params.is_object()) {
+        return Err(Response::error(
+            request.id,
+            -32602,
+            "expected object params",
+        ));
+    }
+    Ok(request)
+}
+
+fn serve(stream: UnixStream, sender: channel::Sender<Message>) -> Result<()> {
+    stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
     let mut events = None;
     let mut subscription_alive = None;
-    let response = match request {
-        Ok(request)
-            if !(request.id.is_null() || request.id.is_string() || request.id.is_number()) =>
-        {
-            Response::error(Value::Null, -32600, "invalid request id")
-        }
-        Ok(request)
-            if request.jsonrpc != "2.0"
-                || !(request.params.is_null() || request.params.is_object()) =>
-        {
-            Response::error(
-                request.id,
-                -32600,
-                "expected a JSON-RPC 2.0 request with object params",
-            )
-        }
+    let response = match read_request(&stream) {
         Ok(request) => {
             let (reply, receiver) = mpsc::sync_channel(1);
             let subscription = if request.method == "events.subscribe" {
@@ -158,12 +199,13 @@ fn serve(stream: UnixStream, sender: channel::Sender<Message>) -> Result<()> {
             sender
                 .send(Message {
                     request,
+                    deadline: Instant::now() + REQUEST_TIMEOUT,
                     reply,
                     subscription,
                 })
                 .map_err(|_| anyhow::anyhow!("compositor unavailable"))?;
             receiver
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(REQUEST_TIMEOUT)
                 .context("compositor did not respond")?
         }
         Err(response) => response,
@@ -175,7 +217,9 @@ fn serve(stream: UnixStream, sender: channel::Sender<Message>) -> Result<()> {
     if response.error.is_none()
         && let Some(events) = events
     {
-        stream.set_read_timeout(Some(Duration::from_millis(1)))?;
+        // A subscriber may half-close its write side after sending the request.
+        // Only a full hangup or a socket error ends an idle subscription.
+        let mut fds = [PollFd::new(&stream, PollFlags::empty())];
         loop {
             match events.recv_timeout(Duration::from_millis(250)) {
                 Ok(event) => {
@@ -185,15 +229,8 @@ fn serve(stream: UnixStream, sender: channel::Sender<Message>) -> Result<()> {
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let mut byte = [0];
-                    match (&stream).read(&mut byte) {
-                        Ok(_) => break,
-                        Err(error)
-                            if matches!(
-                                error.kind(),
-                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                            ) => {}
-                        Err(_) => break,
+                    if poll(&mut fds, Some(&Timespec::default()))? != 0 {
+                        break;
                     }
                 }
             }

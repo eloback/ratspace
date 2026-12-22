@@ -41,6 +41,9 @@ impl State {
             && let Ok(snapshot) = self.api_snapshot()
         {
             self.api.publish(snapshot);
+            if self.api.subscribers.is_empty() {
+                self.api.snapshot = None;
+            }
         }
     }
 }
@@ -78,6 +81,9 @@ fn workspace_changes(previous: &Value, current: &Value) -> Vec<Value> {
         changes.push(json!({"kind": "workspace", "change": "updated", "fields": ["mode"]}));
     }
     for (key, kind) in [("tabs", "tab"), ("panes", "pane"), ("apps", "app")] {
+        if previous[key] == current[key] {
+            continue;
+        }
         let old = previous[key]
             .as_array()
             .map(Vec::as_slice)

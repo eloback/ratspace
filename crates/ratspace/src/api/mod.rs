@@ -5,12 +5,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
+const MAX_REQUEST: usize = 64 * 1024;
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn runtime_dir() -> PathBuf {
     let root = dirs::runtime_dir().filter(|path| path.is_dir());
     // Reserve enough space for the longest possible PID and timestamp as well
     // as the trailing NUL in Linux's 108-byte sockaddr_un path.
     root.filter(|path| {
-        path.to_str().is_some()
+        path.is_absolute()
+            && path.to_str().is_some()
             && path
                 .join("ratspace-4294967295-ffffffffffffffffffffffffffffffff/api.sock")
                 .as_os_str()
@@ -42,6 +46,17 @@ impl Request {
     pub fn required_id(&self) -> Result<&str, RpcError> {
         self.selector()?
             .ok_or_else(|| RpcError::invalid("id is required"))
+    }
+
+    /// Only accept canonical IDs returned by list and get.
+    pub fn numeric_id(&self, kind: &str) -> Result<u64, RpcError> {
+        self.required_id()?
+            .split_once('-')
+            .filter(|(prefix, number)| {
+                *prefix == kind && matches!(number.as_bytes().first(), Some(b'1'..=b'9'))
+            })
+            .and_then(|(_, number)| number.parse().ok())
+            .ok_or_else(|| RpcError::new(-32602, format!("invalid {kind} id")))
     }
 }
 

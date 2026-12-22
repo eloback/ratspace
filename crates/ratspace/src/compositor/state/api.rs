@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 use smithay::reexports::calloop::{EventLoop, channel};
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::Instant;
 
 mod events;
@@ -58,6 +58,10 @@ impl State {
             .handle()
             .insert_source(receiver, |event, _, state| {
                 if let channel::Event::Msg(message) = event {
+                    // A client that timed out must not change focus when the loop resumes.
+                    if Instant::now() >= message.deadline {
+                        return;
+                    }
                     let response = if let Some(subscription) = message.subscription {
                         state.api_subscribe(message.request, subscription)
                     } else {
@@ -87,7 +91,15 @@ impl State {
             "tab.focus" | "pane.focus" | "app.focus"
         ) && (self.layer_focus.is_some()
             || self.resize_mode
-            || matches!(self.space.transition, Some((_, true))))
+            || self.resize_drag.is_some()
+            || self.dragged_pane.is_some()
+            || self.terminal_mouse_button.is_some()
+            || self.space.drag.is_some()
+            || self
+                .seat
+                .get_pointer()
+                .is_some_and(|pointer| pointer.is_grabbed())
+            || self.space.transition.is_some())
         {
             return Err(RpcError::new(
                 -32000,
@@ -158,23 +170,20 @@ impl State {
                 Ok(json!({"focused": true}))
             }
             "pane.focus" => {
-                let target = request.required_id()?;
-                let pane = PaneId::from_external(target)
+                let pane = PaneId::from_external(request.numeric_id("pane")?)
                     .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
                 self.api_focus_target(pane, None)?;
                 Ok(json!({"focused": true}))
             }
             "app.focus" => {
-                let target = request.required_id()?;
-                let app_id = target
-                    .strip_prefix("app-")
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .ok_or_else(|| RpcError::invalid("invalid app id"))?;
+                let app_id = request.numeric_id("app")?;
                 let surface = self
                     .api
                     .app_ids
                     .iter()
-                    .find_map(|(surface, id)| (*id == app_id).then(|| surface.clone()))
+                    .find_map(|(surface, id)| {
+                        (*id == app_id && surface.is_alive()).then(|| surface.clone())
+                    })
                     .ok_or_else(|| RpcError::not_found("app"))?;
                 let pane = self
                     .window_pane_id(&surface)
@@ -196,14 +205,32 @@ impl State {
             .as_ref()
             .and_then(|m| m.tab_for_pane(pane))
             .ok_or_else(|| RpcError::not_found("pane"))?;
-        self.select_tab(tab)?;
-        let mux = self
-            .multiplexer
-            .as_mut()
-            .context("multiplexer unavailable")?;
-        let relayout = mux.focus_pane(pane)
-            && (mux.layout_mode() == LayoutMode::Scrolling
-                || mux.floating_pane_ids().next().is_some());
+        if self.closing_panes.contains(&pane) {
+            return Err(RpcError::new(-32000, "pane is closing"));
+        }
+        let window = surface
+            .as_ref()
+            .map(|surface| {
+                self.desktop
+                    .elements()
+                    .find(|window| {
+                        window
+                            .toplevel()
+                            .is_some_and(|toplevel| toplevel.wl_surface() == surface)
+                    })
+                    .cloned()
+                    .ok_or_else(|| RpcError::not_found("app"))
+            })
+            .transpose()?;
+        let target = surface
+            .as_ref()
+            .map(|s| Target::App(s.clone()))
+            .unwrap_or(Target::Terminal(pane));
+        if self.space.visible && self.space.item(&target).is_none() {
+            return Err(RpcError::new(-32000, "item is unavailable in Space"));
+        }
+        // Capture the outgoing tab once, before raising the target or revealing its shell.
+        let tab_changed = !self.space.visible && self.select_tab_layout(tab);
         if self
             .window_fade
             .as_ref()
@@ -211,30 +238,18 @@ impl State {
         {
             self.window_fade = None;
         }
-        if let Some(surface) = &surface {
+        if let (Some(surface), Some(window)) = (&surface, window) {
             self.terminal_visible_panes.remove(&pane);
-            let window = self
-                .desktop
-                .elements()
-                .find(|window| {
-                    window
-                        .toplevel()
-                        .is_some_and(|toplevel| toplevel.wl_surface() == surface)
-                })
-                .cloned();
-            if let Some(window) = window {
-                self.desktop.raise_element(&window, true);
-                // Pane navigation returns to the most recently raised window.
-                if let Some(index) = self.window_panes.iter().position(|(s, _)| s == surface) {
-                    let owner = self.window_panes.remove(index);
-                    self.window_panes.push(owner);
-                }
+            self.desktop.raise_element(&window, true);
+            // Pane navigation returns to the most recently raised window.
+            if let Some(index) = self.window_panes.iter().position(|(s, _)| s == surface) {
+                let owner = self.window_panes.remove(index);
+                self.window_panes.push(owner);
             }
         } else if self.window_panes.iter().any(|(_, id)| *id == pane) {
             self.terminal_visible_panes.insert(pane);
         }
         if self.space.visible {
-            let target = surface.map(Target::App).unwrap_or(Target::Terminal(pane));
             self.raise_space_pane(&target);
             if let Some(index) = self
                 .space
@@ -249,8 +264,15 @@ impl State {
             self.space_focus(Some(target));
             self.follow_space_pane();
         } else {
+            let mux = self
+                .multiplexer
+                .as_mut()
+                .context("multiplexer unavailable")?;
+            let relayout = mux.focus_pane(pane)
+                && (mux.layout_mode() == LayoutMode::Scrolling
+                    || mux.floating_pane_ids().next().is_some());
             self.set_app_focus(surface);
-            if relayout {
+            if tab_changed || relayout {
                 self.resize_terminal()?;
                 self.request_redraw();
                 return Ok(());

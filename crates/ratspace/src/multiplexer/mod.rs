@@ -111,9 +111,8 @@ impl PaneId {
     pub(crate) fn external(self) -> String {
         format!("pane-{}", self.0 + 1)
     }
-    pub(crate) fn from_external(value: &str) -> Option<Self> {
-        let number: usize = value.strip_prefix("pane-")?.parse().ok()?;
-        Some(Self(number.checked_sub(1)?))
+    pub(crate) fn from_external(number: u64) -> Option<Self> {
+        Some(Self(usize::try_from(number).ok()?.checked_sub(1)?))
     }
 }
 

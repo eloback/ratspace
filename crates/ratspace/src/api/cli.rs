@@ -6,7 +6,6 @@ use std::{
     io::{BufRead, BufReader, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
     path::PathBuf,
-    time::Duration,
 };
 
 /// Your terminals and apps, together in one space.
@@ -110,9 +109,13 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         command,
         ..
     } = cli;
-    let (method, target) = match command.expect("API command is required") {
+    let inherited_socket = std::env::var_os("RATSPACE_SOCKET").map(PathBuf::from);
+    // Pane IDs are local to the instance that spawned the shell. Discovery
+    // can connect to a different instance with the same pane number.
+    let use_pane_context = socket.is_none() && inherited_socket.is_some();
+    let (method, target) = match command.context("API command is required")? {
         Command::Tab { command } => command.request("tab", false),
-        Command::Pane { command } => command.request("pane", socket.is_none()),
+        Command::Pane { command } => command.request("pane", use_pane_context),
         Command::App { command } => command.request("app", false),
         Command::Workspace {
             command: WorkspaceCommand::Snapshot,
@@ -123,23 +126,30 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Ping => ("ping".into(), None),
         Command::Events => ("events.subscribe".into(), None),
     };
-    let mut stream = match socket.or_else(|| std::env::var_os("RATSPACE_SOCKET").map(PathBuf::from))
-    {
+    let mut stream = match socket.or(inherited_socket) {
         Some(path) => UnixStream::connect(&path)
             .with_context(|| format!("connect to Ratspace at {}", path.display()))?,
         None => discover_socket()?,
     };
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_read_timeout(Some(super::REQUEST_TIMEOUT))?;
+    stream.set_write_timeout(Some(super::REQUEST_TIMEOUT))?;
     let params = target.map_or(json!({}), |id| json!({"id": id}));
     let mut request =
         serde_json::to_vec(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))?;
     request.push(b'\n');
+    if request.len() > super::MAX_REQUEST {
+        bail!("API request exceeds 64 KiB");
+    }
     stream.write_all(&request)?;
     let mut line = String::new();
     let mut reader = BufReader::new(stream);
-    reader.read_line(&mut line)?;
+    if reader.read_line(&mut line)? == 0 {
+        bail!("Ratspace closed the connection without a response");
+    }
     let response: Value = serde_json::from_str(&line).context("invalid response from Ratspace")?;
+    if response["jsonrpc"] != "2.0" || response["id"] != 1 {
+        bail!("unexpected response from Ratspace");
+    }
     if let Some(error) = response.get("error") {
         bail!(
             "{}",
@@ -152,6 +162,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut output = std::io::stdout().lock();
     if method == "events.subscribe" {
         writeln!(output, "{result}")?;
+        output.flush()?;
         reader.get_ref().set_read_timeout(None)?;
         if let Err(error) = std::io::copy(&mut reader, &mut output)
             && error.kind() != std::io::ErrorKind::BrokenPipe
