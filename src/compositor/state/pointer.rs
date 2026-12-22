@@ -191,6 +191,9 @@ impl State {
                                 return None;
                             }
                             if let Some((pane, border)) = self.pane_at_pointer(location) {
+                                let surface = self
+                                    .surface_at_pointer(location)
+                                    .map(|(surface, _)| surface);
                                 let changed = self
                                     .multiplexer
                                     .as_mut()
@@ -199,18 +202,17 @@ impl State {
                                 self.dragged_pane = dragging.then_some(pane);
                                 self.drag_target_pane = None;
                                 self.drag_preview_area = None;
-                                if changed || dragging || !border {
-                                    let focused = (!self.terminal_on_top)
-                                        .then(|| {
-                                            self.surface_at_pointer(location)
-                                                .map(|(surface, _)| surface)
-                                        })
-                                        .flatten();
+                                if changed || dragging || !border || surface.is_some() {
+                                    let focused = surface.clone().or_else(|| {
+                                        (!self.terminal_on_top)
+                                            .then(|| self.focused_window_for_active_pane())
+                                            .flatten()
+                                    });
                                     self.set_app_focus(focused);
                                     let _ = self.redraw_terminal();
                                     self.request_redraw();
                                 }
-                                if !dragging && !border {
+                                if !dragging && (!border || surface.is_some()) {
                                     let point = Point::<f64, Logical>::from(location);
                                     self.send_pointer_motion(point, Event::time(&event) as u32);
                                     self.send_pointer_button(
@@ -377,7 +379,11 @@ impl State {
                 if self.space.focus.as_ref() != Some(&super::space::Target::App(surface.clone())) {
                     return None;
                 }
-                let local = self.space_app_point(window, point)?;
+                let mapping = self.window_mapping(window)?;
+                if !mapping.contains(point) {
+                    return None;
+                }
+                let local = mapping.window_point(point);
                 let (surface, offset) = window.surface_under(local, WindowSurfaceType::ALL)?;
                 Some((surface, offset.to_f64()))
             });
@@ -406,48 +412,20 @@ impl State {
             }) {
                 return None;
             }
-            let origin = self.desktop.element_location(&window)?;
-            let origin_f = Point::<f64, Logical>::from((f64::from(origin.x), f64::from(origin.y)));
-            let local = point - origin_f;
+            let mapping = self.window_mapping(&window)?;
+            if !mapping.contains(point) {
+                return None;
+            }
+            let local = mapping.window_point(point);
             let (surface, offset) = window.surface_under(local, WindowSurfaceType::ALL)?;
-            let surface_origin = Point::<f64, Logical>::from((
-                origin_f.x + f64::from(offset.x),
-                origin_f.y + f64::from(offset.y),
-            ));
-            Some((surface, surface_origin))
+            Some((surface, offset.to_f64()))
         })
-    }
-
-    /// Convert output coordinates to the surface coordinates used by a scaled space app.
-    fn space_app_point(
-        &self,
-        window: &smithay::desktop::Window,
-        point: Point<f64, Logical>,
-    ) -> Option<Point<f64, Logical>> {
-        let surface = window.toplevel()?.wl_surface();
-        let (location, size) = self.space_app_bounds(surface)?;
-        let bounds = window.bbox();
-        if bounds.size.w <= 0 || bounds.size.h <= 0 || size.w <= 0 || size.h <= 0 {
-            return None;
-        }
-        let scale = (f64::from(size.w) / f64::from(bounds.size.w))
-            .min(f64::from(size.h) / f64::from(bounds.size.h));
-        let left =
-            f64::from(location.0) + (f64::from(size.w) - f64::from(bounds.size.w) * scale) / 2.0;
-        let top =
-            f64::from(location.1) + (f64::from(size.h) - f64::from(bounds.size.h) * scale) / 2.0;
-        Some(
-            (
-                (point.x - left) / scale + f64::from(bounds.loc.x),
-                (point.y - top) / scale + f64::from(bounds.loc.y),
-            )
-                .into(),
-        )
     }
 
     pub(super) fn send_pointer_motion(&mut self, location: Point<f64, Logical>, time: u32) {
         let focus = self.surface_at_pointer((location.x, location.y));
-        if focus.is_none() || self.terminal_mouse_button.is_some() {
+        let pointer = self.seat.get_pointer().expect("pointer was created");
+        if (focus.is_none() && !pointer.is_grabbed()) || self.terminal_mouse_button.is_some() {
             self.terminal_pointer_motion((location.x, location.y));
         }
         let focus = if self.terminal_mouse_button.is_some() {
@@ -455,27 +433,23 @@ impl State {
         } else {
             focus
         };
-        let location = if self.space.visible
-            && self.layer_pointer_buttons.is_empty()
-            && self.layer_at_pointer((location.x, location.y)).is_none()
-        {
-            self.space
-                .focus
-                .as_ref()
-                .and_then(|target| {
-                    let super::space::Target::App(surface) = target else {
-                        return None;
-                    };
-                    let window = self.desktop.elements().find(|window| {
-                        window.toplevel().is_some_and(|t| t.wl_surface() == surface)
-                    })?;
-                    self.space_app_point(window, location)
-                })
-                .unwrap_or(location)
+        // A click grab keeps sending motion to its original surface even when
+        // the cursor leaves it. Continue using that window's coordinate system.
+        let target = if pointer.is_grabbed() {
+            pointer.current_focus()
         } else {
-            location
+            focus.as_ref().map(|(surface, _)| surface.clone())
         };
-        let pointer = self.seat.get_pointer().expect("pointer was created");
+        let location = target
+            .and_then(|surface| {
+                let root = self.app_root_surface(&surface);
+                let window = self
+                    .desktop
+                    .elements()
+                    .find(|window| window.toplevel().is_some_and(|t| t.wl_surface() == &root))?;
+                Some(self.window_mapping(window)?.window_point(location))
+            })
+            .unwrap_or(location);
         pointer.motion(
             self,
             focus,
@@ -494,9 +468,11 @@ impl State {
         state: smithay::backend::input::ButtonState,
         time: u32,
     ) {
-        let is_terminal = self
-            .pointer_location
-            .is_some_and(|location| self.surface_at_pointer(location).is_none());
+        let pointer = self.seat.get_pointer().expect("pointer was created");
+        let is_terminal = !pointer.is_grabbed()
+            && self
+                .pointer_location
+                .is_some_and(|location| self.surface_at_pointer(location).is_none());
         if (is_terminal || self.terminal_mouse_button.is_some())
             && self.terminal_pointer_button(
                 button,
@@ -505,7 +481,6 @@ impl State {
         {
             return;
         }
-        let pointer = self.seat.get_pointer().expect("pointer was created");
         pointer.button(
             self,
             &WaylandButtonEvent {

@@ -17,7 +17,7 @@ use smithay::{
     },
     desktop::Window,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle, Scale},
+    utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
 /// App surface elements scaled and clipped to their assigned pane.
@@ -25,7 +25,82 @@ pub(crate) type PaneWindowRenderElement<R> = CropRenderElement<
     CropRenderElement<RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
 >;
 
+/// Maps a window's XDG geometry to its assigned pane, preserving aspect ratio.
+pub(super) struct WindowMapping {
+    bounds: Rectangle<i32, Logical>,
+    scale: f64,
+    origin: Point<f64, Logical>,
+}
+
+impl WindowMapping {
+    fn new(
+        window: &Window,
+        location: (i32, i32),
+        size: Size<i32, Logical>,
+        output_scale: f64,
+    ) -> Option<Self> {
+        let geometry = window.geometry();
+        if geometry.size.w <= 0 || geometry.size.h <= 0 || size.w <= 0 || size.h <= 0 {
+            return None;
+        }
+        // Match Smithay's physical-pixel rounding in constrain_render_elements.
+        let reference: Rectangle<i32, Physical> = geometry.to_physical_precise_round(output_scale);
+        let target_size: Size<i32, Physical> = size.to_physical_precise_round(output_scale);
+        if reference.size.w <= 0 || reference.size.h <= 0 {
+            return None;
+        }
+        let scale = (f64::from(target_size.w) / f64::from(reference.size.w))
+            .min(f64::from(target_size.h) / f64::from(reference.size.h));
+        if scale <= 0.0 {
+            return None;
+        }
+        let origin: Point<i32, Physical> = (Point::<i32, Logical>::from(location) - geometry.loc)
+            .to_physical_precise_round(output_scale);
+        let offset_x = (f64::from(reference.loc.x) * (1.0 - scale)
+            + (f64::from(target_size.w) - f64::from(reference.size.w) * scale) / 2.0)
+            .round();
+        let offset_y = (f64::from(reference.loc.y) * (1.0 - scale)
+            + (f64::from(target_size.h) - f64::from(reference.size.h) * scale) / 2.0)
+            .round();
+        Some(Self {
+            bounds: Rectangle::new(location.into(), size),
+            scale,
+            origin: (
+                (f64::from(origin.x) + offset_x) / output_scale,
+                (f64::from(origin.y) + offset_y) / output_scale,
+            )
+                .into(),
+        })
+    }
+
+    pub(super) fn contains(&self, point: Point<f64, Logical>) -> bool {
+        point.x >= f64::from(self.bounds.loc.x)
+            && point.y >= f64::from(self.bounds.loc.y)
+            && point.x < f64::from(self.bounds.loc.x + self.bounds.size.w)
+            && point.y < f64::from(self.bounds.loc.y + self.bounds.size.h)
+    }
+
+    pub(super) fn window_point(&self, point: Point<f64, Logical>) -> Point<f64, Logical> {
+        (
+            (point.x - self.origin.x) / self.scale,
+            (point.y - self.origin.y) / self.scale,
+        )
+            .into()
+    }
+}
+
 impl State {
+    pub(super) fn window_mapping(&self, window: &Window) -> Option<WindowMapping> {
+        let surface = window.toplevel()?.wl_surface();
+        let (location, size) = if self.space.visible {
+            self.space_app_bounds(surface)?
+        } else {
+            self.pane_bounds(self.window_pane_id(surface)?)?
+        };
+        let scale = self.output.as_ref()?.current_scale().fractional_scale();
+        WindowMapping::new(window, location, size, scale)
+    }
+
     /// Renders each app and its popups contained within its assigned pane.
     pub(crate) fn render_window_elements<R>(
         &self,
@@ -112,7 +187,7 @@ impl State {
             let Some((pane_location, pane_size)) = bounds_for_view else {
                 continue;
             };
-            let bounds = window.bbox();
+            let bounds = window.geometry();
             if bounds.size.w <= 0 || bounds.size.h <= 0 || pane_size.w <= 0 || pane_size.h <= 0 {
                 continue;
             }
@@ -121,8 +196,8 @@ impl State {
             let pane_location_physical = pane_location.to_physical_precise_round(scale);
             let pane_size_physical = pane_size.to_physical_precise_round(scale);
             let constrain = Rectangle::new(pane_location_physical, pane_size_physical);
-            // Use the full surface-tree bounds so client-side decorations and
-            // subsurfaces are included when fitting the window into its pane.
+            // XDG geometry excludes client shadows and represents the size
+            // configured for the window. Popups remain part of the surface tree.
             let reference = bounds.to_physical_precise_round(scale);
             let render_location = (pane_location - bounds.loc).to_physical_precise_round(scale);
             let scale_behavior = ConstrainScaleBehavior::Fit;

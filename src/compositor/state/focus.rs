@@ -56,11 +56,10 @@ impl State {
 
     /// Focuses the active pane's app or shell after pane navigation.
     fn update_pane_focus(&mut self, pane_changed: bool) -> Result<()> {
-        let surface = if !pane_changed && self.app_focus.is_some() {
-            None
-        } else {
-            self.focused_window_in_active_pane()
-        };
+        if !pane_changed {
+            return Ok(());
+        }
+        let surface = self.focused_window_in_active_pane();
         let focus_changed = self.app_focus != surface;
         if focus_changed {
             self.set_app_focus(surface);
@@ -102,6 +101,8 @@ impl State {
         event: smithay::backend::input::InputEvent<I>,
     ) {
         let _ = self.process_input_event_inner(event, false);
+        // Pointer events can return early from the dispatcher without a redraw.
+        let _ = self.display_handle.flush_clients();
     }
 
     /// Routes TTY keyboard events and returns a requested virtual terminal switch.
@@ -110,7 +111,9 @@ impl State {
         &mut self,
         event: smithay::backend::input::InputEvent<I>,
     ) -> Option<u8> {
-        self.process_input_event_inner(event, true)
+        let vt_switch = self.process_input_event_inner(event, true);
+        let _ = self.display_handle.flush_clients();
+        vt_switch
     }
 
     fn process_input_event_inner<I: smithay::backend::input::InputBackend>(
@@ -577,9 +580,19 @@ impl State {
             )
             || (self.space.visible && numbered_tab_changed);
         if sync_focus {
+            let active_pane = self.multiplexer.as_ref().map(|mux| mux.active_pane_id());
             let target = self
                 .app_focus
-                .clone()
+                .as_ref()
+                .map(|surface| self.app_root_surface(surface))
+                .or_else(|| {
+                    let terminal_selected = active_pane.is_some_and(|pane| {
+                        self.space.focus == Some(super::space::Target::Terminal(pane))
+                    });
+                    (!terminal_selected)
+                        .then(|| self.focused_window_for_active_pane())
+                        .flatten()
+                })
                 .map(super::space::Target::App)
                 .or_else(|| {
                     self.multiplexer
@@ -622,8 +635,6 @@ impl State {
         {
             self.pan_space_tab();
         }
-        // Keyboard and focus events can be queued without triggering a frame.
-        let _ = self.display_handle.flush_clients();
         vt_switch
     }
 

@@ -182,8 +182,17 @@ impl State {
             let target = self
                 .space
                 .original_app_focus
-                .clone()
-                .filter(|surface| self.space.item(&Target::App(surface.clone())).is_some())
+                .as_ref()
+                .map(|surface| self.app_root_surface(surface))
+                .filter(|surface| {
+                    self.window_pane_id(surface) == Some(active_pane)
+                        && self.space.item(&Target::App(surface.clone())).is_some()
+                })
+                .or_else(|| {
+                    (!self.space.original_terminal_on_top)
+                        .then(|| self.focused_window_for_active_pane())
+                        .flatten()
+                })
                 .map(Target::App)
                 .unwrap_or(Target::Terminal(active_pane));
             self.space.selected = Some(target.clone());
