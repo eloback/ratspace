@@ -158,9 +158,15 @@ impl State {
             let Some(pane_id) = self.window_pane_id(&surface) else {
                 continue;
             };
+            let window_fade = (!previous_tab)
+                .then(|| self.window_fade.as_ref())
+                .flatten()
+                .filter(|animation| animation.surface == surface)
+                .map(|animation| 1.0 - animation.amount());
             if !previous_tab
                 && self.space.visible
                 && self.space.focus == Some(super::space::Target::Terminal(pane_id))
+                && window_fade.is_none()
             {
                 continue;
             }
@@ -218,6 +224,15 @@ impl State {
                     let super::space::Target::Terminal(id) = item.target else {
                         continue;
                     };
+                    // The transitioning pane is behind its fading app.
+                    if window_fade.is_some()
+                        && self
+                            .window_fade
+                            .as_ref()
+                            .is_some_and(|animation| animation.pane == id)
+                    {
+                        continue;
+                    }
                     // Terminals replaced by an app do not cover anything themselves.
                     if self.space.focus != Some(super::space::Target::Terminal(id))
                         && self.window_panes.iter().any(|(_, pane)| *pane == id)
@@ -254,7 +269,7 @@ impl State {
                     &window,
                     renderer,
                     render_location,
-                    1.0,
+                    window_fade.unwrap_or(1.0),
                     constrain,
                     reference,
                     scale_behavior,

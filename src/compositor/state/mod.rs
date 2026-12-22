@@ -64,6 +64,7 @@ pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 const TAB_SWITCH_DURATION: Duration = Duration::from_millis(220);
 const SPLASH_DURATION: Duration = Duration::from_secs(2);
 const SPLASH_FADE_DURATION: Duration = Duration::from_millis(300);
+const WINDOW_FADE_DURATION: Duration = Duration::from_millis(200);
 
 /// Holds Wayland protocol state and the terminal panes shown on the output.
 pub(crate) struct State {
@@ -117,6 +118,7 @@ pub(crate) struct State {
     app_focus: Option<WlSurface>,
     /// Whether terminal cells render in front of application surfaces.
     terminal_on_top: bool,
+    window_fade: Option<WindowFade>,
     /// Most recent pointer position in output logical coordinates.
     pointer_location: Option<(f64, f64)>,
     software_cursor: bool,
@@ -212,6 +214,24 @@ struct PaneTransition {
     from: ratatui::layout::Rect,
     to: ratatui::layout::Rect,
     started: Instant,
+}
+
+struct WindowFade {
+    surface: WlSurface,
+    pane: PaneId,
+    space: bool,
+    started: Instant,
+    from: f32,
+    to: f32,
+}
+
+impl WindowFade {
+    fn amount(&self) -> f32 {
+        let t =
+            (self.started.elapsed().as_secs_f32() / WINDOW_FADE_DURATION.as_secs_f32()).min(1.0);
+        let eased = t * t * (3.0 - 2.0 * t);
+        self.from + (self.to - self.from) * eased
+    }
 }
 
 struct TabTransition {
@@ -403,6 +423,7 @@ impl State {
             pty_reapers: Vec::new(),
             app_focus: None,
             terminal_on_top: false,
+            window_fade: None,
             pointer_location: None,
             software_cursor: false,
             cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
@@ -462,7 +483,7 @@ impl State {
 
     /// Indicates whether the terminal should cover application surfaces.
     pub(crate) fn terminal_on_top(&self) -> bool {
-        self.terminal_on_top
+        self.terminal_on_top && self.window_fade.is_none()
     }
 
     /// Resizes the output and updates the terminal and shell dimensions.

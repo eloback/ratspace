@@ -82,10 +82,20 @@ impl State {
 
     /// Toggles keyboard focus between the active pane's app and its shell.
     fn toggle_terminal_focus(&mut self) -> Result<()> {
-        if self.app_focus.is_some() {
+        if let Some(surface) = self
+            .app_focus
+            .as_ref()
+            .map(|surface| self.app_root_surface(surface))
+        {
+            if let Some(pane) = self.window_pane_id(&surface) {
+                self.begin_window_fade(surface, pane, 1.0);
+            }
             self.terminal_on_top = true;
             self.set_app_focus(None);
         } else if let Some(surface) = self.focused_window_in_active_pane() {
+            if let Some(pane) = self.window_pane_id(&surface) {
+                self.begin_window_fade(surface.clone(), pane, 0.0);
+            }
             self.set_app_focus(Some(surface));
         } else {
             return Ok(());
@@ -509,6 +519,22 @@ impl State {
                             .map(super::space::Target::App)
                     };
                     if let Some(target) = target {
+                        let surface = match (&self.space.focus, &target) {
+                            (
+                                Some(super::space::Target::App(surface)),
+                                super::space::Target::Terminal(_),
+                            ) => Some((surface.clone(), 1.0)),
+                            (
+                                Some(super::space::Target::Terminal(_)),
+                                super::space::Target::App(surface),
+                            ) => Some((surface.clone(), 0.0)),
+                            _ => None,
+                        };
+                        if let Some((surface, to)) = surface
+                            && let Some(pane) = self.window_pane_id(&surface)
+                        {
+                            self.begin_window_fade(surface, pane, to);
+                        }
                         self.space.selected = Some(target.clone());
                         self.space_focus(Some(target));
                         if let Err(error) = self.redraw_terminal() {

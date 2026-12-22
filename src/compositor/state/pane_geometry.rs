@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use ratatui::layout::Rect;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::{PaneTransition, State};
 use crate::multiplexer::PaneId;
@@ -15,6 +16,24 @@ fn tab_offsets(width: i32, direction: isize, progress: f64) -> (i32, i32) {
 }
 
 impl State {
+    pub(super) fn begin_window_fade(&mut self, surface: WlSurface, pane: PaneId, to: f32) {
+        let from = self
+            .window_fade
+            .as_ref()
+            .filter(|animation| {
+                animation.surface == surface && animation.space == self.space.visible
+            })
+            .map_or(1.0 - to, |animation| animation.amount());
+        self.window_fade = Some(super::WindowFade {
+            surface,
+            pane,
+            space: self.space.visible,
+            started: std::time::Instant::now(),
+            from,
+            to,
+        });
+    }
+
     /// Captures current pane rectangles before a split, tab, or layout change.
     pub(super) fn begin_pane_animation(&mut self) {
         self.pending_pane_geometry = Some(self.pane_arrangement().into_iter().collect());
@@ -120,7 +139,10 @@ impl State {
 
     /// Advances pane animation frames and redraws while a transition is active.
     pub(in crate::compositor) fn animate_panes(&mut self) -> Result<()> {
-        if self.pane_animations.is_empty() && self.tab_transition.is_none() {
+        if self.pane_animations.is_empty()
+            && self.tab_transition.is_none()
+            && self.window_fade.is_none()
+        {
             self.last_pane_animation_frame = None;
             return Ok(());
         }
@@ -133,6 +155,39 @@ impl State {
             return Ok(());
         }
         self.last_pane_animation_frame = Some(now);
+        let window_fade_finished = self.window_fade.as_ref().is_some_and(|animation| {
+            animation.started.elapsed() >= super::WINDOW_FADE_DURATION
+                || animation.space != self.space.visible
+                || if animation.space {
+                    match &self.space.focus {
+                        Some(super::space::Target::Terminal(pane)) => {
+                            animation.to == 0.0 || *pane != animation.pane
+                        }
+                        Some(super::space::Target::App(surface)) => {
+                            animation.to == 1.0 || *surface != animation.surface
+                        }
+                        None => true,
+                    }
+                } else if animation.to == 1.0 {
+                    self.app_focus.is_some() || !self.terminal_on_top
+                } else {
+                    self.app_focus
+                        .as_ref()
+                        .is_none_or(|surface| self.app_root_surface(surface) != animation.surface)
+                }
+                || self
+                    .multiplexer
+                    .as_ref()
+                    .is_none_or(|mux| mux.active_pane_id() != animation.pane)
+                || !self
+                    .window_panes
+                    .iter()
+                    .any(|(surface, _)| *surface == animation.surface)
+        });
+        if window_fade_finished {
+            self.window_fade = None;
+            self.redraw_terminal()?;
+        }
         let had_pane_animation = !self.pane_animations.is_empty();
         if !self.pane_animations.is_empty()
             && self.pane_animations.values().all(|animation| {

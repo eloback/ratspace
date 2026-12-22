@@ -336,6 +336,10 @@ impl State {
             return true;
         }
         if self.space.focus != Some(Target::Terminal(pane))
+            && self
+                .window_fade
+                .as_ref()
+                .is_none_or(|animation| animation.pane != pane)
             && self.window_panes.iter().any(|(_, id)| *id == pane)
         {
             return false;

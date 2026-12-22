@@ -301,7 +301,13 @@ impl State {
                 .window_panes
                 .iter()
                 .map(|(_, id)| *id)
-                .filter(|id| self.space.focus != Some(super::space::Target::Terminal(*id)))
+                .filter(|id| {
+                    self.space.focus != Some(super::space::Target::Terminal(*id))
+                        && self
+                            .window_fade
+                            .as_ref()
+                            .is_none_or(|animation| animation.pane != *id)
+                })
                 .collect();
             return self
                 .terminal_renderer
@@ -323,7 +329,13 @@ impl State {
         let mut hidden_panes = Vec::new();
         if !self.terminal_on_top {
             for (_, pane_id) in &self.window_panes {
-                if multiplexer.pane_is_visible(*pane_id) && !hidden_panes.contains(pane_id) {
+                if multiplexer.pane_is_visible(*pane_id)
+                    && self
+                        .window_fade
+                        .as_ref()
+                        .is_none_or(|animation| animation.pane != *pane_id)
+                    && !hidden_panes.contains(pane_id)
+                {
                     hidden_panes.push(*pane_id);
                 }
             }
