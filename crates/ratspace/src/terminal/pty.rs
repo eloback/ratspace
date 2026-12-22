@@ -1,8 +1,8 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     env,
     ffi::OsStr,
-    io::{Read, Write},
+    io::{self, Read, Write},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::net::UnixStream,
@@ -16,6 +16,7 @@ use anyhow::{Context, Result, anyhow};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use smithay::reexports::rustix::{
     event::{PollFd, PollFlags, poll},
+    fs::{OFlags, fcntl_getfl, fcntl_setfl},
     io::Errno,
 };
 
@@ -25,6 +26,7 @@ use crate::config;
 pub struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
+    pending_input: VecDeque<u8>,
     output: Receiver<Vec<u8>>,
     reader_thread: Option<JoinHandle<()>>,
     cancel_reader: Option<UnixStream>,
@@ -64,6 +66,10 @@ impl PtySession {
         let reader_fd = unsafe { BorrowedFd::borrow_raw(raw_fd) }
             .try_clone_to_owned()
             .context("duplicate PTY file descriptor")?;
+        // The writer and reader are duplicates of the same master. Never let a
+        // paste block rendering while the child is busy or its output queue is full.
+        fcntl_setfl(&reader_fd, fcntl_getfl(&reader_fd)? | OFlags::NONBLOCK)
+            .context("set nonblocking PTY I/O")?;
         let (cancel_read, cancel_write) =
             UnixStream::pair().context("create PTY cancellation signal")?;
         let writer = pair.master.take_writer().context("open PTY writer")?;
@@ -95,6 +101,7 @@ impl PtySession {
         Ok(Self {
             master: pair.master,
             writer,
+            pending_input: VecDeque::new(),
             output,
             reader_thread: Some(reader_thread),
             cancel_reader: Some(cancel_write),
@@ -104,8 +111,17 @@ impl PtySession {
 
     /// Sends input or emulator replies to the shell.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        self.writer.write_all(bytes).context("write to shell PTY")?;
-        self.writer.flush().context("flush shell PTY")
+        // Preserve the order of keystrokes, paste frames and terminal replies.
+        if self.pending_input.len().saturating_add(bytes.len()) > 16 * 1024 * 1024 {
+            return Ok(());
+        }
+        let written = if self.pending_input.is_empty() {
+            write_ready(&mut self.writer, bytes).context("write to shell PTY")?
+        } else {
+            0
+        };
+        self.pending_input.extend(&bytes[written..]);
+        Ok(())
     }
 
     /// Updates the shell's PTY dimensions.
@@ -116,7 +132,19 @@ impl PtySession {
     }
 
     /// Reads one queued output chunk without blocking.
-    pub fn poll_output(&self) -> OutputPoll {
+    pub fn poll_output(&mut self) -> OutputPoll {
+        if !self.pending_input.is_empty() {
+            // The reader reports EOF on hangup. Discard any undeliverable tail.
+            match write_ready(&mut self.writer, self.pending_input.as_slices().0) {
+                Ok(n) => {
+                    self.pending_input.drain(..n);
+                }
+                Err(_) => self.pending_input.clear(),
+            }
+            if self.pending_input.is_empty() && self.pending_input.capacity() > 65536 {
+                self.pending_input = VecDeque::new();
+            }
+        }
         match self.output.try_recv() {
             Ok(bytes) => OutputPoll::Data(bytes),
             Err(TryRecvError::Empty) => OutputPoll::Empty,
@@ -140,6 +168,7 @@ impl PtySession {
         let Self {
             master,
             writer,
+            pending_input: _,
             output,
             reader_thread,
             cancel_reader,
@@ -201,6 +230,20 @@ impl PtySession {
     }
 }
 
+fn write_ready(writer: &mut impl Write, bytes: &[u8]) -> io::Result<usize> {
+    match writer.write(&bytes[..bytes.len().min(65536)]) {
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+            ) =>
+        {
+            Ok(0)
+        }
+        result => result,
+    }
+}
+
 /// Relay PTY output until EOF or the pane is closed.
 fn relay_output(
     mut reader: impl Read,
@@ -226,6 +269,14 @@ fn relay_output(
             continue;
         }
         match reader.read(&mut buffer) {
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
             Ok(0) | Err(_) => break,
             Ok(count) => {
                 if output.send(buffer[..count].to_vec()).is_err() {
