@@ -41,7 +41,14 @@ impl Component {
         id: PaneId,
         source: PaneId,
     ) -> Result<Self> {
-        let mut child = Command::new(name)
+        let mut command = if name == "explorer" {
+            let mut cmd = Command::new(std::env::current_exe()?);
+            cmd.arg("explorer");
+            cmd
+        } else {
+            Command::new(name)
+        };
+        let mut child = command
             .current_dir(cwd)
             .envs(env)
             .env("WAYLAND_DISPLAY", display)

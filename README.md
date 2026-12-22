@@ -20,6 +20,11 @@ From TTY:
 cargo run --features tty -- --tty
 ```
 
+## Components
+
+Press **Alt+E** to browse the focused pane’s project and review Git diffs.
+[Learn how to use the explorer](docs/components.md#explore-a-project).
+
 ## Configuration
 
 See [crates/ratspace/config/ratspace.toml](crates/ratspace/config/ratspace.toml).

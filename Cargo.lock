@@ -497,6 +497,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "critical-section"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2162,6 +2168,7 @@ checksum = "cbb175c433c8e28a809d1f5773a2ae96e68c0ce40db865cbab1020bf33ae479c"
 dependencies = [
  "bitflags 2.13.2",
  "compact_str",
+ "critical-section",
  "hashbrown",
  "itertools",
  "kasuari",
@@ -2201,6 +2208,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ratatui-textarea"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81f352556099c227d581a48fc7791c8f8569ad9a472a85fa8e4910c33fe1b19a"
+dependencies = [
+ "ratatui-core",
+ "ratatui-widgets",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "ratatui-widgets"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2221,6 +2240,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ratcn"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74c4619f89866cc62cc41ed62be7c3204da4e9c59e3d6abc3376dec66fcf5032"
+dependencies = [
+ "ratatui",
+ "ratatui-textarea",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "ratspace"
 version = "0.1.0"
 dependencies = [
@@ -2235,12 +2266,14 @@ dependencies = [
  "portable-pty",
  "ratatui",
  "ratatui-smithay",
+ "ratcn",
  "ratspace-component",
  "raw-window-handle",
  "rustc-hash",
  "serde",
  "serde_json",
  "smithay",
+ "tempfile",
  "toml",
  "xcursor",
 ]

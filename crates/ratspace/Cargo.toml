@@ -34,6 +34,7 @@ portable-pty = "0.9.0"
 raw-window-handle = "0.6"
 ratatui.workspace = true
 ratatui-smithay.workspace = true
+ratcn = { version = "0.2.0", features = ["crossterm"] }
 ratspace-component = { version = "0.1.0", path = "../ratspace-component" }
 rustc-hash.workspace = true
 serde = { version = "1.0", features = ["derive"] }
@@ -47,3 +48,6 @@ smithay = { workspace = true, features = [
 ] }
 toml = "0.8"
 xcursor = { version = "0.3.11", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
