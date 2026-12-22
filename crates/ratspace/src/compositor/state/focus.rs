@@ -176,21 +176,8 @@ impl State {
             serial,
             time,
             |state, modifiers, sym| {
-                let leader = state.mouse_drag_leader;
-                let mut held = crossterm::event::KeyModifiers::empty();
-                if modifiers.ctrl {
-                    held |= crossterm::event::KeyModifiers::CONTROL;
-                }
-                if modifiers.alt {
-                    held |= crossterm::event::KeyModifiers::ALT;
-                }
-                if modifiers.shift {
-                    held |= crossterm::event::KeyModifiers::SHIFT;
-                }
-                if modifiers.logo {
-                    held |= crossterm::event::KeyModifiers::SUPER;
-                }
-                let down = held.contains(leader);
+                let held = compositor_input::held_modifiers(modifiers);
+                let down = held.contains(state.multiplexer_bindings.leader);
                 let was_down = state.leader_pressed_at.is_some();
                 if key_state == KeyState::Released
                     && state.bar_key.is_some_and(|(key, _)| key == key_code)
@@ -202,7 +189,7 @@ impl State {
                     let key = sym
                         .raw_latin_sym_or_raw_current_sym()
                         .and_then(compositor_input::crossterm_key);
-                    if let Some(binding) = state.multiplexer_bindings.iter().find(|binding| {
+                    if let Some(binding) = state.multiplexer_bindings.keys.iter().find(|binding| {
                         binding.action == MultiplexerAction::ShowBar
                             && compositor_input::key_modifier(binding.key).is_none()
                             && Some(binding.key) == key
@@ -212,7 +199,7 @@ impl State {
                         bar_key_pressed = true;
                     }
                 }
-                let show_status = state.multiplexer_bindings.iter().any(|binding| {
+                let show_status = state.multiplexer_bindings.keys.iter().any(|binding| {
                     binding.action == MultiplexerAction::ShowBar
                         && compositor_input::key_modifier(binding.key)
                             .is_some_and(|modifier| held.contains(binding.modifiers | modifier))
@@ -276,44 +263,28 @@ impl State {
                         modifiers.caps_lock,
                         modifiers.shift,
                     );
-                    let mut key_modifiers = crossterm::event::KeyModifiers::empty();
-                    if modifiers.shift {
-                        key_modifiers |= crossterm::event::KeyModifiers::SHIFT;
-                    }
-                    if modifiers.ctrl {
-                        key_modifiers |= crossterm::event::KeyModifiers::CONTROL;
-                    }
-                    if modifiers.alt {
-                        key_modifiers |= crossterm::event::KeyModifiers::ALT;
-                    }
-                    if modifiers.logo {
-                        key_modifiers |= crossterm::event::KeyModifiers::SUPER;
-                    }
-                    crossterm::event::KeyEvent::new(key, key_modifiers)
+                    crossterm::event::KeyEvent::new(key, held)
                 });
                 let action = (key_state == KeyState::Pressed)
                     .then(|| {
                         let event = key_event.as_ref()?;
                         let binding_sym = sym.raw_latin_sym_or_raw_current_sym()?;
                         let binding_key = compositor_input::crossterm_key(binding_sym)?;
+                        let bindings = state
+                            .space_bindings
+                            .keys
+                            .iter()
+                            .filter(|_| state.space.visible)
+                            .chain(&state.multiplexer_bindings.keys);
                         if state.resize_mode {
                             return compositor_input::resize_mode_action(
                                 binding_key,
                                 event.modifiers,
-                                state.mouse_drag_leader,
-                                state
-                                    .space_bindings
-                                    .iter()
-                                    .filter(|_| state.space.visible)
-                                    .chain(state.multiplexer_bindings.iter()),
+                                bindings,
                                 &state.resize_bindings,
                             );
                         }
-                        state
-                            .space_bindings
-                            .iter()
-                            .filter(|_| state.space.visible)
-                            .chain(state.multiplexer_bindings.iter())
+                        bindings
                             .chain(&state.terminal_bindings)
                             .find(|binding| {
                                 binding.key == binding_key && binding.modifiers == event.modifiers

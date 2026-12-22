@@ -160,17 +160,15 @@ pub(crate) struct State {
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
     terminal_bindings: Vec<compositor_input::KeyBinding>,
-    multiplexer_bindings: Vec<compositor_input::KeyBinding>,
-    space_bindings: Vec<compositor_input::KeyBinding>,
-    resize_bindings: Vec<compositor_input::KeyBinding>,
+    multiplexer_bindings: compositor_input::ModeBindings,
+    space_bindings: compositor_input::ModeBindings,
+    resize_bindings: compositor_input::ModeBindings,
     resize_mode: bool,
     resize_repeat: Option<(
         smithay::backend::input::Keycode,
         crate::multiplexer::MultiplexerAction,
         Instant,
     )>,
-    /// Modifier held with the mouse to drag a pane.
-    mouse_drag_leader: KeyModifiers,
     leader_pressed_at: Option<Instant>,
     bar_key: Option<(smithay::backend::input::Keycode, KeyModifiers)>,
     bar_animation: bar::BarAnimation,
@@ -268,38 +266,15 @@ impl State {
         display: Display<Self>,
         config: &Config,
     ) -> Result<Self> {
-        let (leader, multiplexer_keys) = config.bindings.as_ref().map_or_else(
-            || {
-                (
-                    &config.multiplexer.bindings.leader,
-                    &config.multiplexer.bindings.keys,
-                )
-            },
-            |bindings| (&bindings.leader, &bindings.multiplexer.keys),
-        );
-        let multiplexer_bindings =
-            compositor_input::resolve_multiplexer_bindings(multiplexer_keys, leader)
-                .context("load multiplexer key bindings")?;
-        let terminal_bindings = compositor_input::terminal_bindings(
-            config.bindings.as_ref().and_then(|b| b.terminal.as_ref()),
-        )
-        .context("load terminal key bindings")?;
-        let space_bindings = match &config.bindings {
-            Some(bindings) => {
-                compositor_input::resolve_multiplexer_bindings(&bindings.space.keys, leader)
-                    .context("load space key bindings")?
-            }
-            None => Vec::new(),
-        };
-        let resize_bindings = match &config.bindings {
-            Some(bindings) => {
-                compositor_input::resolve_bindings(&bindings.resize.keys, KeyModifiers::empty())
-                    .context("load resize key bindings")?
-            }
-            None => Vec::new(),
-        };
-        let mouse_drag_leader = compositor_input::parse_modifiers(leader)
-            .context("load multiplexer mouse-drag leader")?;
+        let bindings = &config.bindings;
+        let terminal_bindings = compositor_input::terminal_bindings(bindings.terminal.as_ref())
+            .context("load terminal key bindings")?;
+        let multiplexer_bindings = compositor_input::ModeBindings::resolve(&bindings.multiplexer)
+            .context("load multiplexer key bindings")?;
+        let space_bindings = compositor_input::ModeBindings::resolve(&bindings.space)
+            .context("load space key bindings")?;
+        let resize_bindings = compositor_input::ModeBindings::resolve(&bindings.resize)
+            .context("load resize key bindings")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let status_provider = match status::Provider::spawn(&config.bar.command) {
             Ok(Some((provider, channel))) => {
@@ -464,7 +439,6 @@ impl State {
             resize_bindings,
             resize_mode: false,
             resize_repeat: None,
-            mouse_drag_leader,
             leader_pressed_at: None,
             bar_key: None,
             bar_animation: bar::BarAnimation::default(),

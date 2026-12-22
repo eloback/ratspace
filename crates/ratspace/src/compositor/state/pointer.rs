@@ -13,6 +13,16 @@ use smithay::{
 };
 
 impl State {
+    pub(super) fn drag_leader_down(&self) -> bool {
+        let leader = if self.space.visible {
+            self.space_bindings.leader
+        } else {
+            self.multiplexer_bindings.leader
+        };
+        let keyboard = self.seat.get_keyboard().expect("keyboard was created");
+        super::compositor_input::held_modifiers(&keyboard.modifier_state()).contains(leader)
+    }
+
     fn resize_border_at(
         &self,
         location: (f64, f64),
@@ -160,27 +170,7 @@ impl State {
             InputEvent::PointerButton { event } => {
                 if event.button() == Some(MouseButton::Left) {
                     let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                    let modifiers = self
-                        .seat
-                        .get_keyboard()
-                        .expect("keyboard was created")
-                        .modifier_state();
-                    let leader_down = (!self
-                        .mouse_drag_leader
-                        .contains(crossterm::event::KeyModifiers::CONTROL)
-                        || modifiers.ctrl)
-                        && (!self
-                            .mouse_drag_leader
-                            .contains(crossterm::event::KeyModifiers::ALT)
-                            || modifiers.alt)
-                        && (!self
-                            .mouse_drag_leader
-                            .contains(crossterm::event::KeyModifiers::SHIFT)
-                            || modifiers.shift)
-                        && (!self
-                            .mouse_drag_leader
-                            .contains(crossterm::event::KeyModifiers::SUPER)
-                            || modifiers.logo);
+                    let leader_down = self.drag_leader_down();
                     if event.state() == ButtonState::Released && self.resize_drag.take().is_some() {
                         return None;
                     }

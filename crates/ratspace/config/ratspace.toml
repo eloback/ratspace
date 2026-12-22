@@ -21,9 +21,6 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
-[bindings]
-leader = "alt"
-
 # Terminal shortcuts do not require the leader. Shift-drag overrides TUI mouse capture.
 [bindings.terminal]
 keys = [
@@ -32,6 +29,7 @@ keys = [
 ]
 
 [bindings.multiplexer]
+leader = "alt"
 keys = [
   { key = "Shift", action = "ShowBar" },
   { key = "n", action = "NewPane" },
@@ -63,6 +61,7 @@ keys = [
 ]
 
 [bindings.space]
+leader = "alt"
 keys = [
   { key = "0", action = "ResetView" },
   { key = "f", action = "ToggleFullscreen" },
@@ -78,7 +77,9 @@ keys = [
   { key = "j", with = "shift", action = "MoveDown" },
 ]
 
+# In resize mode these keys also work after you release the leader.
 [bindings.resize]
+leader = "alt"
 keys = [
   { key = "Escape", action = "ExitResize" },
   { key = "Enter", action = "ExitResize" },

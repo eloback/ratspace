@@ -33,12 +33,9 @@ pub(crate) struct Config {
     pub(crate) compositor: CompositorConfig,
     /// Default and ANSI terminal colors.
     pub(crate) theme: ThemeConfig,
-    /// Shell pane behavior and key bindings.
+    /// Shortcuts and per-mode leader modifiers.
     #[serde(default)]
-    pub(crate) multiplexer: MultiplexerConfig,
-    /// Shared leader and view-specific shortcuts.
-    #[serde(default)]
-    pub(crate) bindings: Option<BindingsConfig>,
+    pub(crate) bindings: BindingsConfig,
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
@@ -109,24 +106,35 @@ impl Default for PointerConfig {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct BindingsConfig {
-    #[serde(default = "default_multiplexer_leader")]
-    pub(crate) leader: String,
-    #[serde(default)]
-    pub(crate) multiplexer: BindingList,
-    #[serde(default)]
     pub(crate) terminal: Option<BindingList>,
-    #[serde(default)]
-    pub(crate) space: BindingList,
-    #[serde(default)]
-    pub(crate) resize: BindingList,
+    pub(crate) multiplexer: LeaderBindings,
+    pub(crate) space: LeaderBindings,
+    pub(crate) resize: LeaderBindings,
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct BindingList {
-    #[serde(default)]
     pub(crate) keys: Vec<MultiplexerBinding>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct LeaderBindings {
+    pub(crate) leader: String,
+    pub(crate) keys: Vec<MultiplexerBinding>,
+}
+
+impl Default for LeaderBindings {
+    fn default() -> Self {
+        Self {
+            leader: "alt".to_owned(),
+            keys: Vec::new(),
+        }
+    }
 }
 
 impl Config {
@@ -257,14 +265,6 @@ pub(crate) struct AnsiColors {
     pub(crate) white: String,
 }
 
-/// Shell pane settings and configured key bindings.
-#[derive(Debug, Default, Deserialize)]
-pub(crate) struct MultiplexerConfig {
-    /// Key bindings for multiplexer actions.
-    #[serde(default)]
-    pub(crate) bindings: MultiplexerBindings,
-}
-
 /// Visual settings for compositor-rendered panes.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -310,30 +310,6 @@ pub(crate) enum PaneBorder {
     Double,
     /// Draw thick box-drawing characters.
     Thick,
-}
-
-/// Configured multiplexer key bindings.
-#[derive(Debug, Deserialize)]
-pub(crate) struct MultiplexerBindings {
-    /// Modifier that prefixes every multiplexer binding.
-    #[serde(default = "default_multiplexer_leader")]
-    pub(crate) leader: String,
-    /// Key to action mappings activated by the leader modifier.
-    #[serde(default)]
-    pub(crate) keys: Vec<MultiplexerBinding>,
-}
-
-fn default_multiplexer_leader() -> String {
-    "Super".to_owned()
-}
-
-impl Default for MultiplexerBindings {
-    fn default() -> Self {
-        Self {
-            leader: default_multiplexer_leader(),
-            keys: Vec::new(),
-        }
-    }
 }
 
 /// A key assigned to a multiplexer action.

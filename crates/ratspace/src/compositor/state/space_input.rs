@@ -149,7 +149,7 @@ impl State {
                             start: world,
                             original: (width, height),
                         });
-                    } else if is_header || self.leader_pressed_at.is_some() {
+                    } else if is_header || self.drag_leader_down() {
                         self.space.drag = Some(super::space::Drag::Item {
                             target,
                             changed: false,
