@@ -130,6 +130,13 @@ impl SeatHandler for State {
         set_data_device_focus(&self.display_handle, seat, client);
     }
 
+    #[cfg(feature = "tty")]
+    fn led_state_changed(&mut self, _: &Seat<Self>, leds: smithay::input::keyboard::LedState) {
+        for keyboard in &mut self.keyboards {
+            keyboard.led_update(leds.into());
+        }
+    }
+
     fn cursor_image(
         &mut self,
         _seat: &Seat<Self>,

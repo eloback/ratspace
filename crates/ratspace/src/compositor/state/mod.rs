@@ -99,6 +99,8 @@ pub(crate) struct State {
     seat_state: SeatState<State>,
     /// Wayland seat advertised to clients.
     seat: Seat<State>,
+    #[cfg(feature = "tty")]
+    keyboards: Vec<smithay::reexports::input::Device>,
     /// XDG shell global used by native Wayland application windows.
     xdg_shell_state: XdgShellState,
     layer_shell_state: WlrLayerShellState,
@@ -400,6 +402,8 @@ impl State {
             _output_manager_state: output_manager_state,
             seat_state,
             seat,
+            #[cfg(feature = "tty")]
+            keyboards: Vec::new(),
             xdg_shell_state,
             layer_shell_state,
             popups: PopupManager::default(),

@@ -161,10 +161,30 @@ impl State {
 
     /// Routes TTY keyboard events and returns a requested virtual terminal switch.
     #[cfg(feature = "tty")]
-    pub(crate) fn process_tty_input_event<I: smithay::backend::input::InputBackend>(
+    pub(crate) fn process_tty_input_event(
         &mut self,
-        event: smithay::backend::input::InputEvent<I>,
+        event: smithay::backend::input::InputEvent<
+            smithay::backend::libinput::LibinputInputBackend,
+        >,
     ) -> Option<u8> {
+        use smithay::{backend::input::InputEvent, reexports::input::DeviceCapability};
+
+        match event {
+            InputEvent::DeviceAdded { mut device }
+                if device.has_capability(DeviceCapability::Keyboard) =>
+            {
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    device.led_update(keyboard.led_state().into());
+                }
+                self.keyboards.push(device);
+                return None;
+            }
+            InputEvent::DeviceRemoved { device } => {
+                self.keyboards.retain(|keyboard| *keyboard != device);
+                return None;
+            }
+            _ => {}
+        }
         let vt_switch = self.process_input_event_inner(event, true);
         let _ = self.display_handle.flush_clients();
         vt_switch
@@ -301,13 +321,14 @@ impl State {
                 if state.exclusive_layer().is_some() {
                     return FilterResult::Forward;
                 }
+                // XKB has already applied the current layout, Shift and lock state.
                 let key_event = compositor_input::crossterm_key(sym.modified_sym()).map(|key| {
-                    let key = compositor_input::apply_caps_lock(
-                        key,
+                    let mut event = crossterm::event::KeyEvent::new(key, held);
+                    event.state.set(
+                        crossterm::event::KeyEventState::CAPS_LOCK,
                         modifiers.caps_lock,
-                        modifiers.shift,
                     );
-                    crossterm::event::KeyEvent::new(key, held)
+                    event
                 });
                 let action = (key_state == KeyState::Pressed)
                     .then(|| {

@@ -16,7 +16,9 @@ pub fn encode_key(event: KeyEvent, terminal: &Terminal) -> Option<Vec<u8>> {
         Modifiers {
             ctrl: event_modifiers.contains(KeyModifiers::CONTROL),
             alt: event_modifiers.contains(KeyModifiers::ALT),
-            shift: is_back_tab || event_modifiers.contains(KeyModifiers::SHIFT),
+            // KeyPress::new would uppercase the resolved text again on Shift+Caps Lock.
+            shift: is_back_tab
+                || (!matches!(key, Key::Char(_)) && event_modifiers.contains(KeyModifiers::SHIFT)),
         },
     );
     let mut bytes = Vec::new();
@@ -49,4 +51,20 @@ fn key_code(code: KeyCode) -> Option<(Key, bool)> {
         KeyCode::Null => (Key::Char('\0'), false),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_resolved_text_and_shifted_navigation() {
+        let terminal = Terminal::new(80, 24).unwrap();
+        let encode = |key, modifiers| encode_key(KeyEvent::new(key, modifiers), &terminal).unwrap();
+        assert_eq!(encode(KeyCode::Char('A'), KeyModifiers::NONE), b"A");
+        assert_eq!(encode(KeyCode::Char('a'), KeyModifiers::SHIFT), b"a");
+        assert_eq!(encode(KeyCode::Char('!'), KeyModifiers::SHIFT), b"!");
+        assert_eq!(encode(KeyCode::Char('C'), KeyModifiers::CONTROL), [3]);
+        assert_eq!(encode(KeyCode::Left, KeyModifiers::SHIFT), b"\x1b[1;2D");
+    }
 }

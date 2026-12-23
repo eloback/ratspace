@@ -237,25 +237,6 @@ pub(super) fn key_modifier(key: KeyCode) -> Option<KeyModifiers> {
     }
 }
 
-/// Applies Caps Lock to an ASCII letter, including Shift+Caps Lock inversion.
-pub(super) fn apply_caps_lock(key: KeyCode, caps_lock: bool, shift: bool) -> KeyCode {
-    if !caps_lock {
-        return key;
-    }
-
-    match key {
-        KeyCode::Char(character) if character.is_ascii_alphabetic() => {
-            let character = if shift {
-                character.to_ascii_lowercase()
-            } else {
-                character.to_ascii_uppercase()
-            };
-            KeyCode::Char(character)
-        }
-        key => key,
-    }
-}
-
 /// Returns the target VT for a Ctrl+Alt+F1–F12 key combination.
 pub(super) fn vt_switch_target(sym: Option<Keysym>, ctrl: bool, alt: bool) -> Option<u8> {
     if !ctrl || !alt {
