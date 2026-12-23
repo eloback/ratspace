@@ -6,4 +6,5 @@
 
 # For developers
 
+- [Build a component](component-sdk.md)
 - [API reference](protocol.md)

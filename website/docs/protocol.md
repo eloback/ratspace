@@ -180,7 +180,7 @@ Reconnect after a disconnect for a fresh snapshot. There's no replay.
 
 ## Display protocol
 
-The [component SDK](components.md#create-a-component) reads newline-delimited JSON input and
+The [component SDK](component-sdk.md) reads newline-delimited JSON input and
 tick requests on stdin. It writes binary frames to stdout in order, resetting
 on resize and sending only changed cells. Identical frames produce no output.
 

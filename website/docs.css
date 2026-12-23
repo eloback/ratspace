@@ -53,3 +53,13 @@ main h2, main h3 { margin-block: 1.5em .75em }
 }
 .home:hover { text-decoration: underline }
 @media print { .home { display: none } }
+
+.component-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  column-gap: 3rem;
+}
+.component-grid > p { grid-row: span 2 }
+.component-grid h2, .component-grid h3 { margin-top: 1.6rem }
+.component-grid img { display: block; width: 100%; aspect-ratio: 970 / 912 }
+.component-grid a:has(img) { cursor: zoom-in }
