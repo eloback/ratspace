@@ -71,7 +71,9 @@ ratspace component run worktrees
 Preview follows replacements at the same path. With no file it looks for
 `README.md`, `README`, `Cargo.toml` or `package.json` in the launch directory,
 in that order. It reads up to 512 KiB and shows at most 10,000 lines.
-Markdown headings and checklists are styled and valid JSON is indented.
+Preview uses [tui-markdown](https://docs.rs/tui-markdown/) for headings,
+emphasis, links, lists, checklists, code blocks and tables. Tables adapt to
+the pane width. Valid JSON is indented.
 Use arrows or **hjkl** to scroll, **Home** to return and **r** to reload.
 Worktrees lists existing checkouts of the current repository. **Enter**
 opens a shell there without switching branches in the original checkout.
