@@ -46,7 +46,7 @@ ratspace component run processes --pane pane-1
 | `activity` | **Alt+A** | Find blocked tasks, errors and progress reports |
 | `ports` | **Alt+P** | Inspect listening ports and active connections |
 | `processes` | Picker | See the app or shell and its descendants, state and resident memory |
-| `costs` | Picker | See reported USD and token totals by session |
+| `costs` | Picker | See session estimates, reported spend and token totals |
 | `artifacts` | Picker | Find recently changed files and open them in Preview |
 | `preview` | Picker | Follow a text, Markdown or JSON file as it changes |
 | `worktrees` | Picker | Start a new terminal tab in a Git worktree |
@@ -83,9 +83,22 @@ opens a shell there without switching branches in the original checkout.
 
 ### Costs
 
-Tools can report cumulative session totals using the CLI or
-[`cost.report`](workspace-api.md#session-costs). Ratspace does not scan
-agent history or estimate prices. Run this in the pane doing the work.
+Open Costs while Codex or Claude Code is running. It looks for local JSONL
+usage records belonging to agents in the linked panes. **Tab** includes the
+workspace. It honors `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. The component
+checks process file handles, Claude session markers and recent logs with
+matching working directories. Ambiguous directory matches are skipped.
+The component retains completed totals until you close it.
+
+**≈** marks an estimate from standard [model rates](https://models.dev/)
+and logged tokens, including cache reads. Billing discounts, subscriptions,
+long-context premiums and other provider adjustments can change actual
+charges. An unknown model shows **Unpriced** and switches the chart to
+token share. Agent transcripts stay local. The CLI ledger contains only
+explicit reports.
+
+For other tools, report cumulative session totals using the CLI or
+[`cost.report`](workspace-api.md#session-costs). Run this in the pane doing the work.
 
 ```sh
 ratspace cost report --session review --model reviewer --usd 0.34 --input-tokens 7120 --output-tokens 1184

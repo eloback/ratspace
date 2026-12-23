@@ -2305,12 +2305,14 @@ dependencies = [
  "ratspace-component",
  "raw-window-handle",
  "rustc-hash",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "smithay",
  "tempfile",
  "toml",
  "tui-markdown",
+ "tui-piechart",
  "wayland-client",
  "xcursor",
 ]
@@ -3065,6 +3067,15 @@ dependencies = [
  "pulldown-cmark",
  "ratatui-core",
  "tracing",
+]
+
+[[package]]
+name = "tui-piechart"
+version = "1.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b78d1b100368e70deebc61f7680b280ccd67669625b15e1a4e5be90e209b821"
+dependencies = [
+ "ratatui",
 ]
 
 [[package]]

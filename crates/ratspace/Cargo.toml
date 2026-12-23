@@ -36,6 +36,7 @@ ratatui.workspace = true
 ratatui-smithay.workspace = true
 ratspace-component = { version = "0.1.0", path = "../ratspace-component" }
 rustc-hash.workspace = true
+rustix = { version = "1.1.6", features = ["param"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 smithay = { workspace = true, features = [
@@ -47,6 +48,7 @@ smithay = { workspace = true, features = [
 ] }
 toml = "0.8"
 tui-markdown = { version = "0.3.15", default-features = false }
+tui-piechart = { version = "1.4.6", default-features = false }
 wayland-client = { version = "0.31", features = ["system"] }
 xcursor = { version = "0.3.11", optional = true }
 

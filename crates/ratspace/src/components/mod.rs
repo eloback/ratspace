@@ -76,7 +76,7 @@ impl Builtin {
                 worktrees::rows,
                 worktrees::open,
             ),
-            Self::Costs => monitor::run("Costs", "No session costs reported", costs::rows),
+            Self::Costs => monitor::costs(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),

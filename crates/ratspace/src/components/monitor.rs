@@ -54,6 +54,7 @@ pub(super) struct Row {
 type Rows = anyhow::Result<Vec<Row>>;
 type Load = fn(&Snapshot, Scope) -> Rows;
 enum Source {
+    Costs(super::costs::Tracker),
     Monitor(Load),
     Project {
         list: fn(&std::path::Path) -> Rows,
@@ -72,11 +73,20 @@ struct Monitor {
     selected: usize,
     offset: usize,
     visible: usize,
+    first_row: u16,
     error: Option<String>,
 }
 
 pub(super) fn run(title: &'static str, empty: &'static str, load: Load) -> anyhow::Result<()> {
     start(title, empty, Source::Monitor(load))
+}
+
+pub(super) fn costs() -> anyhow::Result<()> {
+    start(
+        "Costs",
+        "Run Codex or Claude Code to track usage",
+        Source::Costs(Default::default()),
+    )
 }
 
 pub(super) fn project(
@@ -100,6 +110,7 @@ fn start(title: &'static str, empty: &'static str, source: Source) -> anyhow::Re
         selected: 0,
         offset: 0,
         visible: 0,
+        first_row: 1,
         error: None,
     };
     monitor.refresh();
@@ -109,43 +120,40 @@ fn start(title: &'static str, empty: &'static str, source: Source) -> anyhow::Re
 
 impl Monitor {
     fn read(&mut self) -> anyhow::Result<(String, Vec<Row>)> {
-        let load = match self.source {
-            Source::Monitor(load) => load,
-            Source::Project { list, .. } => {
-                let mut dirs = vec![];
-                if self.scope == Scope::Pane {
-                    for input in workspace::inputs()? {
-                        if let Some(path) = input.cwd
-                            && !dirs.contains(&path)
-                        {
-                            dirs.push(path)
-                        }
+        if let Source::Project { list, .. } = self.source {
+            let mut dirs = vec![];
+            if self.scope == Scope::Pane {
+                for input in workspace::inputs()? {
+                    if let Some(path) = input.cwd
+                        && !dirs.contains(&path)
+                    {
+                        dirs.push(path)
                     }
                 }
-                if dirs.is_empty() {
-                    dirs.push(std::env::current_dir()?);
-                }
-                let context = if dirs.len() > 1 {
-                    format!("{} folders", dirs.len())
-                } else {
-                    dirs[0]
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .replace(char::is_control, "")
-                };
-                let mut rows = vec![];
-                let mut keys = rustc_hash::FxHashSet::default();
-                for path in dirs {
-                    rows.extend(
-                        list(&path)?
-                            .into_iter()
-                            .filter(|row| keys.insert(row.key.clone())),
-                    );
-                }
-                return Ok((context, rows));
             }
-        };
+            if dirs.is_empty() {
+                dirs.push(std::env::current_dir()?);
+            }
+            let context = if dirs.len() > 1 {
+                format!("{} folders", dirs.len())
+            } else {
+                dirs[0]
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .replace(char::is_control, "")
+            };
+            let mut rows = vec![];
+            let mut keys = rustc_hash::FxHashSet::default();
+            for path in dirs {
+                rows.extend(
+                    list(&path)?
+                        .into_iter()
+                        .filter(|row| keys.insert(row.key.clone())),
+                );
+            }
+            return Ok((context, rows));
+        }
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
         self.detached = self.scope == Scope::Workspace && workspace::inputs()?.is_empty();
         let context = match self.scope {
@@ -163,7 +171,12 @@ impl Monitor {
                     .replace(char::is_control, "")
             }
         };
-        Ok((context, load(&snapshot, self.scope)?))
+        let rows = match &mut self.source {
+            Source::Monitor(load) => load(&snapshot, self.scope)?,
+            Source::Costs(tracker) => tracker.rows(&snapshot, self.scope)?,
+            Source::Project { .. } => unreachable!(),
+        };
+        Ok((context, rows))
     }
 
     fn refresh(&mut self) -> bool {
@@ -259,7 +272,10 @@ impl Component for Monitor {
                 MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),
                 MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 => self.toggle(),
                 MouseEventKind::Down(MouseButton::Left) => {
-                    let index = self.offset + usize::from(mouse.row - 1) / 2;
+                    if mouse.row < self.first_row {
+                        return false;
+                    }
+                    let index = self.offset + usize::from(mouse.row - self.first_row) / 2;
                     if index >= self.rows.len() || index >= self.offset + self.visible {
                         return false;
                     }
@@ -324,7 +340,15 @@ impl Component for Monitor {
             }
             return;
         }
-        let count = usize::from(area.height.saturating_sub(1) / 2).max(1);
+        self.first_row = 1;
+        if let Source::Costs(tracker) = &self.source {
+            let height = tracker.chart(buf, &self.rows);
+            self.first_row += height;
+            for _ in 0..height {
+                lines.next();
+            }
+        }
+        let count = usize::from(area.height.saturating_sub(self.first_row) / 2).max(1);
         self.visible = count;
         self.offset = self
             .offset
