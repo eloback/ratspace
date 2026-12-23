@@ -4,36 +4,36 @@ use super::{PaneId, State, Target};
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::compositor) struct Handle {
     pub(in crate::compositor) pane: PaneId,
-    pub(in crate::compositor) point: (i64, i64),
+    pub(in crate::compositor) point: Point,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::compositor) struct Wire {
     pub(in crate::compositor) from: Handle,
-    pub(in crate::compositor) to: (i64, i64),
+    pub(in crate::compositor) to: Point,
     pub(in crate::compositor) target: Option<PaneId>,
     armed: bool,
+}
+
+type Point = (i64, i64);
+
+fn handles((left, top, w, h): (f64, f64, u16, u16)) -> [Point; 4] {
+    let (l, t) = (left.floor() as i64, top.floor() as i64);
+    let (r, b) = (l + i64::from(w), t + i64::from(h));
+    let (cx, cy) = ((l + r - 1).div_euclid(2), (t + b - 1).div_euclid(2));
+    [(l - 1, cy), (r, cy), (cx, t - 1), (cx, b)]
 }
 
 impl State {
     fn link_handle(&self, x: f64, y: f64) -> Option<Handle> {
         let mut nearest = None;
         let mut distance = 5.0;
+        // An app shares the position and identity of the shell underneath it.
         for item in self.space.items.iter().rev() {
-            let pane = match &item.target {
-                Target::Terminal(id) => *id,
-                Target::App(surface) => {
-                    let Some((_, id)) = self.window_panes.iter().find(|(s, _)| s == surface) else {
-                        continue;
-                    };
-                    *id
-                }
+            let Target::Terminal(pane) = item.target else {
+                continue;
             };
-            let (left, top, w, h) = self.space.geometry(item);
-            let (l, t) = (left.floor() as i64, top.floor() as i64);
-            let (r, b) = (l + i64::from(w), t + i64::from(h));
-            let (cx, cy) = ((l + r - 1).div_euclid(2), (t + b - 1).div_euclid(2));
-            for point in [(l - 1, cy), (r, cy), (cx, t - 1), (cx, b)] {
+            for point in handles(self.space.geometry(item)) {
                 let d = (point.0 as f64 + 0.5 - x)
                     .abs()
                     .max(2.0 * (point.1 as f64 + 0.5 - y).abs());
@@ -46,6 +46,27 @@ impl State {
         nearest
     }
 
+    fn link_destination(&self, from: Handle, x: f64, y: f64) -> Option<Handle> {
+        let pane = match self
+            .space
+            .at(x, y, &self.window_panes, &self.terminal_visible_panes)
+        {
+            Some(Target::Terminal(id)) => id,
+            Some(Target::App(_)) => return None,
+            None => self.link_handle(x, y)?.pane,
+        };
+        if pane == from.pane {
+            return None;
+        }
+        self.multiplexer.as_ref()?.pane(pane)?.scope()?;
+        // Snap to the closest port facing the source, keeping the draft off the contents.
+        let item = self.space.item(&Target::Terminal(pane))?;
+        let point = handles(self.space.geometry(item))
+            .into_iter()
+            .min_by_key(|&(u, v)| u.abs_diff(from.point.0) + v.abs_diff(from.point.1) * 2)?;
+        Some(Handle { pane, point })
+    }
+
     fn repaint_link(&mut self) {
         if let Err(error) = self.redraw_terminal() {
             self.stop_with_error(error);
@@ -56,24 +77,9 @@ impl State {
     pub(in crate::compositor::state) fn link_motion(&mut self, location: (f64, f64)) -> bool {
         let (x, y) = self.space_point(location);
         if let Some(mut wire) = self.space.wire {
-            wire.to = (x.floor() as i64, y.floor() as i64);
-            wire.target =
-                match self
-                    .space
-                    .at(x, y, &self.window_panes, &self.terminal_visible_panes)
-                {
-                    Some(Target::Terminal(id))
-                        if id != wire.from.pane
-                            && self
-                                .multiplexer
-                                .as_ref()
-                                .and_then(|m| m.pane(id))
-                                .is_some_and(|p| p.scope().is_some()) =>
-                    {
-                        Some(id)
-                    }
-                    _ => None,
-                };
+            let dest = self.link_destination(wire.from, x, y);
+            wire.target = dest.map(|h| h.pane);
+            wire.to = dest.map_or((x.floor() as i64, y.floor() as i64), |h| h.point);
             if self.space.wire != Some(wire) {
                 self.space.wire = Some(wire);
                 self.repaint_link();
@@ -95,9 +101,9 @@ impl State {
         pressed: bool,
     ) -> bool {
         let (x, y) = self.space_point(location);
-        if self.space.wire.is_some() {
-            self.link_motion(location);
-            let mut wire = self.space.wire.take().unwrap();
+        if let Some(mut wire) = self.space.wire.take() {
+            wire.target = self.link_destination(wire.from, x, y).map(|h| h.pane);
+            wire.to = (x.floor() as i64, y.floor() as i64);
             if left {
                 if let Some(id) = wire.target {
                     let connected = self
@@ -130,6 +136,7 @@ impl State {
         if !left || !pressed {
             return false;
         }
+        self.space.handle = None;
         let Some(from) = self.link_handle(x, y) else {
             return false;
         };
@@ -144,7 +151,6 @@ impl State {
             return false;
         }
         self.cancel_space_camera();
-        self.space.handle = None;
         self.space.last_blank_click = None;
         self.space.wire = Some(Wire {
             from,
@@ -163,5 +169,17 @@ impl State {
         }
         self.repaint_link();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn handles_stay_outside_even_and_negative_cell_bounds() {
+        assert_eq!(
+            handles((-3.5, -1.2, 4, 3)),
+            [(-5, -1), (0, -1), (-3, -3), (-3, 1)]
+        );
     }
 }
