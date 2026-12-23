@@ -27,6 +27,13 @@ from either pane to close that instance.
 | --- | --- | --- |
 | **Alt+E** | `explorer` | Browse project files and Git changes |
 | **Alt+A** | `activity` | Find blocked tasks, errors and progress reports |
+| **Alt+P** | `ports` | Inspect listening ports and active connections |
+
+Activity and Ports open on the source pane by default. Press **Tab** or
+click the header to switch between that pane and the whole workspace.
+Use **↑/↓**, **j/k** or the scroll wheel to select a row. Press **Enter**
+or click a row to jump to its owner. Both lists refresh about every two
+seconds while visible. Press **r** to refresh immediately.
 
 ### Explore a project
 
@@ -72,11 +79,27 @@ appear here. To try it from a Ratspace shell, run the following commands.
 "$RATSPACE_BIN" component run activity
 ```
 
-Press **Tab** or click the header to switch between the source pane and
-the whole workspace. Use **↑/↓**, **j/k** or the scroll wheel to select a
-row. Press **Enter** or click a row to focus its pane or visible app.
-The list refreshes about every two seconds while visible. Press **r** to
-refresh immediately. Use `--scope workspace` to open the full list directly.
+### Ports
+
+Focus Firefox and press **Alt+P** to see sockets owned by its Wayland client
+and worker processes. A separate service running in the shell behind Firefox
+stays out of this view. If the shell itself is visible, Ports follows its
+process tree instead. The workspace view includes both apps and shells across
+all tabs in this Ratspace instance.
+
+Each row starts with the local port. The second line shows the listening or
+bound address, or the peer address for a connection. Ports reads Linux
+`/proc` data for TCP and UDP over IPv4 and IPv6. It cannot reliably separate
+browser tabs or windows sharing a process. Permissions, detached processes
+and separate network namespaces can limit what appears.
+
+To open either monitor from the CLI, choose the source with `--pane` or
+start in the workspace view with `--scope workspace`.
+
+```sh
+ratspace component run ports --pane pane-1
+ratspace component run activity --scope workspace
+```
 
 ## Create a component
 

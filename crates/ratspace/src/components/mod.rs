@@ -2,6 +2,7 @@
 mod activity;
 mod explorer;
 mod monitor;
+mod ports;
 
 use clap::ValueEnum;
 use ratspace_component::workspace::Scope;
@@ -16,6 +17,7 @@ pub(crate) struct Launch<'a> {
 pub(crate) enum Builtin {
     Explorer,
     Activity,
+    Ports,
 }
 
 impl Builtin {
@@ -27,6 +29,7 @@ impl Builtin {
         match self {
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),
+            Self::Ports => monitor::run("Ports", "No open TCP or UDP sockets", ports::rows),
         }
     }
 }

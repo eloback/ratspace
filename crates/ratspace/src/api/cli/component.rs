@@ -12,7 +12,7 @@ use std::{
 pub(crate) enum ComponentCommand {
     /// Build and open a project or executable. Repeating the command reloads its pane.
     Run {
-        /// Cargo project directory, Cargo.toml, built executable, or built-in name (explorer, activity).
+        /// Cargo project directory, Cargo.toml, built executable, or built-in name (explorer, activity, ports).
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Choose a binary in projects with several targets.

@@ -20,12 +20,14 @@ pub(super) struct Snapshot {
 #[derive(Deserialize)]
 pub(super) struct Pane {
     pub id: String,
+    pub pid: Option<u32>,
     pub statuses: Vec<Report>,
 }
 
 #[derive(Deserialize)]
 pub(super) struct App {
     pub id: String,
+    pub pid: Option<u32>,
     pub pane: Option<String>,
     pub app_id: Option<String>,
     pub frontmost: bool,

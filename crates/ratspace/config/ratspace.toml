@@ -35,6 +35,7 @@ keys = [
   { key = "n", action = "NewPane" },
   { key = "e", action = "ToggleComponent", component = "explorer" },
   { key = "a", action = "ToggleComponent", component = "activity" },
+  { key = "p", action = "ToggleComponent", component = "ports" },
   { key = "q", action = "ClosePane" },
   { key = "w", action = "CloseWindow" },
   { key = "t", action = "NewTab" },

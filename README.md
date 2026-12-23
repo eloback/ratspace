@@ -22,7 +22,10 @@ cargo run --features tty -- --tty
 
 ## Components
 
-Press **Alt+E** to [browse the focused pane’s project and review Git diffs](docs/components.md#explore-a-project).
+Use **Alt+E** to [browse files and Git diffs](docs/components.md#explore-a-project),
+**Alt+A** to [check activity](docs/components.md#activity), or **Alt+P** to
+[inspect ports and connections](docs/components.md#ports). Press **Tab** in
+Activity or Ports to switch between the source pane and the whole workspace.
 
 [Build your own Ratatui pane](docs/components.md#create-a-component) and open it
 in a running Ratspace session.
