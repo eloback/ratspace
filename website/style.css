@@ -62,7 +62,8 @@ h1, h2 { font-weight: 650; letter-spacing: -.062em; text-wrap: balance; line-hei
 h1 { margin-block: 24px; font-size: clamp(45px, 4.77vw, 71px) }
 em { color: var(--gold); font-style: normal }
 h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
-.lede { max-width: 25em; font-size: clamp(17px, 1.4vw, 20px) }
+.lede { font-size: clamp(14px, 1.4vw, 20px); text-wrap: balance }
+.lede span { display: block }
 .links { margin-top: 28px; gap: 26px }
 .button {
   gap: 11px;
@@ -180,7 +181,7 @@ dialog form { position: absolute; top: 10px; right: 10px }
   .intro { text-align: center }
   h1 { font-size: clamp(36px, 8.6vw, 70px) }
   .links { justify-content: center }
-  .lede { max-width: 32em; margin: auto }
+  .lede { font-size: clamp(16px, 2.3vw, 19px); margin: auto }
   .demo { max-width: 660px; margin-inline: auto }
   .workflows { grid-template-columns: 1fr; gap: 30px; max-width: 690px }
   .workflows figure { grid-area: auto }
