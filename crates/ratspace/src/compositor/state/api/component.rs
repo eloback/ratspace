@@ -175,7 +175,11 @@ impl State {
             self.api
                 .record(source.unwrap_or(id), "Component opened", name);
             self.shell_key_repeat = None;
+            let visible = self.space.visible && self.space_pane_in_view(id);
             self.api_focus_target(id, None)?;
+            if visible {
+                self.cancel_space_camera();
+            }
             id
         } else {
             if active != target {
@@ -201,7 +205,10 @@ impl State {
             if self.space.visible {
                 self.sync_space_layout();
                 self.update_space_placements(true)?;
-                self.api_focus_target(id, None)?;
+                let target = super::Target::Terminal(id);
+                self.space.selected = Some(target.clone());
+                self.space_focus(Some(target));
+                self.request_redraw();
             }
             id
         };

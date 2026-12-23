@@ -515,17 +515,18 @@ impl State {
             SplitAxis::LeftRight => active_area.width,
             SplitAxis::TopBottom => active_area.height,
         };
-        if dimension < 2 {
+        if !self.space.visible && dimension < 2 {
             return Ok(());
         }
 
         let (existing_pane_area, new_pane_area) = axis.divide(active_area);
         let existing_content_area = self.pane_style.inner_area(existing_pane_area);
         let new_content_area = self.pane_style.inner_area(new_pane_area);
-        if existing_content_area.width == 0
-            || existing_content_area.height == 0
-            || new_content_area.width == 0
-            || new_content_area.height == 0
+        if !self.space.visible
+            && (existing_content_area.width == 0
+                || existing_content_area.height == 0
+                || new_content_area.width == 0
+                || new_content_area.height == 0)
         {
             return Ok(());
         }
@@ -545,8 +546,8 @@ impl State {
             )?
         } else {
             Pane::new(
-                new_content_area.width,
-                new_content_area.height,
+                new_content_area.width.max(1),
+                new_content_area.height.max(1),
                 &self.socket_name,
                 &self.environment,
                 id,
@@ -557,6 +558,13 @@ impl State {
             .as_mut()
             .and_then(|multiplexer| multiplexer.split_active(pane, axis))
             .context("split active pane")?;
+        if self.space.visible {
+            self.cancel_space_camera();
+            self.space.pending_split = Some((active_id, id));
+            for item in &mut self.space.items {
+                item.moved = true;
+            }
+        }
         if let Some(launch) = component {
             self.api.record(active_id, "Component opened", launch.name);
         } else {

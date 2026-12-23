@@ -98,7 +98,7 @@ impl State {
                 .font_size();
             self.space.mux_font_size = font;
             let view_bounds = active_bounds.unwrap_or(bounds);
-            let (center, size) = if fit_tab {
+            let (mut center, size) = if fit_tab {
                 (
                     ((bounds.0 + bounds.2) / 2., (bounds.1 + bounds.3) / 2.),
                     self.fit_space_bounds(bounds, font)?,
@@ -119,6 +119,20 @@ impl State {
                 .unwrap()
                 .set_space_font_size(size)?;
             let (space_cols, space_rows) = self.terminal_size();
+            // A saved camera can now point at an empty patch after a split,
+            // closed tab, output resize or a long pan away from all panes.
+            if !fit_tab && self.space.saved_camera.is_some() {
+                let (x, y, r, b) = view_bounds;
+                let visible_w = (r.min(center.0 + f64::from(space_cols) / 2.)
+                    - x.max(center.0 - f64::from(space_cols) / 2.))
+                .max(0.);
+                let visible_h = (b.min(center.1 + f64::from(space_rows) / 2.)
+                    - y.max(center.1 - f64::from(space_rows) / 2.))
+                .max(0.);
+                if visible_w < (r - x).min(8.) || visible_h < (b - y).min(4.) {
+                    center = ((x + r) * 0.5, (y + b) * 0.5);
+                }
+            }
             let sx = f64::from(space_cols) / f64::from(mux_cols.max(1));
             let sy = f64::from(space_rows) / f64::from(mux_rows.max(1));
             self.space.items.clear();

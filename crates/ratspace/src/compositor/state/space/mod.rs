@@ -115,6 +115,7 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) visible: bool,
     pub(in crate::compositor) transition: Option<(Instant, bool)>,
     pub(super) layout_dirty: bool,
+    pub(super) pending_split: Option<(PaneId, PaneId)>,
     pub(super) camera_animation: Option<CameraAnimation>,
     pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,
     pub(super) terminal_entrances: FxHashMap<PaneId, Instant>,
