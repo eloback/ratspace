@@ -14,6 +14,8 @@ https://github.com/user-attachments/assets/17322a24-44d2-4594-90d7-ee144d222495
 
 I'm building Ratspace live on [YouTube](https://www.youtube.com/@orhundev) and [Twitch](https://www.twitch.tv/orhundev).
 
+If you like Ratspace, consider [sponsoring its development on GitHub](https://github.com/sponsors/orhun). 🧀
+
 ## License
 
 Ratspace is licensed under either the [MIT license](LICENSE-MIT) or the
