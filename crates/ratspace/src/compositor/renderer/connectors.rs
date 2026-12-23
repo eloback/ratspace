@@ -65,6 +65,15 @@ impl Port {
             match self.mark {
                 Mark::Join(stroke) => cell.merge_symbol(stroke, MergeStrategy::Fuzzy),
                 Mark::Arrow(arrow) => {
+                    cell.merge_symbol(
+                        match arrow {
+                            "▸" => "╴",
+                            "◂" => "╶",
+                            "▾" => "╵",
+                            _ => "╷",
+                        },
+                        MergeStrategy::Fuzzy,
+                    );
                     // Overstrike the line in a single cell, even where routes coincide.
                     let Some(stroke @ '─'..='╿') = cell.symbol().chars().next() else {
                         cell.set_symbol(arrow);
@@ -86,7 +95,11 @@ fn middle(start: i64, end: i64) -> i64 {
 
 /// Route along the larger gap, accounting for tall terminal cells. Transpose
 /// vertical links so both orientations share one left-to-right routing rule.
-fn route(mut a: Bounds, mut b: Bounds, canvas: Option<(&mut Buffer, Color)>) -> Option<[Port; 2]> {
+fn route(
+    mut a: Bounds,
+    mut b: Bounds,
+    canvas: Option<(&mut Buffer, Color, bool)>,
+) -> Option<[Port; 2]> {
     let dx = (a.left - b.right).max(b.left - a.right);
     let dy = (a.top - b.bottom).max(b.top - a.bottom);
     if dx <= 0 && dy <= 0 {
@@ -123,18 +136,18 @@ fn route(mut a: Bounds, mut b: Bounds, canvas: Option<(&mut Buffer, Color)>) -> 
         let y = middle(top, bottom);
         (y, y)
     } else {
-        let (cells, color) = canvas?;
+        let (cells, color, framed) = canvas?;
         let y1 = middle(a.top, a.bottom);
         let y2 = middle(b.top, b.bottom);
         draw_step(cells, color, vertical, (start, y1), (end, y2));
-        // Use the last straight cell in Space, keeping even borderless panes
-        // directional. If the last cell is a bend, use the frame instead.
+        // A framed arrow belongs on the destination border itself. Only
+        // borderless panes need a marker in the gap to protect their content.
         let (u, v) = if reversed {
             (start + 1, y1)
         } else {
             (end - 1, y2)
         };
-        inline = y1 == y2 || u != middle(start, end);
+        inline = !framed && (y1 == y2 || u != middle(start, end));
         if inline {
             port(u, v, Mark::Arrow(arrow)).join(cells);
         }
@@ -227,6 +240,7 @@ pub(super) fn draw_space(
     mux: &Multiplexer,
     hidden: &[PaneId],
     ui: &UiPalette,
+    framed: bool,
     now: Instant,
 ) -> Ports {
     let bounds = |item: &SpaceItem| {
@@ -259,7 +273,7 @@ pub(super) fn draw_space(
             let [r, g, b] = ui.star_medium;
             Color::Rgb(r, g, b)
         };
-        if let Some([a, b]) = route(bounds(parent), bounds(item), Some((cells, color))) {
+        if let Some([a, b]) = route(bounds(parent), bounds(item), Some((cells, color, framed))) {
             ports.0.extend([(source, a), (id, b)]);
         }
     }
@@ -305,7 +319,7 @@ mod tests {
         assert_eq!((right.x, left.x), (4, 3));
         right.join(&mut cells);
         left.join(&mut cells);
-        assert_eq!(cells[(3, 2)].symbol(), "│◂");
+        assert_eq!(cells[(3, 2)].symbol(), "├◂");
         assert_eq!(cells[(4, 2)].symbol(), "┤");
         assert!(route(a, Bounds::new(4, 3, 3, 3), None).is_none());
         assert!(route(a, Bounds::new(5, 0, 3, 3), None).is_none());
@@ -324,7 +338,7 @@ mod tests {
             let ports = route(
                 center,
                 Bounds::new(x, y, 3, 3),
-                Some((&mut cells, Color::Gray)),
+                Some((&mut cells, Color::Gray, false)),
             )
             .unwrap();
             for port in ports {
@@ -337,18 +351,32 @@ mod tests {
     }
 
     #[test]
+    fn framed_arrow_ends_on_destination_without_a_trailing_stroke() {
+        let mut cells = Buffer::with_lines(["         ", "  │   │  ", "         "]);
+        let [_, tip] = route(
+            Bounds::new(0, 0, 3, 3),
+            Bounds::new(6, 0, 3, 3),
+            Some((&mut cells, Color::Gray, true)),
+        )
+        .unwrap();
+        tip.join(&mut cells);
+        assert_eq!(cells[(5, 1)].symbol(), "─");
+        assert_eq!(cells[(6, 1)].symbol(), "┤▸");
+    }
+
+    #[test]
     fn step_tracks_pane_centers_in_both_orientations() {
         let mut cells = Buffer::empty(Rect::new(0, 0, 9, 9));
         let a = Bounds::new(0, 0, 3, 3);
         let b = Bounds::new(6, 2, 3, 3);
-        route(a, b, Some((&mut cells, Color::Reset))).unwrap();
+        route(a, b, Some((&mut cells, Color::Reset, false))).unwrap();
         assert_eq!(cells[(3, 1)].symbol(), "─");
         assert_eq!(cells[(4, 1)].symbol(), "╮");
         assert_eq!(cells[(4, 2)].symbol(), "│");
         assert_eq!(cells[(4, 3)].symbol(), "╰");
         assert_eq!(cells[(5, 3)].symbol(), "─▸");
         cells.reset();
-        route(b.transpose(), a, Some((&mut cells, Color::Reset))).unwrap();
+        route(b.transpose(), a, Some((&mut cells, Color::Reset, false))).unwrap();
         assert_eq!(cells[(1, 3)].symbol(), "│▴");
         assert_eq!(cells[(1, 4)].symbol(), "╰");
         assert_eq!(cells[(2, 4)].symbol(), "─");
@@ -361,11 +389,11 @@ mod tests {
         let mut cells = Buffer::with_lines(["   ", " ✦ ", "   "]);
         let a = Bounds::new(-1_000_000_000, 0, 3, 3);
         let b = Bounds::new(1_000_000_000, 0, 3, 3);
-        route(a, b, Some((&mut cells, Color::Gray))).unwrap();
+        route(a, b, Some((&mut cells, Color::Gray, false))).unwrap();
         route(
             a.transpose(),
             b.transpose(),
-            Some((&mut cells, Color::Gray)),
+            Some((&mut cells, Color::Gray, false)),
         )
         .unwrap();
         assert_eq!(cells[(0, 1)].symbol(), "─");
@@ -379,7 +407,7 @@ mod tests {
         let mut cells = Buffer::empty(Rect::new(0, 0, 8, 8));
         let a = Bounds::new(1, 1, 4, 4);
         let b = Bounds::new(3, 2, 3, 3);
-        assert!(route(a, b, Some((&mut cells, Color::Gray))).is_none());
+        assert!(route(a, b, Some((&mut cells, Color::Gray, false))).is_none());
         assert_eq!(cells, Buffer::empty(cells.area));
     }
 }

@@ -469,7 +469,15 @@ impl TerminalRenderer {
             self.ui.twinkle_strength,
         );
         let now = std::time::Instant::now();
-        let ports = connectors::draw_space(&mut self.cells, space, mux, hidden, &self.ui, now);
+        let ports = connectors::draw_space(
+            &mut self.cells,
+            space,
+            mux,
+            hidden,
+            &self.ui,
+            self.pane_style.space_frame(false).is_some(),
+            now,
+        );
         let mut cursor = None;
         for item in &space.items {
             let Target::Terminal(id) = &item.target else {
