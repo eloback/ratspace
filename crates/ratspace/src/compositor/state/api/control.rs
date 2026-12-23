@@ -101,8 +101,15 @@ impl State {
                 Some("multiplexer") => false,
                 _ => return Err(RpcError::invalid("expected space or multiplexer")),
             };
+            let fit = match req.params.get("fit") {
+                None | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) if space => true,
+                _ => return Err(RpcError::invalid("fit requires Space mode and a boolean")),
+            };
             if self.space.visible != space {
-                self.toggle_space()?;
+                self.toggle_space(fit)?;
+            } else if fit {
+                self.reset_space_camera(true)?;
             }
             return Ok(json!({"mode":req.params["mode"]}));
         }

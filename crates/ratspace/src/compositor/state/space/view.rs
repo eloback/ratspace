@@ -7,7 +7,7 @@ use super::super::State;
 use super::{SpaceItem, Target, spaced_tabs, tab_grid_position};
 
 impl State {
-    pub(in crate::compositor::state) fn toggle_space(&mut self) -> Result<()> {
+    pub(in crate::compositor::state) fn toggle_space(&mut self, fit_tab: bool) -> Result<()> {
         if self.space.transition.is_some() {
             return Ok(());
         }
@@ -98,7 +98,12 @@ impl State {
                 .font_size();
             self.space.mux_font_size = font;
             let view_bounds = active_bounds.unwrap_or(bounds);
-            let (center, size) = if let Some(saved) = self.space.saved_camera {
+            let (center, size) = if fit_tab {
+                (
+                    ((bounds.0 + bounds.2) / 2., (bounds.1 + bounds.3) / 2.),
+                    self.fit_space_bounds(bounds, font)?,
+                )
+            } else if let Some(saved) = self.space.saved_camera {
                 saved
             } else {
                 (

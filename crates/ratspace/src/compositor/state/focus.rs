@@ -450,7 +450,7 @@ impl State {
             Some(MultiplexerAction::Copy) => self.copy_selection(),
             Some(MultiplexerAction::Paste) => self.paste_selection(),
             Some(MultiplexerAction::ToggleSpace) => {
-                if let Err(error) = self.toggle_space() {
+                if let Err(error) = self.toggle_space(false) {
                     self.stop_with_error(error.context("switch space"));
                 }
             }
@@ -511,7 +511,7 @@ impl State {
             }
             Some(MultiplexerAction::ResetView) => {
                 if self.space.visible
-                    && let Err(error) = self.reset_space_camera()
+                    && let Err(error) = self.reset_space_camera(false)
                 {
                     self.stop_with_error(error.context("reset space camera"));
                 }

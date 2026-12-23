@@ -57,7 +57,7 @@ impl State {
             .max(font * 0.75))
     }
 
-    pub(in crate::compositor::state) fn reset_space_camera(&mut self) -> Result<()> {
+    pub(in crate::compositor::state) fn reset_space_camera(&mut self, fit_tab: bool) -> Result<()> {
         if self.space.transition.is_some() {
             return Ok(());
         }
@@ -84,14 +84,24 @@ impl State {
             .as_ref()
             .context("renderer unavailable")?
             .font_size();
-        let font = self.space_default_font(bounds, pane, self.space.mux_font_size)?;
+        let (target, font) = if fit_tab {
+            (
+                bounds,
+                self.fit_space_bounds(bounds, self.space.mux_font_size)?,
+            )
+        } else {
+            (
+                pane,
+                self.space_default_font(bounds, pane, self.space.mux_font_size)?,
+            )
+        };
         self.terminal_renderer
             .as_mut()
             .unwrap()
             .set_space_font_size(old_font)?;
         self.space.pending_zoom = 0.0;
         self.space.app_resize_deferred = false;
-        self.animate_space_camera(pane, font);
+        self.animate_space_camera(target, font);
         Ok(())
     }
 

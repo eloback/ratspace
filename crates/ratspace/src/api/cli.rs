@@ -74,6 +74,9 @@ pub(crate) enum Command {
     Mode {
         #[arg(value_parser=["space","multiplexer"])]
         mode: String,
+        /// Center the active tab and fit all of its panes in Space.
+        #[arg(long)]
+        fit: bool,
     },
     /// Create, launch and inspect native Ratatui panes.
     #[command(
@@ -210,8 +213,8 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             ("pane.wait".into(), Some(id))
         }
         Command::Close { id } => ("pane.close".into(), Some(id)),
-        Command::Mode { mode } => {
-            params = json!({"mode":mode});
+        Command::Mode { mode, fit } => {
+            params = json!({"mode":mode,"fit":fit});
             ("workspace.mode".into(), None)
         }
 
