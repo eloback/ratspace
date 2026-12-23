@@ -17,19 +17,19 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
   const steps = [
-    ['terminal', 2000, '', 'Start a dev server'],
-    ['split', 1800, 'Alt + N', 'Split the terminal'],
-    ['space', 1000, 'Alt + Space', 'Switch to Space'],
-    ['browser', 1100, '', 'Open Firefox in its pane'],
-    ['explore', 1350, 'Alt + E', 'Browse the project'],
-    ['preview', 1250, 'P', 'Preview the selected file'],
-    ['arrange', 1100, '', 'Arrange the panes'],
-    ['agent', 1900, 'Alt + T', 'Ask Codex to add a moon'],
-    ['costs', 1550, 'Alt + C', 'Follow the session cost'],
-    ['tested', 1450, '', 'Codex runs the tests'],
-    ['return', 1650, 'Alt + 1', 'See the moon in Firefox'],
-    ['overview', 1400, 'Alt + F', 'See both tabs in Space'],
-    ['play', 0, '', 'Drag panes or pick a tab.']
+    ['terminal', 2000, 'Start a dev server'],
+    ['split', 1800, 'Split the terminal'],
+    ['space', 1000, 'Switch to Space'],
+    ['browser', 1100, 'Open Firefox in its pane'],
+    ['explore', 1350, 'Browse the project'],
+    ['preview', 1250, 'Preview the selected file'],
+    ['arrange', 1100, 'Arrange the panes'],
+    ['agent', 1900, 'Ask Codex to add a moon'],
+    ['costs', 1550, 'Follow the session cost'],
+    ['tested', 1450, 'Codex runs the tests'],
+    ['return', 1650, 'See the moon in Firefox'],
+    ['overview', 1400, 'See both tabs in Space'],
+    ['play', 0, 'Drag panes or pick a tab.']
   ]
   const end = steps.length - 1
   const startsAt = name => steps.findIndex(([stage]) => stage === name)
@@ -44,7 +44,7 @@
   function showBrowser(show) {
     client.classList.toggle('show-app', show)
     const button = client.querySelector('button')
-    button.title = (show ? 'Reveal terminal' : 'Show Firefox') + ' · Alt + Enter'
+    button.title = show ? 'Reveal terminal' : 'Show Firefox'
     button.setAttribute('aria-label', button.title)
   }
 
@@ -81,12 +81,12 @@
     const tiled = desktop.classList.toggle('tiled')
     desktop.querySelector('.view-name').textContent = tiled ? 'Multiplexer' : 'Space'
     view.textContent = tiled ? 'Enter Space' : 'Tile panes'
-    hint.textContent = tiled ? 'Switch tabs below.' : steps[end][3]
+    hint.textContent = tiled ? 'Pick a tab to switch workspaces.' : steps[end][2]
     showTabs()
   }
 
   function advance(index) {
-    const [stage, duration, key, label] = steps[index]
+    const [stage, duration, label] = steps[index]
     const ready = index === end
     step = index
     desktop.dataset.stage = stage
@@ -108,11 +108,6 @@
     view.hidden = !ready
     action.textContent = ready ? 'Replay ↻' : 'Try it ↗'
     hint.textContent = label
-    if (key) {
-      const shortcut = document.createElement('kbd')
-      shortcut.textContent = key
-      hint.prepend(shortcut)
-    }
     showTabs()
     remaining = duration
     schedule()

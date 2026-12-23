@@ -46,12 +46,13 @@
         <div class="links">
           <a class="button" href="https://github.com/orhun/ratspace">
             <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.54-.17.54-.39v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.6 7.6 0 0 1 8 3.86a7.6 7.6 0 0 1 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.07-1.88 3.75-3.66 3.95.29.25.54.73.54 1.48v2.19c0 .22.14.47.55.39A8 8 0 0 0 8 0Z"/></svg>
-            View on GitHub
+            Get it on GitHub
           </a>
           <a href="#architecture">Inside Ratspace <span aria-hidden="true">↓</span></a>
         </div>
       </div>
       <div class="demo" role="group" aria-label="Interactive Ratspace desktop demo">
+        <div class="demo-hint"></div>
         <div class="desktop" data-stage="waiting" inert>
           <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
             <use href="architecture/desktop.svg#skyline"/>
@@ -86,7 +87,7 @@
                 <div class="prompt"><b>❯</b> <span>firefox localhost:5173</span></div>
                 <i class="caret"></i>
               </div>
-              <button type="button" class="window-switch" aria-label="Reveal Firefox’s terminal" title="Reveal terminal · Alt + Enter">
+              <button type="button" class="window-switch" aria-label="Reveal Firefox’s terminal" title="Reveal terminal">
                 <svg viewBox="506 44 352 226" preserveAspectRatio="none" aria-hidden="true">
                   <use href="architecture/desktop.svg#browser"/>
                   <g class="moon" transform="translate(610 149)">
@@ -136,12 +137,11 @@
           <div class="deck-bar" role="group" aria-label="Demo tabs">
             <button type="button" aria-controls="orbit" aria-pressed="true">1 Orbit</button>
             <button type="button" aria-controls="codex" aria-pressed="false" hidden>2 Codex</button>
-            <button type="button" class="all-panes" aria-pressed="false" title="Show all panes · Alt + F" hidden>All panes</button>
+            <button type="button" class="all-panes" aria-pressed="false" title="Show all panes" hidden>All panes</button>
             <span class="view-name">Terminal</span><span>87% &nbsp; 18:42</span>
           </div>
         </div>
         <div class="demo-controls">
-          <span class="demo-hint"></span>
           <button type="button" class="view-switch" hidden>Tile panes</button>
           <button type="button" class="demo-action">Try it ↗</button>
         </div>

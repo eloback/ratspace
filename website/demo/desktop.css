@@ -135,11 +135,13 @@
 .desktop.tiled .costs { --x: 50% }
 .desktop.tiled .cables { display: none }
 .demo-controls {
-  display: flex; align-items: center; gap: 12px; margin-top: 12px; min-height: 40px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; min-height: 40px;
   font-size: clamp(14px, 2.35cqw, 16px); line-height: 1.35;
 }
-.demo-hint { color: var(--dim); margin-right: auto }
-.demo-hint kbd { font: .9em var(--mono); margin-right: .8em; color: var(--gold) }
+.demo-hint {
+  color: var(--dim); font-size: clamp(13px, 2.4cqw, 16px); text-align: center;
+  min-height: 1.6em; margin-bottom: 10px;
+}
 .demo-controls button { white-space: nowrap; padding: 8px 4px; font-weight: 600 }
 .demo-controls .demo-action { color: #a2ceff }
 .demo-controls .demo-action:hover { color: var(--gold) }
@@ -153,6 +155,5 @@
   .desktop .strip { padding-block: .4em }
   .desktop .client.show-app .strip { min-height: 19px }
   .demo-controls { gap: 7px; font-size: 13px; margin-top: 7px }
-  .demo-hint kbd { display: block }
 }
-@media (scripting: none) { .desktop, .demo-controls { display: none } }
+@media (scripting: none) { .desktop, .demo-controls, .demo-hint { display: none } }
