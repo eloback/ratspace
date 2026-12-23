@@ -15,6 +15,7 @@ use smithay::reexports::calloop::{EventLoop, channel};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::Instant;
 
+mod component;
 mod events;
 mod snapshot;
 
@@ -47,6 +48,10 @@ impl State {
     ) -> Result<()> {
         let (sender, receiver) = channel::channel();
         let server = Server::start(event_loop, sender)?;
+        if let Some(binary) = std::env::current_exe()?.to_str() {
+            self.environment
+                .insert("RATSPACE_BIN".into(), binary.to_owned());
+        }
         self.environment.insert(
             "RATSPACE_SOCKET".into(),
             server
@@ -89,7 +94,7 @@ impl State {
     fn api_request(&mut self, request: &Request) -> Result<Value, RpcError> {
         if matches!(
             request.method.as_str(),
-            "tab.focus" | "pane.focus" | "app.focus"
+            "tab.focus" | "pane.focus" | "app.focus" | "component.open"
         ) && (self.layer_focus.is_some()
             || self.resize_mode
             || self.resize_drag.is_some()
@@ -118,6 +123,8 @@ impl State {
                 {"method":"tab.focus", "description":"Focus a tab"},
                 {"method":"pane.list", "description":"List panes"},
                 {"method":"pane.get", "description":"Inspect a pane"},
+                {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
+                {"method":"component.open", "description":"Open or reload a component beside a pane"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
                 {"method":"app.list", "description":"List graphical apps"},
@@ -171,6 +178,8 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
+            "component.open" => self.api_open_component(request),
+            "component.get" => self.api_get_component(request),
             "pane.status" => self.api_report_status(request),
             "pane.focus" => {
                 let pane = PaneId::from_external(request.numeric_id("pane")?)

@@ -31,55 +31,81 @@ read-only and limited to 512 KiB. No editor or shell is started.
 
 ## Create a component
 
-You can build and preview a component without starting Ratspace. From the
-Ratspace checkout, run
+Run these commands in a Ratspace shell. `RATSPACE_BIN` points to the running
+build's CLI, including when you started the desktop with `cargo run`.
 
 ```sh
-cargo run -- component new ../my-panel
-cd ../my-panel
-cargo run
+"$RATSPACE_BIN" component new my-panel
+"$RATSPACE_BIN" component run my-panel
 ```
 
-With `ratspace` on your PATH, use `ratspace component new my-panel` from any
-directory. This creates a standalone Cargo project from the
-[counter example](../crates/ratspace-component/examples/counter.rs).
-It refuses to overwrite an existing directory.
+The first command creates a standalone Cargo project from the
+[counter example](../crates/ratspace-component/examples/counter.rs). It refuses
+to overwrite an existing directory. The second builds the project and opens a
+native pane. Click or press **Enter** to increment the counter.
 
-Click or press **Enter** to increment the counter. Resize the terminal to
-test your layout. **Ctrl+C** exits the preview. Edit `src/main.rs` and run
-`cargo run` again. The preview uses the same component, input handler and
-timer as the native pane. Only the preview reserves Ctrl+C.
+Edit `my-panel/src/main.rs` and repeat the run command. Ratspace replaces the
+process in the same pane, preserving its ID and layout while resetting the
+component's in-memory state. A failed build leaves the current pane running.
+**Alt+Q** closes the focused pane.
 
-The SDK is still unpublished. The generated `Cargo.toml` uses the local SDK
-path. If the original checkout has moved, pass
-`--sdk /path/to/ratspace/crates/ratspace-component` when creating the project.
-When sharing the source, tell collaborators to point this dependency at their
-own checkout. People using a prebuilt executable don't need the SDK.
+- Inside the project, `ratspace component run` defaults to the current directory.
+  A manifest path or a prebuilt executable works too. Use `--bin NAME` for a
+  Cargo project with multiple binaries. The name `explorer` opens the built-in
+  browser. Use `./explorer` for a local project with that name.
+- The component starts in the source pane's working directory. Use
+  `--pane pane-1` to choose a different source. By default the CLI uses
+  `RATSPACE_PANE` inside Ratspace, or the active pane when connecting externally.
+- Without a running desktop, use `cargo run -- component new ../my-panel`
+  from the Ratspace checkout. Then `cd ../my-panel` and `cargo run` for a
+  terminal preview. Only the preview reserves **Ctrl+C** to exit.
+- The SDK is unpublished. The generated manifest points at a local SDK
+  checkout. Pass `--sdk /path/to/ratspace/crates/ratspace-component` to
+  `component new` if it moved. Share that dependency path with collaborators
+  or distribute a prebuilt binary.
 
-## Open it as a native pane
+## Give an agent a task
 
-From the generated project, build the binary and get its absolute path.
+For example, ask an agent running in a Ratspace shell to do the following.
+
+> Build a Ratspace component called git-summary that shows the current branch
+> and changed file count. Use "$RATSPACE_BIN" component new git-summary, edit
+> its src/main.rs, then use "$RATSPACE_BIN" component run git-summary --json.
+> Verify the displayed text with component inspect and report the pane ID.
+
+`run --json` writes build diagnostics to stderr and prints a receipt on stdout
+after the new process draws its first frame. The CLI waits up to five seconds
+after launch. A timeout can leave a slow component running.
+
+```json
+{"id":"pane-2","pid":1234,"component":"/path/to/git-summary","source_pane":"pane-1","ready":true,"reloaded":false}
+```
+
+Use the returned ID to check what the component rendered. This works even
+when the desktop is zoomed out. Inspection reads the component's cell buffer
+and cannot read shell output.
 
 ```sh
-cargo build
-realpath target/debug/my-panel
+"$RATSPACE_BIN" component inspect pane-2 --json
 ```
+
+An agent running outside Ratspace can use `ratspace` on PATH and pass
+`--socket PATH` if several instances are running. It needs access to the
+desktop's local socket. See the [workspace API](workspace-api.md#native-components).
+
+## Optional keyboard shortcut
 
 Add an entry to the existing `keys` array under `[bindings.multiplexer]` in
-[ratspace.toml](../crates/ratspace/config/ratspace.toml). Use the path from above.
+[ratspace.toml](../crates/ratspace/config/ratspace.toml). Use the absolute
+executable path from the launch receipt or a name on Ratspace's PATH.
 
 ```toml
 { key = "u", action = "ToggleComponent", component = "/absolute/path/to/my-panel" },
 ```
 
-Restart Ratspace once to load the binding. **Alt+U** now opens and closes
-the component. After editing it, close the pane, run `cargo build` and
-reopen it to try the updated binary. Ratspace itself can keep running.
-
-You can also install with `cargo install --path .` and use `component = "my-panel"`
-if the install directory is on Ratspace's PATH. The name `explorer` is reserved
-for the built-in browser. The binding takes one executable, without shell
-expansion or arguments. A binding in `[bindings.space]` works only in Space.
+Restart Ratspace to load the binding. **Alt+U** opens and closes the component.
+A binding in `[bindings.space]` works only in Space. Bindings take one executable
+without shell expansion or arguments.
 
 ## Implement a component
 

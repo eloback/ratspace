@@ -45,13 +45,16 @@ IDs such as `tab-1`, `pane-1` and `app-1` are stable for the lifetime of the
 running Ratspace instance. They are not persistent across restarts. A tab's ID
 is distinct from its displayed number, which may be reused after a tab closes.
 
-Each shell started by Ratspace receives `RATSPACE_SOCKET` and `RATSPACE_PANE`.
+Each shell started by Ratspace receives `RATSPACE_BIN`, `RATSPACE_SOCKET` and
+`RATSPACE_PANE`.
 An explicit `--socket PATH` takes precedence over `RATSPACE_SOCKET`. Without
 either, the CLI discovers a running instance in `$XDG_RUNTIME_DIR` (or `/tmp`
 if the runtime path is unavailable, non-UTF-8, or too long for a Unix socket).
 If several are running, select one explicitly. The socket's parent directory
 is private (0700) and the socket is owner-only (0600). Processes running as
-the same user can access the API and its focus actions.
+the same user can access the API, including its component launch and inspection
+methods. Treat socket access as permission to run code as your desktop user.
+Keep the socket private and only run trusted components.
 
 ## Native components
 
@@ -59,7 +62,25 @@ Component panes participate in the same list, focus, status and event APIs as
 shell panes. Their `component` field identifies the configured executable or
 built-in name. Their `source_pane` field records the pane that launched them
 and may refer to a pane that has closed. Both fields are null for shells.
-See [native components](components.md) for the SDK and key bindings.
+`component_ready` indicates a frame is available at the current pane size.
+
+`component.open` accepts the built-in name `explorer` or an absolute path to
+an executable owned by the desktop user. The CLI builds Cargo projects locally
+and resolves the executable before making this call. No shell is involved.
+The optional `id` selects the source pane and defaults to the active pane.
+Opening the same executable from the same source in the same tab replaces
+its process in place. The response includes `id`, `source_pane`, `pid`,
+`component` and `reloaded`.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"component.open","params":{"component":"explorer","id":"pane-1"}}
+{"jsonrpc":"2.0","id":2,"method":"component.get","params":{"id":"pane-2","text":true}}
+```
+
+Raw `component.open` returns after spawn. The CLI additionally checks
+`component.get` for a matching PID and `ready: true`. Set `text` to true to
+include plain text from the current frame, capped at about 64 KiB. Frame text
+is excluded from snapshots and events. See the [agent example](components.md#give-an-agent-a-task).
 
 ## Program status
 
@@ -158,6 +179,8 @@ Retry once the interaction ends.
 | `tab.list`, `pane.list`, `app.list` | none | Array of matching objects |
 | `tab.get`, `pane.get`, `app.get` | optional `id` | One object; defaults to active tab, active pane, or focused app |
 | `tab.focus`, `pane.focus`, `app.focus` | `id` | Focuses the item |
+| `component.open` | `component`, optional `id` | Launch or reload a native pane |
+| `component.get` | `id`, optional `text` | Component metadata, readiness and optional rendered text |
 | `pane.status` | pane `id`, `status` object | Returns whether the stored records changed |
 | `events.subscribe` | none | Initial snapshot, followed by notifications |
 | `ping`, `api.list` | none | Version or method list |

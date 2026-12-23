@@ -1,12 +1,29 @@
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
+use serde_json::{Value, json};
 use std::{
     fs,
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 #[derive(Subcommand)]
 pub(crate) enum ComponentCommand {
+    /// Build and open a project or executable. Repeating the command reloads its pane.
+    Run {
+        /// Cargo project directory, Cargo.toml, built executable, or "explorer".
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Choose a binary in projects with several targets.
+        #[arg(long)]
+        bin: Option<String>,
+        /// Open beside this pane (defaults to RATSPACE_PANE or the active pane).
+        #[arg(long)]
+        pane: Option<String>,
+    },
+    /// Read rendered component text by pane ID. Add --json for metadata.
+    Inspect { id: String },
     /// Create a standalone Rust component. Preview it with cargo run.
     New {
         /// New project directory, e.g. my-panel.
@@ -17,22 +34,111 @@ pub(crate) enum ComponentCommand {
     },
 }
 
-impl ComponentCommand {
-    pub(super) fn run(self, json: bool) -> Result<()> {
-        let Self::New { path, sdk } = self;
-        let sdk = sdk
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../ratspace-component"));
-        create(&path, &sdk)?;
-        if json {
-            println!("{}", serde_json::json!({"path": path.to_string_lossy()}));
-        } else {
-            println!(
-                "Created {}. Edit src/main.rs to build your component.",
-                path.display()
-            );
-            println!("Preview with cargo run in the new directory. Press Ctrl+C to exit.");
+pub(super) fn new(path: PathBuf, sdk: Option<PathBuf>, json: bool) -> Result<()> {
+    let sdk =
+        sdk.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../ratspace-component"));
+    create(&path, &sdk)?;
+    if json {
+        println!("{}", serde_json::json!({"path": path.to_string_lossy()}));
+    } else {
+        println!(
+            "Created {}. Edit src/main.rs to build your component.",
+            path.display()
+        );
+        println!("From the new directory, run `ratspace component run` to open a pane.");
+        println!("Use `cargo run` for a terminal preview. Press Ctrl+C to exit.");
+    }
+    Ok(())
+}
+
+// Build on the CLI side, keeping Cargo and its output off the compositor thread.
+// Cargo reports the executable even with a custom target directory or a fresh build.
+pub(super) fn executable(path: &Path, bin: Option<&str>) -> Result<String> {
+    let path = if path == Path::new("explorer") && bin.is_none() {
+        return Ok("explorer".into());
+    } else if path.is_dir() {
+        path.join("Cargo.toml")
+    } else {
+        path.to_owned()
+    };
+    let path = path
+        .canonicalize()
+        .with_context(|| format!("locate {}", path.display()))?;
+    let executable = if path.file_name().is_some_and(|n| n == "Cargo.toml") {
+        let mut cargo = Command::new("cargo");
+        cargo
+            .current_dir(path.parent().context("missing project directory")?)
+            .args([
+                "build",
+                "--message-format=json-render-diagnostics",
+                "--manifest-path",
+            ])
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped());
+        if let Some(bin) = bin {
+            cargo.arg("--bin").arg(bin);
         }
-        Ok(())
+        let mut child = cargo.spawn().context("start cargo build")?;
+        let artifact = build_artifact(BufReader::new(child.stdout.take().unwrap()));
+        ensure!(child.wait()?.success(), "component build failed");
+        artifact?.canonicalize()?
+    } else {
+        ensure!(bin.is_none(), "--bin requires a Cargo project");
+        path
+    };
+    Ok(executable
+        .to_str()
+        .context("component path is not UTF-8")?
+        .to_owned())
+}
+
+fn build_artifact(messages: impl BufRead) -> Result<PathBuf> {
+    let mut binaries = Vec::new();
+    for line in messages.lines() {
+        let Ok(message) = serde_json::from_str::<Value>(&line?) else {
+            continue;
+        };
+        if message["reason"] == "compiler-artifact"
+            && message["target"]["kind"][0] == "bin"
+            && let Some(file) = message["executable"].as_str()
+        {
+            binaries.push(PathBuf::from(file));
+        }
+    }
+    ensure!(
+        binaries.len() <= 1,
+        "multiple binaries found, specify --bin NAME"
+    );
+    binaries.pop().context("Cargo did not build a binary")
+}
+
+/// Return success only after the actual component process has produced a frame.
+pub(super) fn wait_for_frame(
+    result: &Value,
+    mut inspect: impl FnMut(&Value) -> Result<Value>,
+) -> Result<Value> {
+    let id = result["id"].as_str().context("missing component pane ID")?;
+    let deadline = std::time::Instant::now() + crate::api::REQUEST_TIMEOUT;
+    let params = json!({"id": id});
+    loop {
+        let pane = inspect(&params).with_context(|| {
+            format!("component {id} exited before drawing or became unavailable")
+        })?;
+        ensure!(
+            pane["pid"] == result["pid"],
+            "component {id} was replaced before drawing"
+        );
+        if pane["ready"] == true {
+            let mut receipt = result.clone();
+            receipt["ready"] = json!(true);
+            return Ok(receipt);
+        }
+        ensure!(
+            std::time::Instant::now() < deadline,
+            "component {id} has not drawn a frame yet, check ratspace component inspect {id}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(40));
     }
 }
 
@@ -132,5 +238,31 @@ mod tests {
         let other_crate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ratatui-smithay");
         assert!(create(&path, &other_crate).is_err());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn selects_only_the_cargo_binary_and_rejects_ambiguous_builds() {
+        let lib = r#"{"reason":"compiler-artifact","target":{"kind":["lib"]},"executable":null}"#;
+        let bin = r#"{"reason":"compiler-artifact","target":{"kind":["bin"]},"executable":"/custom target/foo"}"#;
+        assert_eq!(
+            build_artifact(format!("{lib}\n{bin}").as_bytes()).unwrap(),
+            Path::new("/custom target/foo")
+        );
+        assert!(build_artifact(format!("{bin}\n{bin}").as_bytes()).is_err());
+        assert!(build_artifact(lib.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn waits_for_the_launched_process_and_rejects_a_replacement() {
+        let result = json!({"id":"pane-4","pid":88});
+        let mut seen = 0;
+        let receipt = wait_for_frame(&result, |query| {
+            assert_eq!(query["id"], "pane-4");
+            seen += 1;
+            Ok(json!({"pid":88,"ready":seen == 2}))
+        })
+        .unwrap();
+        assert_eq!(receipt["ready"], true);
+        assert!(wait_for_frame(&result, |_| Ok(json!({"pid":89,"ready":true}))).is_err());
     }
 }

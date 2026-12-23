@@ -1,6 +1,8 @@
 //! Human and script friendly client for the local workspace API.
 mod component;
 
+use component::ComponentCommand;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
@@ -34,10 +36,13 @@ pub(crate) struct Cli {
 pub(crate) enum Command {
     #[command(hide = true)]
     Explorer,
-    /// Build your own native Ratatui panes.
+    /// Create, launch and inspect native Ratatui panes.
+    #[command(
+        after_help = "Try `ratspace component new my-panel`, edit my-panel/src/main.rs, then run `ratspace component run my-panel --json`. Use the returned pane ID with `ratspace component inspect ID`."
+    )]
     Component {
         #[command(subcommand)]
-        command: component::ComponentCommand,
+        command: ComponentCommand,
     },
     /// List, inspect or focus tabs.
     Tab {
@@ -128,7 +133,23 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let (method, target) = match command.context("API command is required")? {
         Command::Explorer => return crate::components::explorer::run(),
-        Command::Component { command } => return command.run(json_output),
+        Command::Component {
+            command: ComponentCommand::New { path, sdk },
+        } => {
+            return component::new(path, sdk, json_output);
+        }
+        Command::Component {
+            command: ComponentCommand::Run { path, bin, pane },
+        } => {
+            params["component"] = json!(component::executable(&path, bin.as_deref())?);
+            ("component.open".into(), pane.or(pane_context))
+        }
+        Command::Component {
+            command: ComponentCommand::Inspect { id },
+        } => {
+            params["text"] = json!(true);
+            ("component.get".into(), Some(id))
+        }
         Command::Tab { command } => command.request("tab", None),
         Command::Pane { command } => command.request("pane", pane_context),
         Command::App { command } => command.request("app", None),
@@ -149,41 +170,34 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Ping => ("ping".into(), None),
         Command::Events => ("events.subscribe".into(), None),
     };
-    let mut stream = match socket.or(inherited_socket) {
+    let stream = match socket.or(inherited_socket) {
         Some(path) => UnixStream::connect(&path)
             .with_context(|| format!("connect to Ratspace at {}", path.display()))?,
         None => discover_socket()?,
     };
-    stream.set_read_timeout(Some(super::REQUEST_TIMEOUT))?;
-    stream.set_write_timeout(Some(super::REQUEST_TIMEOUT))?;
     if let Some(id) = target {
         params["id"] = Value::String(id);
     }
-    let mut request =
-        serde_json::to_vec(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))?;
-    request.push(b'\n');
-    if request.len() > super::MAX_REQUEST {
-        bail!("API request exceeds 64 KiB");
+    let (mut result, mut reader) = request(stream, &method, &params)?;
+    if method == "component.open" {
+        let addr = reader.get_ref().peer_addr()?;
+        result = component::wait_for_frame(&result, |params| {
+            let stream = UnixStream::connect_addr(&addr)?;
+            Ok(request(stream, "component.get", params)?.0)
+        })?;
+        if !json_output {
+            println!(
+                "{} {}",
+                if result["reloaded"] == true {
+                    "Reloaded"
+                } else {
+                    "Opened"
+                },
+                result["id"].as_str().unwrap_or_default()
+            );
+            return Ok(());
+        }
     }
-    stream.write_all(&request)?;
-    let mut line = String::new();
-    let mut reader = BufReader::new(stream);
-    if reader.read_line(&mut line)? == 0 {
-        bail!("Ratspace closed the connection without a response");
-    }
-    let response: Value = serde_json::from_str(&line).context("invalid response from Ratspace")?;
-    if response["jsonrpc"] != "2.0" || response["id"] != 1 {
-        bail!("unexpected response from Ratspace");
-    }
-    if let Some(error) = response.get("error") {
-        bail!(
-            "{}",
-            error["message"].as_str().unwrap_or("API request failed")
-        );
-    }
-    let result = response
-        .get("result")
-        .context("missing result from Ratspace")?;
     let mut output = std::io::stdout().lock();
     if method == "events.subscribe" {
         writeln!(output, "{result}")?;
@@ -205,6 +219,14 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             let consumed = bytes.len();
             reader.consume(consumed);
         }
+        return Ok(());
+    }
+    if method == "component.get" && !json_output {
+        writeln!(
+            output,
+            "{}",
+            result["text"].as_str().unwrap_or("Waiting for first frame")
+        )?;
         return Ok(());
     }
     if method == "pane.status" && !json_output {
@@ -238,6 +260,43 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn request(
+    mut stream: UnixStream,
+    method: &str,
+    params: &Value,
+) -> Result<(Value, BufReader<UnixStream>)> {
+    stream.set_read_timeout(Some(super::REQUEST_TIMEOUT))?;
+    stream.set_write_timeout(Some(super::REQUEST_TIMEOUT))?;
+    let mut request =
+        serde_json::to_vec(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))?;
+    request.push(b'\n');
+    if request.len() > super::MAX_REQUEST {
+        bail!("API request exceeds 64 KiB");
+    }
+    stream.write_all(&request)?;
+    let mut line = String::new();
+    let mut reader = BufReader::new(stream);
+    if reader.read_line(&mut line)? == 0 {
+        bail!("Ratspace closed the connection without a response");
+    }
+    let mut response: Value =
+        serde_json::from_str(&line).context("invalid response from Ratspace")?;
+    if response["jsonrpc"] != "2.0" || response["id"] != 1 {
+        bail!("unexpected response from Ratspace");
+    }
+    if let Some(error) = response.get("error") {
+        bail!(
+            "{}",
+            error["message"].as_str().unwrap_or("API request failed")
+        );
+    }
+    let result = response
+        .get_mut("result")
+        .context("missing result from Ratspace")?
+        .take();
+    Ok((result, reader))
 }
 
 fn discover_socket() -> Result<UnixStream> {
