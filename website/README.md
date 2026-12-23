@@ -10,7 +10,7 @@ so the guides are also readable on GitHub.
 From the repository root, install mdBook once and build the site.
 
 ```sh
-cargo install mdbook --locked --version 0.5.4
+cargo install mdbook --locked
 ./website/build.sh
 python3 -m http.server 8000 --directory target/website
 ```

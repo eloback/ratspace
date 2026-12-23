@@ -27,12 +27,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - name: Install mdBook
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL --retry 3 https://github.com/rust-lang/mdBook/releases/download/v0.5.4/mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz -o mdbook.tar.gz
-          echo "3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7  mdbook.tar.gz" | sha256sum --check
-          tar -xzf mdbook.tar.gz mdbook
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        uses: baptiste0928/cargo-install@v3
+        with:
+          crate: mdbook
       - name: Build website and docs
         run: ./website/build.sh
       - uses: actions/upload-pages-artifact@v3
