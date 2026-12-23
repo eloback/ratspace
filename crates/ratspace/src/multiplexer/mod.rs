@@ -234,6 +234,19 @@ impl Multiplexer {
         self.panes.get(id.0)?.as_ref()
     }
 
+    /// Store only the latest output and wake linked components without cloning their frames.
+    pub(crate) fn publish(&mut self, id: PaneId, data: serde_json::Value) {
+        let Some(source) = self.pane_mut(id) else {
+            return;
+        };
+        source.output = data;
+        for pane in self.panes.iter_mut().flatten() {
+            if pane.sources.contains(&id) {
+                pane.invalidate();
+            }
+        }
+    }
+
     /// Returns a pane mutably by its stable identifier.
     pub(crate) fn pane_mut(&mut self, id: PaneId) -> Option<&mut Pane> {
         self.panes.get_mut(id.0)?.as_mut()

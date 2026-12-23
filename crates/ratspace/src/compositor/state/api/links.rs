@@ -68,30 +68,49 @@ impl State {
             .pane(id)
             .filter(|p| p.component_name().is_some())
             .ok_or_else(|| RpcError::not_found("component"))?;
-        match request.method.as_str(){
-            "component.snapshot"=>Ok(self.api_snapshot(Some(&pane.sources))?),
-            "component.inputs"=>Ok(Value::Array(pane.sources.iter().filter_map(|&source|{
-                let p=mux.pane(source)?;
-                Some(json!({"id":source.external(),"component":p.component_name(),"cwd":p.working_directory().and_then(|path|path.into_os_string().into_string().ok()),"data":p.output}))
-            }).collect())),
-            "component.publish"=>{
-                let value=request.params.get("data").ok_or_else(||RpcError::invalid("missing data"))?;
-                if value.to_string().len()>8192{return Err(RpcError::invalid("published data exceeds 8 KiB"))}
-                if &pane.output!=value{
-                    let children:Vec<_>=mux.panes().filter_map(|(child,p)|p.sources.contains(&id).then_some(child)).collect();
-                    let mux=self.multiplexer.as_mut().unwrap();
-                    mux.pane_mut(id).unwrap().output=value.clone();
-                    for child in children{mux.pane_mut(child).unwrap().invalidate();}
-                }
-                Ok(json!({"published":true}))
+        match request.method.as_str() {
+            "component.snapshot" => Ok(self.api_snapshot(Some(&pane.sources))?),
+            "component.inputs" => {
+                let inputs = pane.sources.iter().filter_map(|&source| {
+                    let p = mux.pane(source)?;
+                    let cwd = p.working_directory();
+                    Some(json!({
+                        "id": source.external(),
+                        "component": p.component_name(),
+                        "cwd": cwd.as_deref().and_then(std::path::Path::to_str),
+                        "data": p.output,
+                    }))
+                });
+                Ok(Value::Array(inputs.collect()))
             }
-            _=>{
-                let source=request.params["source"].as_str().ok_or_else(||RpcError::invalid("source required"))?;
-                let source=source.strip_prefix("pane-").and_then(|n|n.parse().ok()).and_then(PaneId::from_external)
-                    .or_else(||self.pane_by_label(source)).ok_or_else(||RpcError::not_found("source"))?;
-                let connect=request.method=="component.connect";
-                self.set_link(source,id,connect)?;
-                Ok(json!({"connected":connect,"source":source.external(),"id":id.external()}))
+            "component.publish" => {
+                let data = request
+                    .params
+                    .get("data")
+                    .ok_or_else(|| RpcError::invalid("missing data"))?;
+                if data != &pane.output {
+                    if data.to_string().len() > 8192 {
+                        return Err(RpcError::invalid("published data exceeds 8 KiB"));
+                    }
+                    if let Some(mux) = self.multiplexer.as_mut() {
+                        mux.publish(id, data.clone());
+                    }
+                }
+                Ok(json!({"published": true}))
+            }
+            _ => {
+                let source = request.params["source"]
+                    .as_str()
+                    .ok_or_else(|| RpcError::invalid("source required"))?;
+                let source = source
+                    .strip_prefix("pane-")
+                    .and_then(|n| n.parse().ok())
+                    .and_then(PaneId::from_external)
+                    .or_else(|| self.pane_by_label(source))
+                    .ok_or_else(|| RpcError::not_found("source"))?;
+                let connect = request.method == "component.connect";
+                self.set_link(source, id, connect)?;
+                Ok(json!({"connected": connect, "source": source.external(), "id": id.external()}))
             }
         }
     }
