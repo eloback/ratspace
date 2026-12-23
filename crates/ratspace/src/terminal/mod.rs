@@ -20,7 +20,10 @@ impl Terminal {
     /// Creates an empty VT screen with the given column and row counts.
     pub fn new(cols: u16, rows: u16) -> Result<Self> {
         let size = Size::new(rows.max(1), cols.max(1)).context("make terminal size")?;
-        let emulator = Parser::with_options(size, 8 * 1024 * 1024, fux_vt::Options::default())
+        // Keep existing shell output when a larger font leaves fewer columns.
+        // Full-screen applications redraw their own alternate screen.
+        let options = fux_vt::Options::default().with(fux_vt::Feature::Reflow);
+        let emulator = Parser::with_options(size, 8 * 1024 * 1024, options)
             .context("create terminal emulator")?;
         Ok(Self {
             emulator,

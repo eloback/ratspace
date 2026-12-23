@@ -91,6 +91,18 @@ mod tests {
     }
 
     #[test]
+    fn resizing_preserves_text_across_soft_wraps() {
+        let mut term = Terminal::new(12, 4).unwrap();
+        term.process_output(b"abcdefghi").unwrap();
+        term.resize(5, 4).unwrap();
+        term.selection = Some(Selection::new((0, 0), (1, 3)));
+        assert_eq!(term.selected_text().as_deref(), Some("abcdefghi"));
+        term.resize(12, 4).unwrap();
+        term.selection = Some(Selection::new((0, 0), (0, 8)));
+        assert_eq!(term.selected_text().as_deref(), Some("abcdefghi"));
+    }
+
+    #[test]
     fn copy_matches_the_scrolled_viewport() {
         let mut term = Terminal::new(8, 2).unwrap();
         term.process_output(b"past\r\nnow\r\nlater").unwrap();
