@@ -135,6 +135,7 @@ impl State {
                 {"method":"pane.list", "description":"List panes"},
                 {"method":"pane.get", "description":"Inspect a pane"},
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
+                {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
@@ -202,6 +203,19 @@ impl State {
             }
             "component.open" => self.api_open_component(request),
             "component.get" => self.api_get_component(request),
+            "component.scope" => {
+                let id = PaneId::from_external(request.numeric_id("pane")?)
+                    .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+                let scope = serde_json::from_value(request.params["scope"].clone())
+                    .map_err(|_| RpcError::invalid("scope must be pane or workspace"))?;
+                let pane = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(|m| m.pane_mut(id))
+                    .ok_or_else(|| RpcError::not_found("pane"))?;
+                pane.set_scope(scope)?;
+                Ok(json!({"scope": scope}))
+            }
             "pane.status" => self.api_report_status(request),
             "pane.cwd" => {
                 // Resolve only the requested pane, outside the snapshot/event hot path.

@@ -27,6 +27,15 @@ impl Scope {
         }
     }
 
+    /// Notify the compositor when changing the scope of a running component.
+    /// Workspace components survive when their original pane closes.
+    pub fn activate(self) -> io::Result<()> {
+        let id = std::env::var("RATSPACE_PANE")
+            .map_err(|_| io::Error::other("missing RATSPACE_PANE"))?;
+        call("component.scope", &json!({"id": id, "scope": self}))?;
+        Ok(())
+    }
+
     /// Request a snapshot. A closed source yields empty lists, never another pane.
     pub fn snapshot(self) -> io::Result<Value> {
         let params = match self {

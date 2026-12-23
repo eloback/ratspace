@@ -124,10 +124,15 @@ impl Monitor {
     }
 
     fn toggle(&mut self) {
-        self.scope = match self.scope {
+        let scope = match self.scope {
             Scope::Pane => Scope::Workspace,
             Scope::Workspace => Scope::Pane,
         };
+        if let Err(error) = scope.activate() {
+            self.error = Some(error.to_string());
+            return;
+        }
+        self.scope = scope;
         self.offset = 0;
         self.selected = 0;
         self.rows.clear();

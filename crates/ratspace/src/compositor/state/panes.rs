@@ -210,7 +210,7 @@ impl State {
                         }
                         let closed_pane_id = pane_id;
                         self.closing_panes.remove(&closed_pane_id);
-                        self.forget_pane(closed_pane_id);
+                        self.forget_pane(closed_pane_id)?;
                         let previous_active =
                             self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
                         self.begin_pane_animation();

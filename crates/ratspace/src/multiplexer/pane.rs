@@ -81,8 +81,33 @@ impl Pane {
 
     pub(crate) fn source(&self) -> Option<PaneId> {
         match &self.content {
-            Content::Component(c) => Some(c.source),
+            Content::Component(c) => c.source,
             _ => None,
+        }
+    }
+
+    pub(crate) fn scope(&self) -> Option<ratspace_component::workspace::Scope> {
+        match &self.content {
+            Content::Component(c) => Some(c.scope),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_scope(&mut self, scope: ratspace_component::workspace::Scope) -> Result<()> {
+        let Content::Component(c) = &mut self.content else {
+            anyhow::bail!("not a component")
+        };
+        anyhow::ensure!(
+            c.source.is_some() || scope == ratspace_component::workspace::Scope::Workspace,
+            "Source pane closed"
+        );
+        c.scope = scope;
+        Ok(())
+    }
+
+    pub(crate) fn detach(&mut self) {
+        if let Content::Component(c) = &mut self.content {
+            c.source = None;
         }
     }
 

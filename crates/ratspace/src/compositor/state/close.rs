@@ -85,7 +85,28 @@ impl State {
         }
     }
 
-    pub(super) fn forget_pane(&mut self, id: PaneId) {
+    pub(super) fn forget_pane(&mut self, id: PaneId) -> Result<()> {
+        use ratspace_component::workspace::Scope;
+        let children: Vec<_> = self
+            .multiplexer
+            .iter()
+            .flat_map(Multiplexer::panes)
+            .filter(|(_, pane)| pane.source() == Some(id))
+            .map(|(child, pane)| (child, pane.scope()))
+            .collect();
+        for (child, scope) in children {
+            if scope == Some(Scope::Workspace) {
+                if let Some(pane) = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(|mux| mux.pane_mut(child))
+                {
+                    pane.detach();
+                }
+            } else {
+                self.request_close_pane(child)?;
+            }
+        }
         let target = Target::Terminal(id);
         if self.space.visible
             && self.space.transition.is_none()
@@ -101,13 +122,14 @@ impl State {
             self.space.exits.push(exit);
         }
         self.space.forget(&target);
+        Ok(())
     }
 
     pub(super) fn finish_close_pane(&mut self, pane_id: PaneId) -> Result<()> {
         self.closing_panes.remove(&pane_id);
         self.terminal_visible_panes.remove(&pane_id);
         let previous = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
-        self.forget_pane(pane_id);
+        self.forget_pane(pane_id)?;
         self.begin_pane_animation();
         let Some((pane, _)) = self
             .multiplexer

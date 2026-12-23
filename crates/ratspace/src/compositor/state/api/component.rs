@@ -75,7 +75,7 @@ impl State {
         let (cols, rows) = pane.size();
         let mut result = json!({
             "id": id.external(), "component": name, "pid": pane.process_id(),
-            "source_pane": pane.source().map(PaneId::external), "ready": frame.is_some(),
+            "scope": pane.scope(), "source_pane": pane.source().map(PaneId::external), "ready": frame.is_some(),
             "cols":cols, "rows":rows
         });
         if request.params["text"] == true {
@@ -190,7 +190,7 @@ impl State {
             .context("component unavailable")?;
         Ok(json!({
             "id": id.external(), "component": name, "pid": pane.process_id(),
-            "source_pane": pane.source().map(PaneId::external), "reloaded": existing.is_some()
+            "scope": pane.scope(), "source_pane": pane.source().map(PaneId::external), "reloaded": existing.is_some()
         }))
     }
 }

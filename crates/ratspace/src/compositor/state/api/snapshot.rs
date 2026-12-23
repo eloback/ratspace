@@ -93,6 +93,7 @@ impl State {
                     "active": pane == active_pane, "pid": owner.process_id(),
                     "open": owner.is_open(), "component": owner.component_name(),
                     "source_pane": owner.source().map(|id| id.external()),
+                    "scope": owner.scope(),
                     "component_ready": owner.component_frame().is_some(),
                     "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
                     "geometry": geometry.get(&pane),
