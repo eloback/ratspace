@@ -23,6 +23,21 @@ impl Tokens {
             .saturating_add(self.write)
     }
 
+    // A replayed or older snapshot cannot lower our high water mark.
+    fn delta(self, previous: &mut Self) -> Self {
+        let diff = |n: u64, old: &mut u64| {
+            let delta = n.saturating_sub(*old);
+            *old = (*old).max(n);
+            delta
+        };
+        Self {
+            input: diff(self.input, &mut previous.input),
+            read: diff(self.read, &mut previous.read),
+            write: diff(self.write, &mut previous.write),
+            output: diff(self.output, &mut previous.output),
+        }
+    }
+
     fn price(self, model: &str) -> Option<f64> {
         // Standard USD per million tokens from models.dev/api.json, 2026-12-23.
         // Multiplying by raw counts gives microdollars. Ignore dated snapshot suffixes.
@@ -73,9 +88,21 @@ pub(super) struct Log {
     offset: u64,
     messages: FxHashMap<String, Tokens>,
     previous: Tokens,
+    thread_totals: bool,
     pub model: String,
     pub tokens: Tokens,
     pub micros: Option<f64>,
+}
+
+// Codex puts the record type first, before potentially megabytes of
+// history. A compacted record can contain copies of earlier usage records.
+fn relevant(line: &[u8]) -> bool {
+    let head = &line[..line.len().min(256)];
+    let has = |needle: &[u8]| memchr::memmem::find(head, needle).is_some();
+    has(br#""token_usage_record""#)
+        || has(br#""token_count""#)
+        || has(br#""turn_context""#)
+        || (!has(br#""payload""#) && memchr::memmem::find(line, br#""usage""#).is_some())
 }
 
 impl Log {
@@ -108,9 +135,7 @@ impl Log {
                     break;
                 }
                 size += reader.skip_until(b'\n')?;
-            } else if (memchr::memmem::find(&line, b"\"usage\"").is_some()
-                || memchr::memmem::find(&line, b"\"turn_context\"").is_some()
-                || memchr::memmem::find(&line, b"\"token_count\"").is_some())
+            } else if relevant(&line)
                 && let Ok(event) = serde_json::from_slice::<Value>(&line)
             {
                 self.record(&event);
@@ -118,6 +143,28 @@ impl Log {
             self.offset += size as u64;
         }
         Ok(())
+    }
+
+    fn codex_delta(&mut self, usage: &Value) -> Tokens {
+        let Some(input) = usage["input_tokens"].as_u64() else {
+            return Tokens::default();
+        };
+        let current = Tokens {
+            input,
+            read: usage["cached_input_tokens"].as_u64().unwrap_or_default(),
+            write: usage["cache_write_input_tokens"]
+                .as_u64()
+                .unwrap_or_default(),
+            output: usage["output_tokens"].as_u64().unwrap_or_default(),
+        };
+        let delta = current.delta(&mut self.previous);
+        Tokens {
+            input: delta
+                .input
+                .saturating_sub(delta.read)
+                .saturating_sub(delta.write),
+            ..delta
+        }
     }
 
     fn record(&mut self, event: &Value) {
@@ -129,29 +176,14 @@ impl Log {
                 }
                 return;
             }
-            Some("event_msg") if p["type"] == "token_count" => {
-                let t = &p["info"]["total_token_usage"];
-                if !t.is_object() {
-                    return;
-                }
-                let current = Tokens {
-                    input: t["input_tokens"].as_u64().unwrap_or_default(),
-                    read: t["cached_input_tokens"].as_u64().unwrap_or_default(),
-                    output: t["output_tokens"].as_u64().unwrap_or_default(),
-                    write: 0,
-                };
-                let prev = self.previous;
-                self.previous = current;
-                let read = current.read.saturating_sub(prev.read);
-                Tokens {
-                    input: current
-                        .input
-                        .saturating_sub(prev.input)
-                        .saturating_sub(read),
-                    read,
-                    output: current.output.saturating_sub(prev.output),
-                    write: 0,
-                }
+            // New Codex emits both thread totals and a separate token_count
+            // stream. They can diverge after resuming. Never add both.
+            Some("token_usage_record") if p["thread_token_usage"].is_object() => {
+                self.thread_totals = true;
+                self.codex_delta(&p["thread_token_usage"])
+            }
+            Some("event_msg") if !self.thread_totals && p["type"] == "token_count" => {
+                self.codex_delta(&p["info"]["total_token_usage"])
             }
             Some("assistant") => {
                 let m = &event["message"];
@@ -171,15 +203,7 @@ impl Log {
                 if let Some(id) = m["id"].as_str() {
                     // Streaming updates for the same message can increase the output count.
                     let previous = self.messages.entry(id.to_owned()).or_default();
-                    let delta = |value: &mut u64, old: &mut u64| {
-                        let n = (*value).saturating_sub(*old);
-                        *old = (*old).max(*value);
-                        *value = n;
-                    };
-                    delta(&mut usage.input, &mut previous.input);
-                    delta(&mut usage.read, &mut previous.read);
-                    delta(&mut usage.write, &mut previous.write);
-                    delta(&mut usage.output, &mut previous.output);
+                    usage = usage.delta(previous);
                 }
                 usage
             }
@@ -217,6 +241,24 @@ mod tests {
         log.refresh(f.path()).unwrap();
         assert_eq!(log.tokens.input, 100);
         assert_eq!(log.micros, Some(310.));
+    }
+
+    #[test]
+    fn thread_usage_supersedes_diverging_legacy_counters() {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        let mut log = Log::default();
+        for line in [
+            r#"{"type":"turn_context","payload":{"model":"gpt-5.4"}}"#,
+            r#"{"type":"token_usage_record","payload":{"thread_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":20,"output_tokens":1}}}}"#,
+            r#"{"type":"token_usage_record","payload":{"thread_token_usage":{"input_tokens":200,"cached_input_tokens":80,"output_tokens":20}}}"#,
+        ] {
+            writeln!(f, "{line}").unwrap();
+        }
+        log.refresh(f.path()).unwrap();
+        assert_eq!(log.tokens.input, 200);
+        assert_eq!(log.tokens.output, 20);
+        assert_eq!(log.micros, Some(620.));
     }
 
     #[test]
