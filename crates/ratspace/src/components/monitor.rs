@@ -66,6 +66,7 @@ struct Monitor {
     empty: &'static str,
     source: Source,
     scope: Scope,
+    detached: bool,
     context: String,
     rows: Vec<Row>,
     selected: usize,
@@ -93,6 +94,7 @@ fn start(title: &'static str, empty: &'static str, source: Source) -> anyhow::Re
         empty,
         source,
         scope: Scope::current(),
+        detached: false,
         context: String::new(),
         rows: vec![],
         selected: 0,
@@ -106,7 +108,7 @@ fn start(title: &'static str, empty: &'static str, source: Source) -> anyhow::Re
 }
 
 impl Monitor {
-    fn read(&self) -> anyhow::Result<(String, Vec<Row>)> {
+    fn read(&mut self) -> anyhow::Result<(String, Vec<Row>)> {
         let load = match self.source {
             Source::Monitor(load) => load,
             Source::Project { list, .. } => {
@@ -127,6 +129,10 @@ impl Monitor {
             }
         };
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
+        if self.scope == Scope::Workspace && !self.detached {
+            self.detached = std::env::var("RATSPACE_SOURCE_PANE")
+                .map_or(true, |id| !snapshot.panes.iter().any(|p| p.id == id));
+        }
         let context = match self.scope {
             Scope::Workspace => "Workspace".to_owned(),
             Scope::Pane => {
@@ -145,11 +151,16 @@ impl Monitor {
     }
 
     fn refresh(&mut self) -> bool {
+        let detached = self.detached;
         let (context, rows, error) = match self.read() {
             Ok((context, rows)) => (context, rows, None),
             Err(error) => (String::new(), vec![], Some(error.to_string())),
         };
-        if self.rows == rows && self.context == context && self.error == error {
+        if self.detached == detached
+            && self.rows == rows
+            && self.context == context
+            && self.error == error
+        {
             return false;
         }
         self.selected = self
@@ -164,7 +175,7 @@ impl Monitor {
     }
 
     fn toggle(&mut self) {
-        if matches!(self.source, Source::Project { .. }) {
+        if self.detached || matches!(self.source, Source::Project { .. }) {
             return;
         }
         let scope = match self.scope {
@@ -256,7 +267,9 @@ impl Component for Monitor {
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
         let mut lines = area.rows();
         let header = lines.next().unwrap();
-        let toggle = if matches!(self.source, Source::Project { .. }) {
+        let toggle = if self.detached {
+            ""
+        } else if matches!(self.source, Source::Project { .. }) {
             " ↵ Open "
         } else {
             " Tab ⇄ "

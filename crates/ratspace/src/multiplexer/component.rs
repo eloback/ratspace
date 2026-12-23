@@ -42,7 +42,7 @@ impl Component {
         display: &OsStr,
         env: &HashMap<String, String>,
         id: PaneId,
-        source: PaneId,
+        source: Option<PaneId>,
     ) -> Result<Self> {
         let crate::components::Launch { name, scope, file } = launch;
         let mut command = if crate::components::Builtin::recognizes(name) {
@@ -56,12 +56,15 @@ impl Component {
         if let Some(file) = file {
             command.env("RATSPACE_PREVIEW_FILE", file);
         }
+        command.env_remove("RATSPACE_SOURCE_PANE");
+        if let Some(source) = source {
+            command.env("RATSPACE_SOURCE_PANE", source.external());
+        }
         let mut child = command
             .current_dir(cwd)
             .env("WAYLAND_DISPLAY", display)
             .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
             .env("RATSPACE_PANE", id.external())
-            .env("RATSPACE_SOURCE_PANE", source.external())
             .env(
                 "RATSPACE_COMPONENT_SCOPE",
                 match scope {
@@ -79,7 +82,7 @@ impl Component {
         let (frames, output) = mpsc::sync_channel(FRAME_QUEUE);
         let component = Self {
             name: name.to_owned(),
-            source: Some(source),
+            source,
             scope,
             focused: false,
             child,

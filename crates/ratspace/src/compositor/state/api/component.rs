@@ -146,9 +146,12 @@ impl State {
                 return Err(RpcError::new(-32000, "component is closing"));
             }
             let pane = mux.pane(id).context("component unavailable")?;
-            let source = pane.source().context("missing component source")?;
-            let cwd = mux
-                .pane(source)
+            let source = pane.source();
+            if source.is_none() && scope != ratspace_component::workspace::Scope::Workspace {
+                return Err(RpcError::invalid("source closed, use workspace scope"));
+            }
+            let cwd = source
+                .and_then(|id| mux.pane(id))
                 .and_then(Pane::working_directory)
                 .or_else(|| pane.working_directory())
                 .context("cannot determine component directory")?;
@@ -169,7 +172,8 @@ impl State {
                 .context("component unavailable")?;
             self.pty_reapers
                 .push(std::mem::replace(current, next).close());
-            self.api.record(source, "Component opened", name);
+            self.api
+                .record(source.unwrap_or(id), "Component opened", name);
             self.shell_key_repeat = None;
             self.api_focus_target(id, None)?;
             id

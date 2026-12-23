@@ -544,7 +544,7 @@ impl State {
                 &self.socket_name,
                 &self.environment,
                 id,
-                active_id,
+                Some(active_id),
             )?
         } else {
             Pane::new(

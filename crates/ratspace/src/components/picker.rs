@@ -44,7 +44,7 @@ impl Picker {
         };
         self.error = workspace::call(
             "component.open",
-            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name}),
+            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":Scope::current()}),
         )
         .err()
         .map(|e| e.to_string());
@@ -122,7 +122,7 @@ impl Component for Picker {
                 .unwrap_or(" Type to filter   ↵ Open   Esc Cancel"),
         )
         .fg(MUTED)
-        .render(area.rows().last().unwrap(), buf);
+        .render(area.rows().next_back().unwrap(), buf);
     }
     fn event(&mut self, event: Event) -> bool {
         let last = self.choices().count().saturating_sub(1);

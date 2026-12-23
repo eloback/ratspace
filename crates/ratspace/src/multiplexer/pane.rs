@@ -78,7 +78,7 @@ impl Pane {
         display: &OsStr,
         env: &HashMap<String, String>,
         id: PaneId,
-        source: PaneId,
+        source: Option<PaneId>,
     ) -> Result<Self> {
         let component = Component::spawn(launch, cwd, display, env, id, source)?;
         Ok(Self {
