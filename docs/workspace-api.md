@@ -1,7 +1,8 @@
 # Workspace API and CLI
 
 Ratspace exposes the running desktop through a local Unix socket. Tabs, terminal
-panes and Wayland application windows can be listed, inspected and focused.
+panes and Wayland windows can be listed, inspected and focused. Scripts can
+launch commands, read screens, send input and open native components.
 
 Start Ratspace as usual. The compositor starts the API automatically and owns
 the socket until it exits. Run `ratspace --help` or `ratspace <command> --help`
@@ -10,6 +11,7 @@ for the available commands and options.
 ## CLI
 
 Run these inside a Ratspace terminal or from another shell on the same machine.
+If the CLI is outside your PATH, use `"$RATSPACE_BIN"` in Ratspace.
 
 ```sh
 ratspace tab list
@@ -53,8 +55,8 @@ either, the CLI discovers a running instance in `$XDG_RUNTIME_DIR` (or `/tmp`
 if the runtime path is unavailable, non-UTF-8, or too long for a Unix socket).
 If several are running, select one explicitly. The socket's parent directory
 is private (0700) and the socket is owner-only (0600). Processes running as
-the same user can access the API, including its component launch and inspection
-methods. Treat socket access as permission to run code as your desktop user.
+the same user can read terminal screens, send keystrokes, start commands
+and launch components. Treat socket access as permission to run code as your desktop user.
 Keep the socket private and only run trusted components.
 
 `workspace.snapshot` accepts an optional pane `id`. The compositor returns only
@@ -63,21 +65,84 @@ A closed pane returns empty lists. App records include the Wayland client's
 `pid` when available. `frontmost` identifies the top app in each pane, and is
 false when the shell is visible over it.
 
+## Drive a terminal
+
+```sh
+ratspace run --label tests -- bash -c 'echo "Run tests?"; read -r answer; echo "Received $answer"; test "$answer" = y'
+ratspace capture -b tests
+ratspace send -b tests --submit y
+ratspace wait tests --timeout 30
+ratspace capture -b tests
+```
+
+`run` creates a real PTY in a new tab. It passes the argument vector
+directly to the executable. Use `--cwd DIR` to override the caller's
+directory. The printed pane ID can replace the label in these commands.
+Labels are unique among running commands, limited to 96 bytes and cannot
+start with `pane-`. On reuse, the live command wins. Keep the ID to refer
+to a specific run.
+
+`capture` reads the current visible text, including a scrolled viewport,
+or the latest component frame. It can be empty before the program draws.
+A graphical app's pixels are outside this API. Sending input to its pane
+targets the terminal underneath, regardless of desktop focus.
+
+```sh
+ratspace send -b pane-1 'printf hello'
+ratspace send -b pane-1 --key Enter
+ratspace send -b pane-1 --key ctrl+c
+ratspace component pick --pane pane-1
+ratspace mode space --fit
+```
+
+Text must be a single line without control characters. Use `--submit` for
+Enter or `--key` for a named key including modifiers. Component panes accept
+keys only. A successful send means the input was queued. It does not imply
+the program has processed it. Screen text is never included in workspace
+events. Treat captures as potentially sensitive.
+
+`wait` polls only commands started with `run`, returns their exit status and
+accepts a timeout in seconds. A timeout leaves the command running.
+`ratspace close tests` requests closure and ends the run with status 130
+when forcibly closed. Ratspace retains the last 32 completed commands'
+final screens (up to 64 KiB of text each) and exit statuses in memory.
+`mode space --fit` frames the active tab. `mode multiplexer` returns to tiling.
+
+## Session costs
+
+`ratspace cost report --session review --usd 0.125 --input-tokens 500 --output-tokens 80`
+replaces the totals for that session in the calling pane. Add `--pane ID`
+outside Ratspace. The CLI accepts up to six decimal places and converts to
+integer millionths of a US dollar for the wire format.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"cost.report","params":{"id":"pane-1","session":"review","usd_micros":125000,"input_tokens":500,"output_tokens":80}}
+```
+
+Include the complete cumulative totals on every report. Omitted token
+counts default to zero. `ratspace cost list [--pane ID]` returns the sum in
+`usd_micros` and individual `sessions`. The most recently updated 256
+pane and session pairs are retained until Ratspace exits, including reports
+from closed panes. Poll `cost.list` for updates.
+
 ## Native components
 
 Component panes participate in the same list, focus, status and event APIs as
 shell panes. Their `component` field identifies the configured executable or
 built-in name. Their `source_pane` field records the pane that launched them
-and may refer to a pane that has closed. Both fields are null for shells.
+and becomes null when a workspace component detaches. The `scope` field
+controls lifetime. Pane components close with the source, workspace ones
+stay open. These fields are null for shells.
 `component_ready` indicates a frame is available at the current pane size.
 
-`component.open` accepts a built-in name (`explorer`, `activity`, `ports`) or an
+`component.open` accepts a built-in name from `component.list` or an
 absolute path to an executable owned by the desktop user. The CLI builds Cargo
 projects locally and resolves the executable before making this call. No shell
 is involved.
 The optional `id` selects the source pane and defaults to the active pane.
 `scope` sets the initial data view for components that support it. Accepted values
-are `pane` (default) and `workspace`.
+are `pane` (default) and `workspace`. Launch `picker` to select a built-in
+interactively. For `preview`, `file` can specify an absolute path.
 Opening the same executable from the same source in the same tab replaces
 its process in place. The response includes `id`, `source_pane`, `pid`,
 `component` and `reloaded`.
@@ -185,12 +250,23 @@ Retry once the interaction ends.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `workspace.snapshot` | none | Mode, tabs, panes and apps |
+| `workspace.mode` | `mode` (`space` or `multiplexer`), optional `fit` for Space | Change view |
+| `workspace.snapshot` | optional pane `id` | Mode, tabs, panes and apps |
 | `tab.list`, `pane.list`, `app.list` | none | Array of matching objects |
 | `tab.get`, `pane.get`, `app.get` | optional `id` | One object; defaults to active tab, active pane, or focused app |
 | `pane.cwd` | pane `id` | Foreground job or shell directory in `cwd`, or `null` if unavailable or invalid UTF-8 |
 | `tab.focus`, `pane.focus`, `app.focus` | `id` | Focuses the item |
-| `component.open` | `component`, optional `id` | Launch or reload a native pane |
+| `pane.run` | `argv` array, absolute `cwd`, optional `label` | New pane ID and label |
+| `pane.capture` | `id` | Screen text and cursor when available |
+| `pane.send` | `id`, either `key` or `text` and/or `submit` | Queue input |
+| `pane.wait` | `id` | Nonblocking poll returning `id`, `done` and, on completion, `exit_code` |
+| `pane.close` | `id` | Request closure |
+| `timeline.list` | optional pane `id` | Recent events newest first, with Unix timestamps |
+| `cost.report` | `id`, `session`, `usd_micros`, optional `model`, `input_tokens`, `output_tokens` | Replace session totals |
+| `cost.list` | optional pane `id` | Retained session totals |
+| `component.list` | none | Built-in names and descriptions |
+| `component.open` | `component`, optional `id`, `scope`, `file` | Launch or reload a native pane |
+| `component.scope` | component pane `id`, `scope` | Notify the compositor of a scope change |
 | `component.get` | `id`, optional `text` | Component metadata, readiness and optional rendered text |
 | `pane.status` | pane `id`, `status` object | Returns whether the stored records changed |
 | `events.subscribe` | none | Initial snapshot, followed by notifications |

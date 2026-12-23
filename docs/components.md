@@ -13,28 +13,85 @@ When you launch a component, it opens beside its source pane. The original
 program keeps running. You can focus, resize, move and close either pane
 independently in the multiplexer and Space.
 
-In Space, a line runs from the source pane to its component. A small arrow
-points into the component and follows it as you move either pane. In the
-multiplexer, the arrow appears where the two borders touch. Closing the
-source removes the connection.
+In Space, a connector points into the component. In the multiplexer, the
+arrow sits where the two borders meet. Closing the source also closes its
+pane-scoped components, including nested previews. Workspace components
+stay open and lose their source link. Closing an entire tab closes all its
+panes, including workspace components in that tab.
 
 ## Built-in components
 
-The built-ins use the same SDK as components you [build yourself](#create-a-component).
-Press a shortcut from a source pane to open its component. Press it again
-from either pane to close that instance.
+Press **Alt+C** to open the picker for the focused pane. Type to filter,
+use **↑/↓** and **Enter** or click a result. The selected component replaces
+the picker. **Esc** cancels. Customize the shortcut under
+`[bindings.multiplexer]` with `action = "ToggleComponent", component = "picker"`.
 
-| Shortcut | Component | Purpose |
+[Browse the screenshot album](component-gallery/README.md) or
+[try the launch demo](../examples/launch-demo.md).
+
+```sh
+ratspace component list
+ratspace component pick --pane pane-1
+ratspace component run processes --pane pane-1
+```
+
+| Component | Shortcut | Purpose |
 | --- | --- | --- |
-| **Alt+E** | `explorer` | Browse project files and Git changes |
-| **Alt+A** | `activity` | Find blocked tasks, errors and progress reports |
-| **Alt+P** | `ports` | Inspect listening ports and active connections |
+| `picker` | **Alt+C** | Find and open a built-in component |
+| `explorer` | **Alt+E** | Browse files and Git changes |
+| `activity` | **Alt+A** | Find blocked tasks, errors and progress reports |
+| `ports` | **Alt+P** | Inspect listening ports and active connections |
+| `processes` | Picker | See the app or shell and its descendants, state and resident memory |
+| `timeline` | Picker | Review recent workspace events and program reports in UTC |
+| `costs` | Picker | See reported USD and token totals by session |
+| `artifacts` | Picker | Find recently changed files and open them in Preview |
+| `preview` | Picker | Follow a text, Markdown or JSON file as it changes |
+| `worktrees` | Picker | Start a new terminal tab in a Git worktree |
 
-Activity and Ports open on the source pane by default. Press **Tab** or
-click the header to switch between that pane and the whole workspace.
-Use **↑/↓**, **j/k** or the scroll wheel to select a row. Press **Enter**
-or click a row to jump to its owner. Both lists refresh about every two
-seconds while visible. Press **r** to refresh immediately.
+Activity, Ports, Processes, Timeline and Costs start on the source pane.
+**Tab** or a click on the header switches between that pane and the
+workspace while the source is alive. Use **↑/↓**, **j/k** or the wheel to
+select a row, then **Enter** or click to focus its owner if still open.
+Lists refresh every two seconds while visible. Press **r** to refresh now.
+Press a configured shortcut again from either pane to close its component.
+
+### Artifacts, Preview and Worktrees
+
+Artifacts shows changed and untracked regular files in the source Git
+repository, newest first. Other tools working in the same checkout can
+contribute files too. Outside Git it lists non-hidden files in the source
+directory. It examines up to 4,096 entries and shows up to 256 files.
+Press **Enter** on a file to open a linked Preview. In Explorer press **p**.
+
+```sh
+ratspace component run preview --file ./reports/results.json
+ratspace component run worktrees
+```
+
+Preview follows replacements at the same path. With no file it looks for
+`README.md`, `README`, `Cargo.toml` or `package.json` in the launch directory,
+in that order. It reads up to 512 KiB and shows at most 10,000 lines.
+Markdown headings and checklists are styled and valid JSON is indented.
+Use arrows or **hjkl** to scroll, **Home** to return and **r** to reload.
+Worktrees lists existing checkouts of the current repository. **Enter**
+opens a shell there without switching branches in the original checkout.
+
+### Timeline and Costs
+
+Timeline retains the latest 256 workspace events in memory. It records
+terminal, component and Wayland window lifecycle events and status changes.
+It does not log shell input. OSC updates within a single PTY read can merge.
+Use `ratspace timeline --pane pane-1` to read the same history.
+
+Tools can report cumulative session totals using the CLI or
+[`cost.report`](workspace-api.md#session-costs). Ratspace does not scan
+agent history or estimate prices. Run this in the pane doing the work.
+
+```sh
+ratspace cost report --session review --model reviewer --usd 0.34 --input-tokens 7120 --output-tokens 1184
+ratspace component run costs
+ratspace cost list
+```
 
 ### Explore a project
 
@@ -52,9 +109,8 @@ the explorer will show the contents of `src` on its next refresh. Press **c**
 to see changes across the entire repository.
 
 Ratspace uses the foreground job’s directory when available and falls back
-to the shell’s directory. A directory change closes the old preview. If the
-source closes or its directory becomes unavailable, the explorer keeps the
-last directory it could read.
+to the shell’s directory. A directory change closes the old preview. If the directory becomes unavailable, Explorer keeps the last
+readable directory.
 
 | Input | Action |
 | --- | --- |
@@ -150,9 +206,13 @@ component's in-memory state. A failed build leaves the current pane running.
 
 Use `Scope::current().snapshot()?` in a component to get a JSON workspace
 snapshot. By default the compositor sends only the source pane, its graphical
-apps and its tab. Switching focus leaves the source unchanged. If it closes,
-the snapshot contains empty lists. Use `--scope workspace` with `component run`
-to start with all panes instead.
+apps and its tab. Switching focus leaves the source unchanged.
+Use `--scope workspace` with `component run` to start with all panes.
+When changing views at runtime, call `Scope::Workspace.activate()?` or
+`Scope::Pane.activate()?` before updating the local scope. This tells the
+compositor whether to keep the component when the source closes. The
+initial environment variables remain unchanged. After detachment, switching
+back to pane scope is unavailable.
 
 The SDK reads `RATSPACE_COMPONENT_SCOPE` and `RATSPACE_SOURCE_PANE`.
 Scope filters the data requested through this helper. Components still run with
