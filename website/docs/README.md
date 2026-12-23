@@ -32,16 +32,34 @@ To start Ratspace from a Linux TTY instead, run `cargo run --features tty -- --t
 
 ## Configuration
 
-Find your leader key under `[bindings.multiplexer]` in
-[`crates/ratspace/config/ratspace.toml`](../../crates/ratspace/config/ratspace.toml).
-To use **Super**, replace the existing `leader` line with this setting.
+Ratspace reads `~/.config/ratspace/ratspace.toml` at startup. If you set
+`XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/ratspace/ratspace.toml` instead.
+
+Create the directory and open the file in your editor.
+
+```sh
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/ratspace"
+mkdir -p "$config_dir"
+${EDITOR:-vi} "$config_dir/ratspace.toml"
+```
+
+Only include settings you want to change. Everything else keeps its
+[built-in defaults](../../crates/ratspace/config/ratspace.toml).
+A `keys` list replaces all shortcuts in its section.
+
+This example sets **Super** as the leader key in the multiplexer.
 
 ```toml
+[bindings.multiplexer]
 leader = "super"
 ```
 
-To use the same key in Space and resize mode, also update `leader` under
+To use **Super** in Space and resize mode too, set `leader` under
 `[bindings.space]` and `[bindings.resize]`. Restart Ratspace to apply your changes.
+
+Without a personal config, Ratspace uses the first `ratspace/ratspace.toml`
+it finds in `XDG_CONFIG_DIRS` (by default, `/etc/xdg`). If no file exists,
+Ratspace uses the built-in defaults.
 
 ## What's next?
 

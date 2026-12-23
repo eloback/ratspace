@@ -98,9 +98,10 @@ The CLI waits up to five seconds for the first frame. If it times out, check
 
 ## Add a shortcut
 
-Add a binding to the `keys` array under `[bindings.multiplexer]` in
-[ratspace.toml](../../crates/ratspace/config/ratspace.toml). Use the executable
-path from `component run --json`.
+In [your config](./#configuration), add a binding to the `keys` array
+under `[bindings.multiplexer]`. If you don't have a `keys` array yet, copy it
+from the [default config](../../crates/ratspace/config/ratspace.toml) to keep
+the other shortcuts. Use the executable path from `component run --json`.
 
 ```toml
 { key = "u", action = "ToggleComponent", component = "/absolute/path/to/my-panel" },
