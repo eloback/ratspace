@@ -29,7 +29,7 @@ The generated project uses the SDK in your checkout. Keep that directory in plac
 ## Draw a widget
 
 Replace `my-panel/src/main.rs` with this example. It combines a Ratatui
-paragraph with a ratcn progress bar.
+paragraph with a [ratcn](https://ratcn.com/) progress bar.
 
 ```rust
 use ratspace_component::prelude::*;
@@ -57,7 +57,7 @@ fn main() -> std::io::Result<()> {
 | `tick` | Check for updates between input events. |
 
 Return `true` from `event` or `tick` to redraw. Mouse coordinates start at
-`(0, 0)` in the pane's content area. For interactive ratcn controls, see how
+`(0, 0)` in the pane's content area. For interactive [ratcn](https://ratcn.com/) controls, see how
 the counter pairs `render_into` with `handle_event`.
 
 Use stderr for logs. The SDK uses stdin and stdout for its

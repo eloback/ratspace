@@ -133,4 +133,4 @@ Run these commands in a Ratspace terminal to open a counter you can click.
 "$RATSPACE_BIN" component run my-panel
 ```
 
-[Build your own component](component-sdk.md) with Ratatui and ratcn.
+[Build your own component](component-sdk.md) with Ratatui and [ratcn](https://ratcn.com/).
