@@ -1,5 +1,9 @@
 # Summary
 
 - [Getting started](README.md)
-- [Native components](components.md)
-- [Workspace API and CLI](api.md)
+- [Components](components.md)
+- [Workspace CLI](api.md)
+
+# For developers
+
+- [API reference](protocol.md)
