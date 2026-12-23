@@ -124,13 +124,10 @@ impl State {
         drop(window);
         self.clipboard.backend = Some(backend);
         self.clipboard.worker.install(provider);
-        self.host_focus(focused);
+        self.clipboard_focus(focused);
     }
 
-    pub(crate) fn host_focus(&mut self, focused: bool) {
-        if !focused && self.selecting.take().is_some() {
-            self.space.pointer_to_app.remove(&0x110);
-        }
+    pub(super) fn clipboard_focus(&mut self, focused: bool) {
         if self.clipboard.backend.is_none() || self.clipboard.host_focused == focused {
             return;
         }

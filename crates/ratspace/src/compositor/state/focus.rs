@@ -1,7 +1,12 @@
 //! Keyboard routing and focus transitions between pane shells and app surfaces.
 
 use anyhow::Result;
-use smithay::{reexports::wayland_server::protocol::wl_surface::WlSurface, utils::SERIAL_COUNTER};
+use smithay::{
+    backend::input::{KeyState, Keycode},
+    input::keyboard::FilterResult,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::SERIAL_COUNTER,
+};
 
 use crate::{
     compositor::input as compositor_input,
@@ -154,7 +159,7 @@ impl State {
         &mut self,
         event: smithay::backend::input::InputEvent<I>,
     ) {
-        use smithay::backend::input::{InputEvent, KeyState, KeyboardKeyEvent};
+        use smithay::backend::input::{InputEvent, KeyboardKeyEvent};
         if matches!(&event, InputEvent::Keyboard { event } if event.state() == KeyState::Pressed) {
             self.sync_host_caps_lock();
         }
@@ -200,9 +205,8 @@ impl State {
         allow_vt_switch: bool,
     ) -> Option<u8> {
         use smithay::backend::input::{
-            ButtonState, Event, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
+            ButtonState, Event, InputEvent, KeyboardKeyEvent, PointerButtonEvent,
         };
-        use smithay::input::keyboard::FilterResult;
 
         if self.idle() && !matches!(&event, InputEvent::Keyboard { .. }) {
             return None;
@@ -232,10 +236,22 @@ impl State {
         let InputEvent::Keyboard { event, .. } = event else {
             return None;
         };
+        self.process_key(
+            event.key_code(),
+            event.state(),
+            Event::time(&event) as u32,
+            allow_vt_switch,
+        )
+    }
+
+    pub(super) fn process_key(
+        &mut self,
+        key_code: Keycode,
+        key_state: KeyState,
+        time: u32,
+        allow_vt_switch: bool,
+    ) -> Option<u8> {
         let serial = SERIAL_COUNTER.next_serial();
-        let time = Event::time(&event) as u32;
-        let key_code = event.key_code();
-        let key_state = event.state();
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
         let mut component = None;
@@ -290,107 +306,113 @@ impl State {
                     }
                     state.request_redraw();
                 }
-                if key_state == KeyState::Pressed
-                    && sym.modified_sym() == smithay::input::keyboard::Keysym::Escape
-                    && state.cancel_link()
+                // Re-resolve the held key when Shift or a lock changes mid-repeat.
+                let symbol = sym.modified_sym();
+                let key_event = |symbol| {
+                    let key = compositor_input::crossterm_key(symbol)?;
+                    let mut event = crossterm::event::KeyEvent::new(key, held);
+                    event.state.set(
+                        crossterm::event::KeyEventState::CAPS_LOCK,
+                        modifiers.caps_lock,
+                    );
+                    Some(event)
+                };
+                if symbol.is_modifier_key()
+                    && let Some(repeat) = &mut state.shell_key_repeat
                 {
-                    state.suppressed_keys.insert(key_code);
-                    return FilterResult::Intercept(());
+                    let event = keyboard.with_pressed_keysyms(|keys| {
+                        keys.into_iter()
+                            .find(|key| key.raw_code() == repeat.key_code)
+                            .and_then(|key| key_event(key.modified_sym()))
+                    });
+                    if let Some(event) = event {
+                        repeat.event = event;
+                    } else {
+                        state.shell_key_repeat = None;
+                    }
                 }
-                if bar_key_pressed {
-                    state.suppressed_keys.insert(key_code);
-                    state.shell_key_repeat = None;
-                    return FilterResult::Intercept(());
-                }
-                // Consume the release for any shortcut press intercepted earlier.
-                if key_state == KeyState::Released
-                    && state
+                if key_state == KeyState::Released {
+                    if state
                         .resize_repeat
                         .as_ref()
                         .is_some_and(|(key, _, _)| *key == key_code)
-                {
-                    state.resize_repeat = None;
-                }
-                if key_state == KeyState::Released && state.suppressed_keys.remove(&key_code) {
-                    return FilterResult::Intercept(());
-                }
-                if key_state == KeyState::Released
-                    && state
+                    {
+                        state.resize_repeat = None;
+                    }
+                    if state
                         .shell_key_repeat
                         .as_ref()
                         .is_some_and(|repeat| repeat.key_code == key_code)
-                {
-                    state.shell_key_repeat = None;
+                    {
+                        state.shell_key_repeat = None;
+                    }
+                    // Pair releases with the original press, even if a shortcut
+                    // changed the input mode or keyboard focus in between.
+                    return if state.forwarded_keys.remove(&key_code) {
+                        FilterResult::Forward
+                    } else {
+                        FilterResult::Intercept(())
+                    };
                 }
-                if key_state == KeyState::Pressed
-                    && allow_vt_switch
+                if symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link() {
+                    return FilterResult::Intercept(());
+                }
+                if bar_key_pressed {
+                    state.shell_key_repeat = None;
+                    return FilterResult::Intercept(());
+                }
+                if allow_vt_switch
                     && let Some(vt) = compositor_input::vt_switch_target(
                         sym.raw_latin_sym_or_raw_current_sym(),
                         modifiers.ctrl,
                         modifiers.alt,
                     )
                 {
-                    state.suppressed_keys.insert(key_code);
                     vt_switch = Some(vt);
                     return FilterResult::Intercept(());
                 }
                 if state.idle() {
-                    if key_state == KeyState::Pressed {
-                        idle_key = sym
-                            .raw_latin_sym_or_raw_current_sym()
-                            .and_then(compositor_input::crossterm_key);
-                        state.suppressed_keys.insert(key_code);
-                    }
+                    idle_key = sym
+                        .raw_latin_sym_or_raw_current_sym()
+                        .and_then(compositor_input::crossterm_key);
                     return FilterResult::Intercept(());
                 }
-                if state.exclusive_layer().is_some() {
+                if symbol.is_modifier_key() || state.exclusive_layer().is_some() {
+                    state.forwarded_keys.insert(key_code);
                     return FilterResult::Forward;
                 }
-                // XKB has already applied the current layout, Shift and lock state.
-                let key_event = compositor_input::crossterm_key(sym.modified_sym()).map(|key| {
-                    let mut event = crossterm::event::KeyEvent::new(key, held);
-                    event.state.set(
-                        crossterm::event::KeyEventState::CAPS_LOCK,
-                        modifiers.caps_lock,
-                    );
-                    event
+                let key_event = key_event(symbol);
+                let action = key_event.as_ref().and_then(|event| {
+                    let binding_sym = sym.raw_latin_sym_or_raw_current_sym()?;
+                    let binding_key = compositor_input::crossterm_key(binding_sym)?;
+                    let bindings = state
+                        .space_bindings
+                        .keys
+                        .iter()
+                        .filter(|_| state.space.visible)
+                        .chain(&state.multiplexer_bindings.keys);
+                    if state.resize_mode {
+                        return compositor_input::resize_mode_action(
+                            binding_key,
+                            event.modifiers,
+                            bindings,
+                            &state.resize_bindings,
+                        );
+                    }
+                    bindings
+                        .chain(&state.terminal_bindings)
+                        .find(|binding| {
+                            binding.key == binding_key && binding.modifiers == event.modifiers
+                        })
+                        .map(|binding| {
+                            component = binding.component.clone();
+                            binding.action
+                        })
+                        .filter(|action| {
+                            !matches!(action, MultiplexerAction::Copy | MultiplexerAction::Paste)
+                                || state.focused_pane_id().is_some()
+                        })
                 });
-                let action = (key_state == KeyState::Pressed)
-                    .then(|| {
-                        let event = key_event.as_ref()?;
-                        let binding_sym = sym.raw_latin_sym_or_raw_current_sym()?;
-                        let binding_key = compositor_input::crossterm_key(binding_sym)?;
-                        let bindings = state
-                            .space_bindings
-                            .keys
-                            .iter()
-                            .filter(|_| state.space.visible)
-                            .chain(&state.multiplexer_bindings.keys);
-                        if state.resize_mode {
-                            return compositor_input::resize_mode_action(
-                                binding_key,
-                                event.modifiers,
-                                bindings,
-                                &state.resize_bindings,
-                            );
-                        }
-                        bindings
-                            .chain(&state.terminal_bindings)
-                            .find(|binding| {
-                                binding.key == binding_key && binding.modifiers == event.modifiers
-                            })
-                            .map(|binding| {
-                                component = binding.component.clone();
-                                binding.action
-                            })
-                            .filter(|action| {
-                                !matches!(
-                                    action,
-                                    MultiplexerAction::Copy | MultiplexerAction::Paste
-                                ) || state.focused_pane_id().is_some()
-                            })
-                    })
-                    .flatten();
 
                 if (state.resize_mode
                     || (state.layer_focus.is_none()
@@ -398,57 +420,52 @@ impl State {
                         && state.space.focus.is_none()))
                     && action.is_none()
                 {
-                    if key_state == KeyState::Pressed {
-                        state.suppressed_keys.insert(key_code);
-                    }
                     return FilterResult::Intercept(());
                 }
                 // Match compositor bindings before routing keys to the focused app or shell.
                 if (state.app_focus.is_some() || state.layer_focus.is_some()) && action.is_none() {
+                    state.forwarded_keys.insert(key_code);
                     return FilterResult::Forward;
                 }
-                if key_state == KeyState::Pressed {
-                    if let Some(action) = action {
-                        state.suppressed_keys.insert(key_code);
-                        state.shell_key_repeat = None;
-                        if state.resize_mode
-                            && state.keyboard_repeat_rate > 0
-                            && matches!(
-                                action,
-                                MultiplexerAction::ResizeLeft
-                                    | MultiplexerAction::ResizeRight
-                                    | MultiplexerAction::ResizeUp
-                                    | MultiplexerAction::ResizeDown
-                            )
-                        {
-                            state.resize_repeat = Some((
-                                key_code,
-                                action,
-                                std::time::Instant::now() + state.keyboard_repeat_delay,
-                            ));
-                        }
-                        binding_action = Some(action);
-                        return FilterResult::Intercept(());
+                if let Some(action) = action {
+                    state.shell_key_repeat = None;
+                    if state.resize_mode
+                        && state.keyboard_repeat_rate > 0
+                        && matches!(
+                            action,
+                            MultiplexerAction::ResizeLeft
+                                | MultiplexerAction::ResizeRight
+                                | MultiplexerAction::ResizeUp
+                                | MultiplexerAction::ResizeDown
+                        )
+                    {
+                        state.resize_repeat = Some((
+                            key_code,
+                            action,
+                            std::time::Instant::now() + state.keyboard_repeat_delay,
+                        ));
                     }
-                    if let Some(event) = key_event {
-                        match state.send_pane_key(event) {
-                            Ok(Some(pane)) if state.keyboard_repeat_rate > 0 => {
-                                state.shell_key_repeat = Some(super::ShellKeyRepeat {
-                                    pane,
-                                    key_code,
-                                    event,
-                                    next_repeat: std::time::Instant::now()
-                                        + state.keyboard_repeat_delay,
-                                    interval: std::time::Duration::from_secs_f64(
-                                        1.0 / f64::from(state.keyboard_repeat_rate),
-                                    ),
-                                });
-                            }
-                            Err(error) => {
-                                state.stop_with_error(error.context("send keyboard input to pane"))
-                            }
-                            _ => {}
+                    binding_action = Some(action);
+                    return FilterResult::Intercept(());
+                }
+                if let Some(event) = key_event {
+                    match state.send_pane_key(event) {
+                        Ok(Some(pane)) if state.keyboard_repeat_rate > 0 => {
+                            state.shell_key_repeat = Some(super::ShellKeyRepeat {
+                                pane,
+                                key_code,
+                                event,
+                                next_repeat: std::time::Instant::now()
+                                    + state.keyboard_repeat_delay,
+                                interval: std::time::Duration::from_secs_f64(
+                                    1.0 / f64::from(state.keyboard_repeat_rate),
+                                ),
+                            });
                         }
+                        Err(error) => {
+                            state.stop_with_error(error.context("send keyboard input to pane"))
+                        }
+                        _ => {}
                     }
                 }
                 FilterResult::Intercept(())

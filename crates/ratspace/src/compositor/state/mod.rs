@@ -152,8 +152,8 @@ pub(crate) struct State {
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
     tab_transition: Option<TabTransition>,
     splash: Option<Splash>,
-    /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
-    suppressed_keys: HashSet<smithay::backend::input::Keycode>,
+    /// Keys forwarded to the Wayland seat, awaiting their matching releases.
+    forwarded_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
     shell_key_repeat: Option<ShellKeyRepeat>,
     /// Delay before a held shell key starts repeating.
@@ -441,7 +441,7 @@ impl State {
             pending_pane_geometry: None,
             tab_transition: None,
             splash: None,
-            suppressed_keys: HashSet::new(),
+            forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
