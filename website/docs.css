@@ -54,6 +54,16 @@ main h2, main h3 { margin-block: 1.5em .75em }
 .home:hover { text-decoration: underline }
 @media print { .home { display: none } }
 
+#walkthrough { container-type: inline-size; scroll-margin-top: var(--menu-bar-height) }
+#walkthrough iframe {
+  display: block;
+  width: 100%;
+  height: calc(68cqw + 100px);
+  border: 0;
+  border-radius: 9px;
+}
+@media print { #walkthrough { display: none } }
+
 .component-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));

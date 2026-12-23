@@ -1,1 +1,11 @@
 <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
+<script type="module">
+    const guide = document.getElementById('walkthrough')
+    if (guide) {
+        const frame = document.createElement('iframe')
+        frame.title = 'Try Ratspace in four steps'
+        frame.loading = 'lazy'
+        frame.src = '{{path_to_root}}../demo/guide.html'
+        guide.replaceChildren(frame)
+    }
+</script>

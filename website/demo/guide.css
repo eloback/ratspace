@@ -1,0 +1,54 @@
+body { min-height: 100svh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center }
+.demo { max-width: 860px; color: var(--text) }
+.cue, .controls, .chapters { display: flex; align-items: center }
+.cue { height: 50px; justify-content: center; gap: .75em; font-size: clamp(13px, 2.5cqw, 17px) }
+.cue kbd, .cue button {
+  font: .9em var(--mono); color: var(--gold); padding: .2em .5em;
+  background: #222f43; border: 1px solid #485b73; border-bottom-width: 2px; border-radius: 5px;
+}
+.cue button:hover { border-color: var(--gold) }
+.controls { height: 50px; gap: 1em; padding-inline: 5px; font-size: clamp(13px, 2.4cqw, 16px) }
+.controls button { height: 40px; outline-offset: 0 }
+.playback { width: 36px; font: 20px var(--mono); color: var(--gold) }
+.chapters { flex: 1; gap: .5em }
+.chapters button { flex: 1; color: var(--dim); border-bottom: 2px solid var(--line) }
+.chapters button:hover, .chapters button[aria-pressed=true] { border-color: var(--gold); color: var(--gold) }
+
+.desktop { aspect-ratio: 100 / 68; box-shadow: none }
+.desktop .pane { font-size: 2.7cqw }
+.desktop .shell { --x: 54%; --y: 6%; --w: 42%; --h: 38%; background: #0c1523 }
+.desktop .client { --x: 4%; --y: 6%; --w: 44%; --h: 38% }
+.desktop .explorer { --x: 54%; --y: 52%; --w: 42%; --h: 38% }
+.desktop .reader { --x: 12%; --y: 48%; --w: 36%; --h: 38%; font-size: 2.1cqw }
+.desktop .pane.current { border-color: var(--gold); z-index: 1 }
+.desktop .current :is(.strip, .address) { color: var(--gold); background: #354158 }
+.desktop .pane[aria-hidden=true] { visibility: hidden }
+.shell:not(.current) .caret { opacity: .35 }
+.client .caret { align-self: center; margin-left: -.58em }
+.desktop:not([data-action=launch]) .client .caret { visibility: hidden }
+.desktop.tiled :is(.client, .reader) { --x: 0% }
+.desktop.tiled :is(.shell, .explorer) { --x: 50% }
+.desktop.tiled .shell { --y: 0% }
+.desktop.tiled .reader { font-size: 2.7cqw }
+.desktop.tiled .client:has(~ .reader[aria-hidden=true]),
+.desktop.tiled .shell:has(~ .explorer[aria-hidden=true]) { --h: 93% }
+.desktop.tiled .client:has(~ .shell[aria-hidden=true]) { --w: 100%; font-size: 3.8cqw }
+.desktop .explorer .body { line-height: 1.28; padding-block: .38em }
+.explorer .body div { padding-left: 1.5em }
+.explorer .body div.selected { color: var(--gold); background: #30425c; border-radius: 3px }
+.explorer .selected::before { content: '› '; margin-left: -1.2em; white-space: pre }
+.desktop .site em { color: var(--gold) }
+.desktop .reader strong { font-size: 1.2em }
+.deck-bar span:first-child { padding: .04em .62em; color: var(--bg); background: var(--gold); border-radius: 2px }
+
+.desktop .client .window-switch { display: grid; grid-template-rows: auto 1fr; inset: 0; width: 100%; height: 100%; background: var(--bg) }
+.desktop .client .window-switch::after { content: none }
+.address { display: flex; align-items: center; gap: 1em; background: #263951; padding: .32em .8em; font-size: .8em }
+.address span { flex: 1; background: #101c2d; padding-inline: 1em; border-radius: 1em }
+.site { display: flex; align-items: center; justify-content: center; gap: .6em; font: 650 1.2em/1.1 'Space Grotesk', sans-serif; letter-spacing: -.05em }
+.site img { width: 18% }
+[data-action=launch] .client .prompt span { --length: 7ch; animation: type .55s steps(7) .2s both }
+.pointer { position: absolute; width: 3cqw; top: 50%; left: 39%; opacity: 0; z-index: 2; transition: opacity .2s }
+[data-action=grab] .pointer, [data-action=drag] .pointer { opacity: 1 }
+.desktop[data-action=drag] .reader { --x: 4%; --y: 52%; transition-duration: .9s }
+[data-action=drag] .pointer { left: 31%; top: 54%; --drag: .9s cubic-bezier(.22,.74,.2,1); transition: left var(--drag), top var(--drag) }

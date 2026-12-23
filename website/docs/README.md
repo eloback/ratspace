@@ -24,7 +24,11 @@ To start Ratspace from a Linux TTY instead, run `cargo run --features tty -- --t
 3. Press **Leader+E** to open Explorer. Select `README.md` and press **p** to preview it.
 4. Press **Leader+Space** to drag the panes around in Space. Press it again to tile them.
 
-[![A terminal connected to Activity and a Markdown preview in Space](../components/flight-deck.png)](../components/flight-deck.png)
+<div id="walkthrough">
+
+[Play the interactive walkthrough](https://ratspace.io/demo/guide.html)
+
+</div>
 
 ## Configuration
 
