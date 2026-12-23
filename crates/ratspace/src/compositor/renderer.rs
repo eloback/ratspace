@@ -459,9 +459,15 @@ impl TerminalRenderer {
         };
         let style = Style::default().fg(color).bg(Color::Rgb(r, g, b));
         let logo_width = LOGO.iter().map(|line| line.len()).max().unwrap_or(0);
-        if usize::from(area.width) >= logo_width && area.height >= LOGO.len() as u16 {
+        let prompt_y = if idle && area.height >= 3 {
+            (area.height / 2 + 5).min(area.height - 2)
+        } else {
+            area.height
+        };
+        let logo_height = LOGO.len() as u16;
+        if usize::from(area.width) >= logo_width && prompt_y >= logo_height {
             let x = (area.width - logo_width as u16) / 2;
-            let y = (area.height - LOGO.len() as u16) / 2;
+            let y = ((area.height - logo_height) / 2).min(prompt_y - logo_height);
             for (row, line) in LOGO.iter().enumerate() {
                 cells.set_string(x, y + row as u16, line, style);
             }
@@ -469,17 +475,20 @@ impl TerminalRenderer {
             let text = "ratspace";
             let width = usize::from(area.width).min(text.len());
             let x = (area.width - width as u16) / 2;
-            cells.set_stringn(x, area.height / 2, text, width, style);
+            let y = (area.height / 2).min(prompt_y - 1);
+            cells.set_stringn(x, y, text, width, style);
         }
-        if idle && area.height >= 3 {
-            let prompt = if area.width >= 40 {
-                "Enter  Launch a terminal      q  Quit"
+        if prompt_y < area.height {
+            const PROMPT: &str = "Press Enter to enter the space";
+            let prompt = if usize::from(area.width) >= PROMPT.len() {
+                PROMPT
             } else {
-                "Enter  Start   q  Quit"
+                "Enter to start"
             };
-            let x = area.width.saturating_sub(prompt.len() as u16) / 2;
-            let y = (area.height / 2 + 5).min(area.height - 1);
-            cells.set_stringn(x, y, prompt, area.width as usize, style);
+            for (y, line) in [(prompt_y, prompt), (prompt_y + 1, "q to quit")] {
+                let x = area.width.saturating_sub(line.len() as u16) / 2;
+                cells.set_stringn(x, y, line, area.width as usize, style);
+            }
         }
         let rows: Vec<_> = (0..area.height).collect();
         renderer.draw(&cells, &rows, None)
