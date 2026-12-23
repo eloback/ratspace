@@ -12,59 +12,33 @@
       <path opacity=".5" d="M86 46h2v2h-2zM57 64h2v2h-2zM162 90h2v2h-2zM200 25h2v2h-2zM116 9h2v2h-2z"/>
       <path fill="#ffe5ae" d="M19 93h2v8h-2zM16 96h8v2h-8z"/>
     </pattern>
-    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
-      <path d="M0 30V0H30" fill="none" stroke="#90c5ff" stroke-opacity=".22"/>
-    </pattern>
-    <pattern id="cells" width="11" height="24" patternUnits="userSpaceOnUse">
-      <rect width="11" height="24" fill="none" stroke="#f6c575" stroke-opacity=".18"/>
+    <pattern id="cells" width="13" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 24V0H13" fill="none" stroke="#7195bb" stroke-opacity=".28"/>
     </pattern>
     <g id="handle" fill="#99afc9">
       <path d="M0 0h3v3H0zm6 0h3v3H6zM0 5h3v3H0zm6 0h3v3H6zM0 10h3v3H0zm6 0h3v3H6z"/>
-    </g>
-    <g id="shell-frame">
-      <rect width="422" height="226" rx="5" fill="#0c1421" stroke="#7ea7cf" stroke-width="2"/>
-      <path fill="#22364c" d="M1 1h420v31H1z"/>
-      <use href="#handle" x="13" y="10"/>
     </g>
   </defs>
 
   <!-- The starfield sits behind all four panes in the assembled view. -->
   <g id="skyline">
-    <rect width="900" height="540" rx="10" fill="#0c1423" stroke="#4b617c" stroke-width="2"/>
+    <rect width="900" height="540" rx="10" fill="#0c1423" stroke="var(--arch-edge, #4b617c)" stroke-width="2"/>
     <rect width="900" height="540" rx="10" fill="url(#stars)" opacity=".75"/>
   </g>
-  <g id="bounds" fill="none" stroke="#90c6fa" stroke-width="2">
-    <g stroke-dasharray="9 6">
-      <rect x="42" y="44" width="422" height="226" rx="5"/>
-      <rect x="42" y="308" width="336" height="176" rx="5"/>
-      <rect x="439" y="308" width="419" height="176" rx="5"/>
-    </g>
-    <rect x="506" y="44" width="352" height="226" rx="5" stroke="#ffca76" stroke-width="3"/>
-    <g fill="#aacff6" stroke="none" text-anchor="middle" font-size="26">
-      <text x="253" y="166">~/orbit</text>
-      <text x="682" y="166" fill="#ffca76">Firefox</text>
-      <text x="210" y="405">Explorer</text>
-      <text x="649" y="405">Preview</text>
-    </g>
-  </g>
-  <g id="overlay">
-    <g fill="none" stroke="#9fb4ca" stroke-width="2">
-      <path d="M209 270v31m-6-7 6 8 6-8M378 397h54m-7-6 8 6-8 6"/>
-    </g>
-    <g fill="#ffca76">
-      <circle cx="209" cy="281" r="4"/><circle cx="399" cy="397" r="4"/>
-      <path d="M18 505h29v26H18z"/>
-    </g>
-    <text x="27" y="524" fill="#101727" font-weight="bold">1</text>
-    <text x="59" y="524" fill="#a2b9d1">2  3</text>
-    <text x="124" y="524" fill="#ffca76">Space</text>
-    <text x="757" y="524" fill="#abc2d7">87%  18:42</text>
-    <path d="M733 199v28l7-6 6 11 5-3-6-10 10-1z" fill="#f3f8ff" stroke="#081528" stroke-width="2"/>
+  <!-- The status strip and pointer float above the windows. -->
+  <g id="overlay" font-size="21">
+    <rect x="1" y="1" width="898" height="35" rx="6" fill="#24354c" stroke="var(--arch-edge, #6c85a1)"/>
+    <rect x="9" y="5" width="34" height="27" rx="3" fill="#ffca76"/>
+    <text x="20" y="26" fill="#101727" font-weight="bold">1</text>
+    <text x="58" y="26" fill="#bbcee4">2 3</text>
+    <text x="132" y="26" fill="#ffca76">Space</text>
+    <text x="744" y="26" fill="#cbdbed">87%  18:42</text>
+    <path d="M359 138v35l9-8 7 14 7-4-8-13 13-1z" fill="#f3f8ff" stroke="#081528" stroke-width="2"/>
   </g>
 
   <!-- This client occupies exactly the same rectangle as its parent shell. -->
   <g id="browser" transform="translate(506 44)">
-    <rect width="352" height="226" rx="5" fill="#263951" stroke="#7788ae" stroke-width="2"/>
+    <rect width="352" height="226" rx="5" fill="#263951" stroke="var(--arch-edge, #7788ae)" stroke-width="2"/>
     <path fill="none" stroke="#c1d5e7" stroke-width="2" d="M20 11l-6 6 6 6m-6-6h13m9-6 6 6-6 6"/>
     <rect x="57" y="6" width="258" height="23" rx="10" fill="#101c2d"/>
     <text x="74" y="23" font-size="15" fill="#d2dfef">localhost:5173</text>
@@ -87,28 +61,46 @@
     </g>
   </g>
 
-  <!-- Extra detail appears only on the sheet being explained. -->
-  <g id="client" fill="#cfe2fa" font-size="24">
-    <text x="52" y="112" font-size="30" fill="#9ad7ff">Firefox</text>
-    <text x="52" y="155">Wayland client</text>
-    <text x="52" y="200" fill="#92d7b2">xdg_toplevel</text>
-    <path d="M288 188h208m-14-10 14 10-14 10" stroke="#92d7b2" stroke-width="3" fill="none"/>
-    <path d="M682 270v90H238v54" stroke="#97bcea" fill="none" stroke-dasharray="7 7" stroke-width="3"/>
-    <circle cx="238" cy="414" r="6" fill="#ffca76"/>
-    <text x="238" y="458" text-anchor="middle">pane-2 · shell</text>
+  <!-- The multiplexer owns the four slots, including their grips and titles. -->
+  <g id="layout" font-size="20">
+    <g fill="#203149" stroke="var(--arch-edge, #8ba9ca)" stroke-width="2">
+      <rect x="42" y="44" width="422" height="226" rx="5"/>
+      <rect x="506" y="44" width="352" height="226" rx="5"/>
+      <rect x="42" y="308" width="336" height="176" rx="5"/>
+      <rect x="439" y="308" width="419" height="176" rx="5"/>
+    </g>
+    <path fill="url(#cells)" d="M43 76h420v193H43zM507 76h350v193H507zM43 340h334v143H43zM440 340h417v143H440z"/>
+    <use href="#handle" x="55" y="54"/>
+    <use href="#handle" x="519" y="54"/>
+    <use href="#handle" x="55" y="318"/>
+    <use href="#handle" x="452" y="318"/>
+    <text x="78" y="67">~/orbit</text>
+    <text x="542" y="67">~/orbit</text>
+    <text x="78" y="331">Explorer</text>
+    <text x="475" y="331">Preview · README.md</text>
   </g>
-  <g id="message" font-size="24" fill="#90cfff">
-    <path d="M210 308V153h439v155m-10-14 10 14 10-14" stroke="#90cfff" stroke-width="3" fill="none"/>
-    <rect x="104" y="109" width="652" height="88" rx="8" fill="#152437" stroke="#90cfff" stroke-width="2"/>
-    <text x="430" y="162" text-anchor="middle">{ "file": <tspan fill="#ffca76">"/home/rat/orbit/README.md"</tspan> }</text>
-    <circle cx="210" cy="308" r="6" fill="#ffca76"/>
+
+  <!-- Terminal cells sit in the top two slots. Firefox covers the second. -->
+  <g id="shells" font-size="21">
+    <g transform="translate(42 44)">
+      <rect x="1" y="32" width="420" height="193" rx="3" fill="#0c1421" stroke-width="1.5" stroke="var(--arch-edge, #5d7e9c)"/>
+      <text x="18" y="67"><tspan fill="#92d7b2">❯</tspan> npm run dev</text>
+      <text x="18" y="113"><tspan font-weight="bold" fill="#9fdbb1">VITE</tspan>  ready in 148 ms</text>
+      <text x="18" y="141">Local  <tspan fill="#8bcaff">http://localhost:5173</tspan></text>
+      <text x="18" y="183" fill="#a2b3c9">18:41:58 <tspan fill="#dbb4fa">[vite]</tspan> <tspan fill="#a3d8b8">hmr update</tspan></text>
+      <text x="18" y="210" fill="#a6b5ca">/src/sky.css</text>
+    </g>
+    <g transform="translate(506 44)">
+      <rect x="1" y="32" width="350" height="193" rx="3" fill="#0c1421" stroke-width="1.5" stroke="var(--arch-edge, #5d7e9c)"/>
+      <text x="18" y="67"><tspan fill="#9fdbb1">❯</tspan> firefox localhost:5173</text>
+      <path fill="#ffca76" d="M18 82h12v23H18z"/>
+    </g>
   </g>
-  <g id="widgets">
+
+  <!-- Only the two Ratatui buffers and their connection move together. -->
+  <g id="widgets" font-size="20">
     <g transform="translate(42 308)">
-      <rect width="336" height="176" rx="5" fill="#121e30" stroke="#718aa9" stroke-width="2"/>
-      <path fill="#24374c" d="M1 1h334v31H1z"/>
-      <use href="#handle" x="13" y="10"/>
-      <text x="36" y="23">Explorer</text>
+      <rect x="1" y="32" width="334" height="143" rx="3" fill="#121e30" stroke-width="1.5" stroke="var(--arch-edge, #6187a8)"/>
       <text x="18" y="60" fill="#97d3ff">⌄ ~/orbit</text>
       <text x="44" y="86" fill="#a7bee1">src/</text>
       <text x="44" y="112">index.html</text>
@@ -116,83 +108,14 @@
       <text x="22" y="144" fill="#ffce80">› README.md</text>
       <text x="294" y="144" fill="#9adbb4">M</text>
     </g>
+    <path d="M378 397h54m-7-6 8 6-8 6" fill="none" stroke="#abc6df" stroke-width="3"/>
+    <circle cx="400" cy="397" r="5" fill="#ffca76"/>
     <g transform="translate(439 308)">
-      <rect width="419" height="176" rx="5" fill="#121e30" stroke="#718aa9" stroke-width="2"/>
-      <path fill="#24374c" d="M1 1h417v31H1z"/>
-      <use href="#handle" x="13" y="10"/>
-      <text x="36" y="23">Preview · README.md</text>
-      <text x="18" y="67" font-weight="bold" font-size="22" fill="#94caff">Orbit / Launch checklist</text>
-      <text x="18" y="103"><tspan fill="#9fdbb1">✓</tspan> Generate the star map</text>
+      <rect x="1" y="32" width="417" height="143" rx="3" fill="#121e30" stroke-width="1.5" stroke="var(--arch-edge, #6187a8)"/>
+      <text x="18" y="65" font-weight="bold" font-size="23" fill="#94caff">Orbit / Launch checklist</text>
+      <text x="18" y="101"><tspan fill="#9fdbb1">✓</tspan> Generate the star map</text>
       <text x="18" y="128"><tspan fill="#9fdbb1">✓</tspan> Start the dev server</text>
-      <text x="18" y="153"><tspan fill="#ffca76">○</tspan> Publish the site</text>
+      <text x="18" y="155"><tspan fill="#ffca76">○</tspan> Publish the site</text>
     </g>
-  </g>
-
-  <g id="shells">
-    <g transform="translate(42 44)">
-      <use href="#shell-frame"/>
-      <text x="36" y="23">~/orbit</text>
-      <text x="18" y="66"><tspan fill="#92d7b2">❯</tspan> npm run dev</text>
-      <text x="18" y="112"><tspan font-weight="bold" fill="#9fdbb1">VITE</tspan>  ready in 148 ms</text>
-      <text x="18" y="139">Local   <tspan fill="#8bcaff">http://localhost:5173</tspan></text>
-      <text x="18" y="185" fill="#8496b0">18:41:58 <tspan fill="#dbb4fa">[vite]</tspan> <tspan fill="#a3d8b8">hmr update</tspan></text>
-      <text x="18" y="209" fill="#a6b5ca">/src/sky.css</text>
-    </g>
-    <g transform="translate(506 44)">
-      <use href="#shell-frame" transform="scale(.834 1)"/>
-      <text x="36" y="23">~/orbit</text>
-      <text x="18" y="66"><tspan fill="#9fdbb1">❯</tspan> firefox localhost:5173</text>
-      <path fill="#ffca76" d="M18 78h11v22H18z"/>
-    </g>
-  </g>
-  <g id="cell-grid">
-    <rect x="49" y="78" width="407" height="192" fill="url(#cells)"/>
-    <rect x="513" y="78" width="341" height="192" fill="url(#cells)"/>
-    <g fill="#21344c" stroke="#86aecb" stroke-width="2">
-      <rect x="44" y="360" width="196" height="86" rx="6"/>
-      <rect x="335" y="360" width="196" height="86" rx="6"/>
-      <path d="M240 403h93m-13-10 13 10-13 10m211 0h90m-13-10 13 10-13 10" fill="none"/>
-      <rect x="624" y="360" width="232" height="86" rx="6"/>
-    </g>
-    <g text-anchor="middle" font-size="25" fill="#b9ddff">
-      <text x="142" y="412">PTY bytes</text>
-      <text x="433" y="412">fux-vt</text>
-      <text x="740" y="412">Styled cells</text>
-    </g>
-  </g>
-
-  <g id="layout" fill="#c0b3fc" text-anchor="middle">
-    <rect width="900" height="540" rx="10" fill="url(#grid)"/>
-    <g stroke="#c0b3fc" stroke-width="2" fill="#ba99ff" fill-opacity=".07">
-      <rect x="42" y="44" width="422" height="226" rx="5"/>
-      <rect x="506" y="44" width="352" height="226" rx="5"/>
-      <rect x="42" y="308" width="336" height="176" rx="5"/>
-      <rect x="439" y="308" width="419" height="176" rx="5"/>
-    </g>
-    <g font-size="23">
-      <text x="253" y="160">pane-1 · shell</text>
-      <text x="682" y="160">pane-2 · shell</text>
-      <text x="210" y="400">pane-3 · explorer</text>
-      <text x="649" y="400">pane-4 · preview</text>
-    </g>
-    <text x="42" y="520" text-anchor="start">tab-1   /   4 panes</text>
-    <text x="858" y="520" text-anchor="end">ratspace pane list</text>
-  </g>
-
-  <g id="display" text-anchor="middle" fill="#92dfe8" font-size="24">
-    <rect width="900" height="540" rx="10" fill="url(#grid)"/>
-    <g stroke="#78cbdb" stroke-width="2.5" fill="#133044">
-      <path d="M236 144v66h428v-66M450 210v41m0 84v42H236v42m214-42h214v42" fill="none"/>
-      <rect x="72" y="60" width="328" height="84" rx="8"/>
-      <rect x="500" y="60" width="328" height="84" rx="8"/>
-      <rect x="286" y="251" width="328" height="84" rx="8"/>
-      <rect x="72" y="419" width="328" height="74" rx="8"/>
-      <rect x="500" y="419" width="328" height="74" rx="8"/>
-    </g>
-    <text x="236" y="111">ratatui-smithay</text>
-    <text x="664" y="111">Wayland surfaces</text>
-    <text x="450" y="302" fill="#e1fbff" font-weight="bold">Smithay</text>
-    <text x="236" y="465">winit · window</text>
-    <text x="664" y="465">DRM · TTY</text>
   </g>
 </svg>

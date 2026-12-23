@@ -172,32 +172,19 @@
           </div>
           <svg class="stack" viewBox="0 0 1000 840" aria-hidden="true">
             <g transform="translate(50 150)">
-              <g id="display" class="internal"><use href="architecture/desktop.svg#display"/></g>
-              <g id="layout" class="internal"><use href="architecture/desktop.svg#layout"/></g>
-              <g id="shells">
-                <use class="skyline" href="architecture/desktop.svg#skyline"/>
-                <use href="architecture/desktop.svg#shells"/>
-                <use class="detail" href="architecture/desktop.svg#cell-grid"/>
-              </g>
-              <g id="widgets">
-                <use class="detail" href="architecture/desktop.svg#message"/>
-                <use href="architecture/desktop.svg#widgets"/>
-              </g>
-              <g id="browser">
-                <use class="detail" href="architecture/desktop.svg#client"/>
-                <use href="architecture/desktop.svg#browser"/>
-              </g>
-              <g id="overlay">
-                <use class="detail" href="architecture/desktop.svg#bounds"/>
-                <use href="architecture/desktop.svg#overlay"/>
-              </g>
+              <use id="display" href="architecture/desktop.svg#skyline"/>
+              <use id="layout" y="24" href="architecture/desktop.svg#layout"/>
+              <use id="widgets" y="24" href="architecture/desktop.svg#widgets"/>
+              <use id="shells" y="24" href="architecture/desktop.svg#shells"/>
+              <use id="browser" y="24" href="architecture/desktop.svg#browser"/>
+              <use id="overlay" href="architecture/desktop.svg#overlay"/>
             </g>
           </svg>
           <div class="layer-list" role="group" aria-label="Explore a layer">
             <button type="button" aria-controls="overlay">Space<small>Desktop overlay</small></button>
             <button type="button" aria-controls="browser">Graphical apps<small>Wayland surfaces</small></button>
-            <button type="button" aria-controls="widgets">Components<small>Ratatui</small></button>
             <button type="button" aria-controls="shells">Terminals<small>PTY + fux-vt</small></button>
+            <button type="button" aria-controls="widgets">Components<small>Ratatui</small></button>
             <button type="button" aria-controls="layout">Multiplexer<small>Tabs and panes</small></button>
             <button type="button" aria-controls="display">Compositor<small>Smithay</small></button>
           </div>

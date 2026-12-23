@@ -23,7 +23,11 @@
   width: 100%; overflow: visible; pointer-events: none;
   font: 18px var(--mono); fill: #d7e5f4; font-variant-ligatures: none;
 }
-.stack .internal, .stack .detail { opacity: 0 }
+.stack .guides { stroke: #ffca7699; stroke-width: 1.5; stroke-dasharray: 4 5 }
+.stack .selected { --arch-edge: var(--gold) }
+.stack .leaders { color: #647d9b; fill: #98afc8 }
+.stack .leaders line { stroke: currentColor }
+.stack .leaders.selected { color: var(--gold); fill: currentColor }
 .layer-list {
   visibility: hidden; display: grid; align-self: stretch;
   grid-template-rows: repeat(6, 1fr);
