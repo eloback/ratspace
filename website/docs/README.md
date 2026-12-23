@@ -94,6 +94,12 @@ Only include settings you want to change. Everything else keeps its
 [built-in defaults](../../crates/ratspace/config/ratspace.toml).
 A `keys` list replaces all shortcuts in its section.
 
+Without a personal config, Ratspace uses the first `ratspace/ratspace.toml`
+it finds in `XDG_CONFIG_DIRS` (by default, `/etc/xdg`). If no file exists,
+Ratspace uses the built-in defaults.
+
+### Leader key
+
 This example sets **Super** as the leader key in the multiplexer.
 
 ```toml
@@ -104,9 +110,42 @@ leader = "super"
 To use **Super** in Space and resize mode too, set `leader` under
 `[bindings.space]` and `[bindings.resize]`. Restart Ratspace to apply your changes.
 
-Without a personal config, Ratspace uses the first `ratspace/ratspace.toml`
-it finds in `XDG_CONFIG_DIRS` (by default, `/etc/xdg`). If no file exists,
-Ratspace uses the built-in defaults.
+### Status bar
+
+By default, hold **Leader+Shift** to show the status bar. Hold **Leader**
+alone to see just the tab numbers. To change the shortcut, edit the
+`ShowBar` binding under `[bindings.multiplexer]`.
+
+Install [i3status](https://i3wm.org/docs/i3status.html) with your package
+manager. Ratspace starts it automatically. Set `output_format = "i3bar"` in
+the `general` section of `~/.config/i3status/config`. If you don't have a
+config yet, this example shows a clock.
+
+```text
+general {
+    output_format = "i3bar"
+}
+
+order += "tztime local"
+
+tztime local {
+    format = "%H:%M"
+}
+```
+
+Ratspace uses these defaults for `[bar]` in `ratspace.toml`.
+
+```toml
+[bar]
+command = ["i3status"]
+position = "top"
+font_size = 22.0
+status_colors = "provider"
+```
+
+Set `position = "bottom"` to move the bar or `status_colors = "theme"` to
+use your `[theme.bar]` colors. You can use any command that speaks the
+i3bar protocol. Restart Ratspace to apply your changes.
 
 ## What's next?
 
