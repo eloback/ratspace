@@ -1,5 +1,6 @@
 //! Native components bundled with Ratspace.
 mod activity;
+mod artifacts;
 mod explorer;
 mod monitor;
 mod picker;
@@ -32,6 +33,8 @@ pub(crate) enum Builtin {
     Timeline,
     /// Watch a text, Markdown or JSON file
     Preview,
+    /// Find recent files and open a preview
+    Artifacts,
     /// Choose a component for this pane
     Picker,
 }
@@ -59,6 +62,12 @@ impl Builtin {
             Self::Processes => monitor::run("Processes", "No live processes", processes::rows),
             Self::Timeline => monitor::run("Timeline", "No events yet", timeline::rows),
             Self::Preview => preview::run(),
+            Self::Artifacts => monitor::project(
+                "Artifacts",
+                "No recent files",
+                artifacts::rows,
+                preview::open,
+            ),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),

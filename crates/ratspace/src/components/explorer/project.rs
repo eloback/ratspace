@@ -12,14 +12,14 @@ use std::{
 pub(in crate::components) const PREVIEW_BYTES: usize = 512 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Entry {
+pub(in crate::components) struct Entry {
     pub path: PathBuf,
     pub directory: bool,
     pub depth: usize,
     pub status: char,
 }
 
-pub(super) struct Project {
+pub(in crate::components) struct Project {
     // Git paths are relative to the repository, even when the tree follows a subdirectory.
     pub root: PathBuf,
     pub cwd: PathBuf,

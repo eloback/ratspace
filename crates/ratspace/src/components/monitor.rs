@@ -51,12 +51,20 @@ pub(super) struct Row {
     pub detail: String,
 }
 
-type Load = fn(&Snapshot, Scope) -> anyhow::Result<Vec<Row>>;
+type Rows = anyhow::Result<Vec<Row>>;
+type Load = fn(&Snapshot, Scope) -> Rows;
+enum Source {
+    Monitor(Load),
+    Project {
+        list: fn(&std::path::Path) -> Rows,
+        open: fn(&str) -> anyhow::Result<()>,
+    },
+}
 
 struct Monitor {
     title: &'static str,
     empty: &'static str,
-    load: Load,
+    source: Source,
     scope: Scope,
     context: String,
     rows: Vec<Row>,
@@ -67,10 +75,23 @@ struct Monitor {
 }
 
 pub(super) fn run(title: &'static str, empty: &'static str, load: Load) -> anyhow::Result<()> {
+    start(title, empty, Source::Monitor(load))
+}
+
+pub(super) fn project(
+    title: &'static str,
+    empty: &'static str,
+    list: fn(&std::path::Path) -> Rows,
+    open: fn(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    start(title, empty, Source::Project { list, open })
+}
+
+fn start(title: &'static str, empty: &'static str, source: Source) -> anyhow::Result<()> {
     let mut monitor = Monitor {
         title,
         empty,
-        load,
+        source,
         scope: Scope::current(),
         context: String::new(),
         rows: vec![],
@@ -86,6 +107,25 @@ pub(super) fn run(title: &'static str, empty: &'static str, load: Load) -> anyho
 
 impl Monitor {
     fn read(&self) -> anyhow::Result<(String, Vec<Row>)> {
+        let load = match self.source {
+            Source::Monitor(load) => load,
+            Source::Project { list, .. } => {
+                let mut cwd = std::env::current_dir()?;
+                if self.scope == Scope::Pane
+                    && let Ok(id) = std::env::var("RATSPACE_SOURCE_PANE")
+                    && let Ok(info) = workspace::call("pane.cwd", &json!({"id":id}))
+                    && let Some(path) = info["cwd"].as_str()
+                {
+                    cwd = path.into();
+                }
+                let context = cwd
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .replace(char::is_control, "");
+                return Ok((context, list(&cwd)?));
+            }
+        };
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
         let context = match self.scope {
             Scope::Workspace => "Workspace".to_owned(),
@@ -101,7 +141,7 @@ impl Monitor {
                     .replace(char::is_control, "")
             }
         };
-        Ok((context, (self.load)(&snapshot, self.scope)?))
+        Ok((context, load(&snapshot, self.scope)?))
     }
 
     fn refresh(&mut self) -> bool {
@@ -124,6 +164,9 @@ impl Monitor {
     }
 
     fn toggle(&mut self) {
+        if matches!(self.source, Source::Project { .. }) {
+            return;
+        }
         let scope = match self.scope {
             Scope::Pane => Scope::Workspace,
             Scope::Workspace => Scope::Pane,
@@ -141,6 +184,10 @@ impl Monitor {
 
     fn jump(&mut self) {
         if let Some(row) = self.rows.get(self.selected) {
+            if let Source::Project { open, .. } = self.source {
+                self.error = open(&row.target).err().map(|e| e.to_string());
+                return;
+            }
             let method = if row.target.starts_with("app-") {
                 "app.focus"
             } else {
@@ -206,10 +253,14 @@ impl Component for Monitor {
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
         let mut lines = area.rows();
         let header = lines.next().unwrap();
-        let toggle = " Tab ⇄ ";
+        let toggle = if matches!(self.source, Source::Project { .. }) {
+            " ↵ Open "
+        } else {
+            " Tab ⇄ "
+        };
         let [title, hint] = Layout::horizontal([
             Constraint::Fill(1),
-            Constraint::Length(if area.width > 20 { 7 } else { 0 }),
+            Constraint::Length(if area.width > 20 { 8 } else { 0 }),
         ])
         .areas(header);
         Line::from(vec![
