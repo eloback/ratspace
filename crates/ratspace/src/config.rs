@@ -1,14 +1,10 @@
-use std::{collections::HashMap, fs};
+use std::collections::HashMap;
 
-use anyhow::{Context, Result};
 use serde::Deserialize;
 
 use crate::multiplexer::MultiplexerAction;
 
-/// Path to the editable configuration file in the project checkout.
-const CONFIG_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/config/ratspace.toml");
-/// Embedded fallback configuration used when the editable file is missing.
-const DEFAULT_CONFIG: &str = include_str!("../config/ratspace.toml");
+mod load;
 
 /// Name of the Wayland display environment variable.
 pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
@@ -134,19 +130,6 @@ impl Default for LeaderBindings {
             leader: "alt".to_owned(),
             keys: Vec::new(),
         }
-    }
-}
-
-impl Config {
-    /// Loads the project configuration, falling back to its embedded copy.
-    pub(crate) fn load() -> Result<Self> {
-        let contents = match fs::read_to_string(CONFIG_PATH) {
-            Ok(contents) => contents,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => DEFAULT_CONFIG.to_owned(),
-            Err(error) => return Err(error).with_context(|| format!("read {CONFIG_PATH}")),
-        };
-
-        toml::from_str(&contents).with_context(|| format!("parse {CONFIG_PATH}"))
     }
 }
 
