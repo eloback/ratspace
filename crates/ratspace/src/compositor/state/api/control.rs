@@ -58,6 +58,11 @@ fn capture(pane: &Pane) -> String {
 
 impl WorkspaceApi {
     pub(in crate::compositor::state) fn complete(&mut self, id: PaneId, pane: &Pane, code: u32) {
+        self.record(
+            pane.source().unwrap_or(id),
+            pane.component_name().unwrap_or("Terminal"),
+            &format!("{} closed · {code}", id.external()),
+        );
         if pane.command.is_none() {
             return;
         }

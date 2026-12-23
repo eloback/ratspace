@@ -189,6 +189,9 @@ impl State {
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
                         pane.process_output(&bytes)?;
+                        if let Some((state, detail)) = pane.statuses_mut().take_change() {
+                            self.api.record(pane_id, &format!("{state:?}"), detail);
+                        }
                         changed |= visible || (watch_tab && before != marker(pane));
                         // Yield to input even if a PTY continuously produces output.
                         if chunks >= 4
@@ -556,6 +559,11 @@ impl State {
             .as_mut()
             .and_then(|multiplexer| multiplexer.split_active(pane, axis))
             .context("split active pane")?;
+        if let Some(launch) = component {
+            self.api.record(active_id, "Component opened", launch.name);
+        } else {
+            self.api.record(id, "Terminal opened", "Split pane");
+        }
         self.finish_pane_animation();
         self.set_app_focus(None);
         self.resize_terminal()?;
@@ -614,6 +622,16 @@ impl State {
         } else {
             mux.add_tab(pane);
         }
+        self.api.record(
+            mux.active_pane_id(),
+            "Terminal opened",
+            spec.and_then(|s| {
+                s.label
+                    .as_deref()
+                    .or_else(|| s.argv.first().map(String::as_str))
+            })
+            .unwrap_or("New tab"),
+        );
         let new_number = mux
             .tabs()
             .find(|(index, _)| *index == mux.active_tab_index())

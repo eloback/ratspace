@@ -98,6 +98,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: EntityCommand,
     },
+    /// List recent workspace events, newest first.
+    Timeline {
+        #[arg(long)]
+        pane: Option<String>,
+    },
     /// Report program status in the calling terminal.
     Status {
         /// Target a specific pane instead of RATSPACE_PANE.
@@ -241,6 +246,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Tab { command } => command.request("tab", None),
         Command::Pane { command } => command.request("pane", pane_context),
         Command::App { command } => command.request("app", None),
+        Command::Timeline { pane } => ("timeline.list".into(), pane),
         Command::Status { pane, report } => {
             let pane = pane
                 .or(pane_context)
@@ -355,6 +361,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         writeln!(output, "{result:#}")?;
     } else if let Some(items) = result.as_array() {
         for item in items {
+            if method == "timeline.list" {
+                writeln!(
+                    output,
+                    "{}  {}  {}  {}",
+                    item["time"],
+                    item["pane"].as_str().unwrap_or(""),
+                    item["label"].as_str().unwrap_or(""),
+                    item["detail"].as_str().unwrap_or("")
+                )?;
+                continue;
+            }
             if let Some(method) = item["method"].as_str().or_else(|| item["name"].as_str()) {
                 writeln!(
                     output,

@@ -19,6 +19,7 @@ mod component;
 mod control;
 mod events;
 mod snapshot;
+mod timeline;
 
 struct App {
     id: u64,
@@ -27,6 +28,7 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
+    timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     server: Option<Server>,
     apps: FxHashMap<WlSurface, App>,
@@ -47,6 +49,10 @@ impl WorkspaceApi {
                 pid,
             },
         );
+    }
+
+    pub(super) fn app_number(&self, surface: &WlSurface) -> u64 {
+        self.apps.get(surface).map_or(0, |app| app.id)
     }
 
     pub(super) fn unregister_app(&mut self, surface: &WlSurface) {
@@ -86,6 +92,7 @@ impl State {
                     } else {
                         let mut request = message.request;
                         if (request.method.starts_with("pane.")
+                            || request.method == "timeline.list"
                             || request.method == "component.open"
                             || request.method == "workspace.snapshot")
                             && let Ok(Some(label)) = request.selector()
@@ -158,6 +165,7 @@ impl State {
                 {"method":"pane.list", "description":"List panes"},
                 {"method":"pane.get", "description":"Inspect a pane"},
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
+                {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
                 {"method":"component.list","description":"List available built-in components"},
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
@@ -228,6 +236,7 @@ impl State {
             "pane.run" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
             | "workspace.mode" => self.control(request),
             "component.open" => self.api_open_component(request),
+            "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
             "component.list" => Ok(json!(crate::components::Builtin::catalog())),
             "component.get" => self.api_get_component(request),
             "component.scope" => {
@@ -301,6 +310,9 @@ impl State {
         let marker = |r: &Report| (r.state, r.progress);
         let before = statuses.indicator().map(marker);
         let changed = statuses.report(report);
+        if let Some((state, detail)) = statuses.take_change() {
+            self.api.record(id, &format!("{state:?}"), detail);
+        }
         let after = statuses.indicator().map(marker);
         let space_changed =
             before != after && self.space.visible && self.space_terminal_visible(id);

@@ -238,6 +238,11 @@ impl XdgShellHandler for State {
         let window = Window::new_wayland_window(surface.clone());
         self.desktop.map_element(window, location, true);
         if let Some(pane_id) = pane_id {
+            self.api.record(
+                pane_id,
+                "Window opened",
+                &format!("app-{}", self.api.app_number(&wl_surface)),
+            );
             self.terminal_visible_panes.remove(&pane_id);
             self.window_panes.push((wl_surface.clone(), pane_id));
             if self.space.visible {
@@ -300,11 +305,16 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface();
+        let number = self.api.app_number(wl_surface);
         self.api.unregister_app(wl_surface);
         let pane = self
             .window_panes
             .iter()
             .find_map(|(window, pane)| (window == wl_surface).then_some(*pane));
+        if let Some(id) = pane {
+            self.api
+                .record(id, "Window closed", &format!("app-{number}"));
+        }
         let was_space_focus =
             self.space.focus == Some(super::space::Target::App(wl_surface.clone()));
         let was_app_focus = self

@@ -125,6 +125,8 @@ pub(crate) struct Statuses {
     records: Vec<Report>,
     // Recompute only when records change, never during rendering or ordinary PTY output.
     indicator: Option<usize>,
+    // Pending journal entry, true for a removal, false for the newest record.
+    change: Option<bool>,
     rich: bool,
     scanner: osc::Scanner,
 }
@@ -159,6 +161,22 @@ impl Statuses {
         self.indicator.map(|index| &self.records[index])
     }
 
+    /// Coalesce bursts of OSC progress updates within a single PTY read.
+    pub fn take_change(&mut self) -> Option<(State, &str)> {
+        if self.change.take()? {
+            return Some((State::Clear, ""));
+        }
+        let r = self.records.last()?;
+        Some((
+            r.state,
+            r.message
+                .as_deref()
+                .or(r.title.as_deref())
+                .or(r.id.as_deref())
+                .unwrap_or_default(),
+        ))
+    }
+
     fn update_indicator(&mut self) {
         self.indicator = self
             .records
@@ -175,6 +193,7 @@ impl Statuses {
         if self.records.len() == before {
             return false;
         }
+        self.change = Some(true);
         self.update_indicator();
         true
     }
@@ -211,6 +230,7 @@ impl Statuses {
             self.records.remove(0);
         }
         self.records.push(report);
+        self.change = Some(false);
         self.update_indicator();
         true
     }

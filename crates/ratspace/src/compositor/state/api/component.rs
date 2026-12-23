@@ -154,6 +154,7 @@ impl State {
                 .context("component unavailable")?;
             self.pty_reapers
                 .push(std::mem::replace(current, next).close());
+            self.api.record(source, "Component opened", name);
             self.shell_key_repeat = None;
             self.api_focus_target(id, None)?;
             id
