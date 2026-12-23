@@ -95,7 +95,7 @@
     <path d="M288 188h208m-14-10 14 10-14 10" stroke="#92d7b2" stroke-width="3" fill="none"/>
     <path d="M682 270v90H238v54" stroke="#97bcea" fill="none" stroke-dasharray="7 7" stroke-width="3"/>
     <circle cx="238" cy="414" r="6" fill="#ffca76"/>
-    <text x="238" y="458" text-anchor="middle">pane-2 · Alt + Enter</text>
+    <text x="238" y="458" text-anchor="middle">pane-2 · shell</text>
   </g>
   <g id="message" font-size="24" fill="#90cfff">
     <path d="M210 308V153h439v155m-10-14 10 14 10-14" stroke="#90cfff" stroke-width="3" fill="none"/>

@@ -15,11 +15,11 @@
   const stories = [
     {
       title: 'Two views.',
-      text: 'Press Alt + Space to spread your tiled panes out on a canvas. The lines show which panes share data.'
+      text: 'Switch to Space to spread your tiled panes across an endless canvas. The lines show which panes share data.'
     },
     {
       title: 'A window in a pane.',
-      text: 'Firefox opens in the pane that launched it. Press Alt + Enter to switch between the window and its shell.'
+      text: 'Firefox opens in the pane that launched it. Switch between the browser and its shell without leaving the pane.'
     },
     {
       title: 'Linked tools.',
@@ -114,7 +114,8 @@
     list.style.opacity = labels
     list.style.visibility = labels ? 'visible' : 'hidden'
     sky.style.opacity = 1 - spread
-    // Unfold the stack before bringing the selected sheet face-on.
+    // Keep the sheets nearly parallel. Open a gap above and below the one
+    // being read so its neighbors stay visible as the focus moves.
     const reading = smooth((Math.min(progress, 1 - progress) - .10) / .07)
     const origin = compact.matches ? 450 : 600 - 150 * spread
     const flatZoom = compact.matches ? 1.07 : 1.32
@@ -122,25 +123,25 @@
       const depth = i - last / 2
       const distance = i - cursor
       const focus = smooth((.85 - Math.abs(distance)) / .70)
-      const facing = smooth((.5 - Math.abs(distance)) / .46) * reading
-      const tilt = 1 - .52 * spread + .38 * facing
-      const angle = .29 * spread - .21 * facing
-      const zoom = flatZoom * (1 - spread) + (.89 - .014 * depth) * spread + (.16 + .014 * depth) * facing
+      const selected = focus * reading
+      const tilt = 1 - .53 * spread + .30 * selected
+      const angle = .16 * spread - .11 * selected
+      const zoom = flatZoom * (1 - spread) + .89 * spread + .09 * selected
       const a = Math.cos(angle) * zoom
       const c = Math.sin(angle) * zoom
       const b = -c * tilt
       const d = a * tilt
       const x = origin - a * 450 - c * 270
-      const lift = (smooth((distance + 1) / 2) - .5) * (82 + 94 * reading)
-      const y = 270 - b * 450 - d * 270 + (depth * 66 + lift + (last / 2 - cursor) * 21) * spread
+      const lift = (smooth((distance + 1) / 2) - .5) * (120 + 154 * reading)
+      const y = 270 - b * 450 - d * 270 + (depth * 54 + lift) * spread
       plane.setAttribute('transform', `matrix(${a} ${b} ${c} ${d} ${x} ${y})`)
-      const dim = .35
+      const dim = .43
       plane.style.opacity = flat * (1 - spread) + (dim + (1 - dim) * focus) * spread
       if (detail) detail.style.opacity = focus * spread
       glass.style.opacity = spread
-      glass.setAttribute('fill-opacity', .48 + .52 * facing)
+      glass.setAttribute('fill-opacity', .48 + .52 * selected)
       leader.style.opacity = labels * (i === index ? 1 : 1 - reading)
-      const anchor = 330 + (depth * 66 - 60) * facing
+      const anchor = 330 + (depth * 66 - 60) * selected
       const px = a * 900 + c * anchor + x
       const py = b * 900 + d * anchor + y
       line.setAttribute('x1', px)
