@@ -44,7 +44,7 @@ impl Component {
         id: PaneId,
         source: PaneId,
     ) -> Result<Self> {
-        let crate::components::Launch { name, scope } = launch;
+        let crate::components::Launch { name, scope, file } = launch;
         let mut command = if crate::components::Builtin::recognizes(name) {
             let mut cmd = Command::new(std::env::current_exe()?);
             cmd.args(["builtin", name]);
@@ -52,9 +52,12 @@ impl Component {
         } else {
             Command::new(name)
         };
+        command.envs(env).env_remove("RATSPACE_PREVIEW_FILE");
+        if let Some(file) = file {
+            command.env("RATSPACE_PREVIEW_FILE", file);
+        }
         let mut child = command
             .current_dir(cwd)
-            .envs(env)
             .env("WAYLAND_DISPLAY", display)
             .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
             .env("RATSPACE_PANE", id.external())

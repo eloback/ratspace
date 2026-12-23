@@ -4,6 +4,7 @@ mod explorer;
 mod monitor;
 mod picker;
 mod ports;
+mod preview;
 mod processes;
 mod timeline;
 
@@ -14,6 +15,7 @@ use ratspace_component::workspace::Scope;
 pub(crate) struct Launch<'a> {
     pub name: &'a str,
     pub scope: Scope,
+    pub file: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -28,6 +30,8 @@ pub(crate) enum Builtin {
     Processes,
     /// Review launches, reports and exits
     Timeline,
+    /// Watch a text, Markdown or JSON file
+    Preview,
     /// Choose a component for this pane
     Picker,
 }
@@ -54,6 +58,7 @@ impl Builtin {
         match self {
             Self::Processes => monitor::run("Processes", "No live processes", processes::rows),
             Self::Timeline => monitor::run("Timeline", "No events yet", timeline::rows),
+            Self::Preview => preview::run(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),

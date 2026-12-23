@@ -1,5 +1,5 @@
 //! Git-aware project browser. This runs as an ordinary SDK component.
-mod project;
+pub(super) mod project;
 mod view;
 use project::{Entry, Project};
 use ratspace_component::prelude::*;
@@ -277,6 +277,18 @@ impl Component for Explorer {
         }
         match &mut event {
             Event::Key(key) => match key.code {
+                KeyCode::Char('p') => {
+                    if let Some(entry) = self
+                        .tree
+                        .entries
+                        .get(self.tree.cursor)
+                        .filter(|e| !e.directory)
+                        && let Some(file) = self.project.root.join(&entry.path).to_str()
+                    {
+                        let _ = super::preview::open(file);
+                    }
+                    return true;
+                }
                 KeyCode::Char('c') => {
                     self.filter();
                     return true;

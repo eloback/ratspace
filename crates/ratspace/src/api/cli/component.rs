@@ -28,6 +28,9 @@ pub(crate) enum ComponentCommand {
         /// Open beside this pane (defaults to RATSPACE_PANE or the active pane).
         #[arg(long)]
         pane: Option<String>,
+        /// File to follow in the live preview.
+        #[arg(long)]
+        file: Option<PathBuf>,
         /// Initial data scope for components that support it.
         #[arg(long, default_value = "pane", value_parser = ["pane", "workspace"])]
         scope: String,

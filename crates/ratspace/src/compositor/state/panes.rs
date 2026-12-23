@@ -491,6 +491,7 @@ impl State {
         self.split_active_pane(Some(crate::components::Launch {
             name,
             scope: Default::default(),
+            file: None,
         }))
     }
 

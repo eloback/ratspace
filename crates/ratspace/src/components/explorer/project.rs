@@ -9,7 +9,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-const PREVIEW_BYTES: usize = 512 * 1024;
+pub(in crate::components) const PREVIEW_BYTES: usize = 512 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
@@ -192,7 +192,7 @@ impl Project {
     }
 }
 
-fn display(bytes: &[u8]) -> String {
+pub(in crate::components) fn display(bytes: &[u8]) -> String {
     if bytes.contains(&0) {
         return "Binary file".into();
     }

@@ -94,7 +94,22 @@ impl State {
             .transpose()
             .map_err(|_| RpcError::invalid("scope must be pane or workspace"))?
             .unwrap_or_default();
-        let launch = crate::components::Launch { name, scope };
+        let file = match request.params.get("file") {
+            None => None,
+            Some(Value::String(path))
+                if name == "preview"
+                    && std::path::Path::new(path).is_absolute()
+                    && !path.contains('\0') =>
+            {
+                Some(path.as_str())
+            }
+            _ => {
+                return Err(RpcError::invalid(
+                    "file requires preview and an absolute path",
+                ));
+            }
+        };
+        let launch = crate::components::Launch { name, scope, file };
         let mux = self
             .multiplexer
             .as_ref()

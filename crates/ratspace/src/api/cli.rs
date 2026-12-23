@@ -229,10 +229,18 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 ComponentCommand::Run {
                     path,
                     bin,
+                    file,
                     pane,
                     scope,
                 },
         } => {
+            if let Some(file) = file {
+                params["file"] = json!(
+                    std::path::absolute(file)?
+                        .to_str()
+                        .context("preview path must be UTF-8")?
+                );
+            }
             params["scope"] = json!(scope);
             params["component"] = json!(component::executable(&path, bin.as_deref())?);
             ("component.open".into(), pane.or(pane_context))
