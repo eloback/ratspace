@@ -5,6 +5,10 @@
   const server = desktop.querySelector('.server')
   const explorer = desktop.querySelector('.explorer')
   const reader = desktop.querySelector('.reader')
+  const agent = desktop.querySelector('.agent')
+  const meter = desktop.querySelector('.costs')
+  const tabs = [...desktop.querySelectorAll('.deck-bar button')]
+  const workspaces = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')))
   const files = [...explorer.querySelectorAll('button')]
   const view = demo.querySelector('.view-switch')
   const action = demo.querySelector('.demo-action')
@@ -19,7 +23,11 @@
     ['explore', 1350, 'Alt + E', 'Browse the project'],
     ['preview', 1250, 'P', 'Preview the selected file'],
     ['arrange', 1100, '', 'Arrange the panes'],
-    ['play', 0, '', 'Drag panes or pick a file.']
+    ['agent', 1900, 'Alt + T', 'Ask Codex to add a moon'],
+    ['costs', 1550, 'Alt + C', 'Follow the session cost'],
+    ['tested', 1450, '', 'Codex runs the tests'],
+    ['return', 1650, 'Alt + 1', 'See the moon in Firefox'],
+    ['play', 0, '', 'Drag panes or switch tabs.']
   ]
   const end = steps.length - 1
   const startsAt = name => steps.findIndex(([stage]) => stage === name)
@@ -47,11 +55,19 @@
     }
   }
 
+  function selectTab(index) {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-pressed', i === index)
+      workspaces[i].inert = i !== index
+    })
+    drawLinks()
+  }
+
   function toggleView() {
     const tiled = desktop.classList.toggle('tiled')
     desktop.querySelector('.view-name').textContent = tiled ? 'Multiplexer' : 'Space'
     view.textContent = tiled ? 'Enter Space' : 'Tile panes'
-    hint.textContent = tiled ? 'Pick a file to preview.' : steps[end][3]
+    hint.textContent = tiled ? 'Switch tabs below.' : steps[end][3]
     drawLinks()
   }
 
@@ -67,6 +83,14 @@
     client.classList.toggle('can-toggle', ready)
     showBrowser(index >= startsAt('browser'))
     demo.toggleAttribute('data-flying', !ready)
+    tabs[1].hidden = index < startsAt('agent')
+    selectTab(!tabs[1].hidden && index < startsAt('return') ? 1 : 0)
+    meter.setAttribute('aria-hidden', index < startsAt('costs'))
+    if (stage === 'costs' || stage === 'tested' || ready) {
+      meter.querySelector('.body').innerHTML = stage === 'costs'
+        ? costs('0.02', 2400, 360) : costs('0.08', 6200, 1800)
+    }
+    client.classList.toggle('updated', index >= startsAt('return'))
     view.hidden = !ready
     action.textContent = ready ? 'Replay ↻' : 'Try it ↗'
     hint.textContent = label
@@ -99,6 +123,7 @@
   // Link the nearest opposing edges. Draw only during movement.
   const serverLink = desktop.querySelector('.server-link')
   const fileLink = desktop.querySelector('.file-link')
+  const costLink = desktop.querySelector('.cost-link')
   function connect(path, from, to) {
     if (to.getAttribute('aria-hidden') === 'true') {
       path.removeAttribute('d')
@@ -124,9 +149,14 @@
     frame = requestAnimationFrame(() => {
       frame = 0
       if (desktop.classList.contains('tiled')) return
-      connect(serverLink, server, explorer)
-      connect(fileLink, explorer, reader)
-      if (desktop.getAnimations({ subtree: true }).some(a => a instanceof CSSTransition)) drawLinks()
+      if (workspaces[0].inert) {
+        connect(costLink, agent, meter)
+      } else {
+        connect(serverLink, server, explorer)
+        connect(fileLink, explorer, reader)
+      }
+      const transitions = desktop.getAnimations({ subtree: true })
+      if (transitions.some(a => ['top', 'left', 'width', 'height'].includes(a.transitionProperty))) drawLinks()
     })
   }
   new ResizeObserver(drawLinks).observe(desktop)
@@ -172,8 +202,16 @@
     drag.pane.classList.remove('dragging')
     drag = null
   }
-  desktop.onfocusin = event => raise(event.target.closest('.pane'))
+  desktop.onfocusin = event => {
+    const pane = event.target.closest('.pane')
+    if (pane) raise(pane)
+  }
   desktop.onkeydown = event => {
+    if (event.altKey && ['1', '2'].includes(event.key)) {
+      event.preventDefault()
+      tabs[Number(event.key) - 1].click()
+      return
+    }
     if (event.altKey && (event.key === ' ' || (event.key === 'Enter' && client.contains(event.target)))) {
       event.preventDefault()
       if (event.repeat) return
@@ -189,6 +227,17 @@
     move(pane, pane.offsetLeft + 25 * delta[0], pane.offsetTop + 25 * delta[1])
   }
   files.forEach((file, i) => { file.onclick = () => selectFile(i) })
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => {
+      selectTab(i)
+      tab.focus({ preventScroll: true })
+    }
+  })
+  agent.querySelector('button').onclick = () => {
+    showBrowser(true)
+    raise(client)
+    tabs[0].click()
+  }
   client.querySelector('button').onclick = () => showBrowser(!client.classList.contains('show-app'))
   view.onclick = toggleView
   action.onclick = () => {

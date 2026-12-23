@@ -143,7 +143,7 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .workflow .selected, .workflow [aria-pressed=true] { color: var(--gold); background: #2b3d56; border-radius: 2px }
 .workflow .progress { margin: .55em 0; height: .42em }
 .workflow .progress::before { width: var(--value) }
-.workflow .cost {
+.cost {
   display: flex; align-items: center; gap: .8em; margin: .5em 0 .8em;
   font-size: 1.25em; font-weight: 700;
 }

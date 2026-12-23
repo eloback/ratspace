@@ -54,59 +54,88 @@
           <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
             <use href="architecture/desktop.svg#skyline"/>
           </svg>
-          <svg class="cables" aria-hidden="true">
-            <defs>
-              <marker id="plug" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-                <path fill="#a5bdd6" d="M0 0L6 3.5 0 7Z"/>
-              </marker>
-            </defs>
-            <path class="server-link"/>
-            <path class="file-link"/>
-          </svg>
-          <div class="pane server">
-            <div class="strip" tabindex="0" aria-label="Dev server">⠿<span>~/orbit</span></div>
-            <div class="body">
-              <div class="single-log"><strong>~/orbit</strong> <span>on</span> <b>main</b></div>
-              <div class="prompt"><b>❯</b> <span>npm run dev</span></div>
-              <div class="output">
-                <div class="single-log">&gt; orbit@1.0.0 dev<br>&gt; vite</div>
-                <div><b>VITE</b> &nbsp;ready in 148 ms</div>
-                <div>Local &nbsp;<strong>http://localhost:5173</strong></div>
-                <div class="reload">18:41:58 <em>[vite]</em> <b>hmr update</b><br>/src/sky.css</div>
+          <div class="workspace" id="orbit">
+            <svg class="cables" aria-hidden="true">
+              <defs>
+                <marker id="plug" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                  <path fill="#a5bdd6" d="M0 0L6 3.5 0 7Z"/>
+                </marker>
+              </defs>
+              <path class="server-link"/>
+              <path class="file-link"/>
+            </svg>
+            <div class="pane server">
+              <div class="strip" tabindex="0" aria-label="Dev server">⠿<span>~/orbit</span></div>
+              <div class="body">
+                <div class="single-log"><strong>~/orbit</strong> <span>on</span> <b>main</b></div>
+                <div class="prompt"><b>❯</b> <span>npm run dev</span></div>
+                <div class="output">
+                  <div class="single-log">&gt; orbit@1.0.0 dev<br>&gt; vite</div>
+                  <div><b>VITE</b> &nbsp;ready in 148 ms</div>
+                  <div>Local &nbsp;<strong>http://localhost:5173</strong></div>
+                  <div class="reload">18:41:58 <em>[vite]</em> <b>hmr update</b><br>/src/sky.css</div>
+                  <i class="caret"></i>
+                </div>
+              </div>
+            </div>
+            <div class="pane client">
+              <div class="strip" tabindex="0" aria-label="Browser and its terminal">⠿<span>~/orbit</span></div>
+              <div class="body">
+                <div class="prompt"><b>❯</b> <span>firefox localhost:5173</span></div>
                 <i class="caret"></i>
+              </div>
+              <button type="button" class="window-switch" aria-label="Reveal Firefox’s terminal" title="Reveal terminal · Alt + Enter">
+                <svg viewBox="506 44 352 226" preserveAspectRatio="none" aria-hidden="true">
+                  <use href="architecture/desktop.svg#browser"/>
+                  <g class="moon" transform="translate(610 149)">
+                    <circle r="20" fill="#dbeafe"/>
+                    <path d="M-5-19A20 20 0 0 0 17 10A20 20 0 0 1-5-19" fill="#9dbbe0"/>
+                    <g fill="#a5bfdd"><circle cx="7" cy="-7" r="4"/><circle cx="-4" cy="-2" r="2.5"/><circle cx="8" cy="3" r="2"/></g>
+                  </g>
+                </svg>
+              </button>
+            </div>
+            <div class="pane explorer">
+              <div class="strip" tabindex="0" aria-label="Explorer">⠿<span>Explorer</span></div>
+              <div class="body">
+                <strong>⌄ ~/orbit</strong>
+                <button type="button" aria-pressed="false">sky.css</button>
+                <button type="button" aria-pressed="false">index.html</button>
+                <button type="button" aria-pressed="true">README.md</button>
+              </div>
+            </div>
+            <div class="pane reader">
+              <div class="strip" tabindex="0" aria-label="Preview">⠿<span>Preview · README.md</span></div>
+              <div class="body" aria-live="polite">
+                <div hidden><strong>.planet::before</strong> {<br> &nbsp;background: <em>#dbeafe</em>;<br> &nbsp;border-radius: <em>50%</em>;<br>}</div>
+                <div hidden><b>&lt;main&gt;</b><br> &nbsp;&lt;h1&gt;Orbit&lt;/h1&gt;<br> &nbsp;&lt;div class="planet"&gt;&lt;/div&gt;<br><b>&lt;/main&gt;</b></div>
+                <div><strong>Orbit / Launch checklist</strong><br><b>✓</b> Generate the star map<br><b>✓</b> Start the dev server<br><em>○</em> Publish the site</div>
               </div>
             </div>
           </div>
-          <div class="pane client">
-            <div class="strip" tabindex="0" aria-label="Browser and its terminal">⠿<span>~/orbit</span></div>
-            <div class="body">
-              <div class="prompt"><b>❯</b> <span>firefox localhost:5173</span></div>
-              <i class="caret"></i>
+          <div class="workspace" id="codex" inert>
+            <svg class="cables" aria-hidden="true"><path class="cost-link"/></svg>
+            <div class="pane agent">
+              <div class="strip" tabindex="0" aria-label="Coding agent">⠿<span>~/orbit</span></div>
+              <div class="body">
+                <div class="prompt"><b>❯</b> <span>codex "Add a moon"</span></div>
+                <p><strong>Codex</strong> · Orbit</p>
+                <div><b>✓</b> Read src/sky.css</div>
+                <div class="edit"><b>✓</b> Edited src/sky.css<br><b>+ .planet::before { … }</b></div>
+                <div class="tested"><b>✓</b> 12 tests passed</div>
+                <button type="button" class="see-change">View live preview ↗</button>
+              </div>
             </div>
-            <button type="button" class="window-switch" aria-label="Reveal Firefox’s terminal" title="Reveal terminal · Alt + Enter">
-              <svg viewBox="506 44 352 226" preserveAspectRatio="none" aria-hidden="true">
-                <use href="architecture/desktop.svg#browser"/>
-              </svg>
-            </button>
-          </div>
-          <div class="pane explorer">
-            <div class="strip" tabindex="0" aria-label="Explorer">⠿<span>Explorer</span></div>
-            <div class="body">
-              <strong>⌄ ~/orbit</strong>
-              <button type="button" aria-pressed="false">sky.css</button>
-              <button type="button" aria-pressed="false">index.html</button>
-              <button type="button" aria-pressed="true">README.md</button>
+            <div class="pane costs">
+              <div class="strip" tabindex="0" aria-label="Session costs">⠿<span>Costs</span></div>
+              <div class="body"></div>
             </div>
           </div>
-          <div class="pane reader">
-            <div class="strip" tabindex="0" aria-label="Preview">⠿<span>Preview · README.md</span></div>
-            <div class="body" aria-live="polite">
-              <div hidden><strong>.planet</strong> {<br> &nbsp;color: <em>#ffca76</em>;<br> &nbsp;rotate: <em>-17deg</em>;<br>}</div>
-              <div hidden><b>&lt;main&gt;</b><br> &nbsp;&lt;h1&gt;Orbit&lt;/h1&gt;<br> &nbsp;&lt;div class="planet"&gt;&lt;/div&gt;<br><b>&lt;/main&gt;</b></div>
-              <div><strong>Orbit / Launch checklist</strong><br><b>✓</b> Generate the star map<br><b>✓</b> Start the dev server<br><em>○</em> Publish the site</div>
-            </div>
+          <div class="deck-bar" role="group" aria-label="Demo tabs">
+            <button type="button" aria-controls="orbit" aria-pressed="true">1 Orbit</button>
+            <button type="button" aria-controls="codex" aria-pressed="false" hidden>2 Codex</button>
+            <span class="view-name">Terminal</span><span>87% &nbsp; 18:42</span>
           </div>
-          <div class="deck-bar" aria-hidden="true"><span>1</span> <span class="view-name">Terminal</span><span>87% &nbsp; 18:42</span></div>
         </div>
         <img class="astronaut" src="assets/rat.svg" alt="">
         <div class="demo-controls">
