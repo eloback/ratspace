@@ -35,5 +35,5 @@ Customize shortcuts, fonts and colors in [ratspace.toml](../../crates/ratspace/c
 
 - Explore the [built-in components](components.md), connect panes or
   [build your own component](components.md#create-a-component).
-- Use the [workspace API and CLI](workspace-api.md) to control panes from a
-  script, [report progress](workspace-api.md#program-status) and listen for events.
+- Use the [workspace API and CLI](api.md) to control panes from a
+  script, [report progress](api.md#program-status) and listen for events.

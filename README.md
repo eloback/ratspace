@@ -39,7 +39,7 @@ ratspace component run my-panel
 
 Read the [getting started guide](website/docs/README.md), explore
 [native components](website/docs/components.md), or use the
-[workspace API and CLI](website/docs/workspace-api.md) to automate Ratspace.
+[workspace API and CLI](website/docs/api.md) to automate Ratspace.
 
 ## Configuration
 

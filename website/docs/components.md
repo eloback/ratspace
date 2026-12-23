@@ -105,7 +105,7 @@ token share. Agent transcripts stay local. The CLI ledger contains only
 explicit reports.
 
 For other tools, report cumulative session totals using the CLI or
-[`cost.report`](workspace-api.md#session-costs). Run this in the pane doing the work.
+[`cost.report`](api.md#session-costs). Run this in the pane doing the work.
 
 ```sh
 ratspace cost report --session review --model reviewer --usd 0.34 --input-tokens 7120 --output-tokens 1184
@@ -151,7 +151,7 @@ read-only and limited to 512 KiB. No editor or shell is started.
 
 ### Activity
 
-Press **Alt+A** to see [program reports](workspace-api.md#program-status)
+Press **Alt+A** to see [program reports](api.md#program-status)
 from the launching pane. Blocked requests appear first, followed by failures,
 work in progress and completed tasks. Programs must report their status to
 appear here. To try it from a Ratspace shell, run the following commands.
@@ -277,7 +277,7 @@ and cannot read shell output.
 
 An agent running outside Ratspace can use `ratspace` on PATH and pass
 `--socket PATH` if several instances are running. It needs access to the
-desktop's local socket. See the [workspace API](workspace-api.md#native-components).
+desktop's local socket. See the [workspace API](api.md#native-components).
 
 ## Optional keyboard shortcut
 
@@ -333,7 +333,7 @@ fn main() -> std::io::Result<()> {
 - Return `true` from `event` or `tick` to redraw. A resize always redraws.
   Use `tick` for occasional updates. Keep input handling short and do expensive
   work in a worker if the component needs to stay interactive during it.
-- The [workspace API](workspace-api.md) is available through
+- The [workspace API](api.md) is available through
   `RATSPACE_SOCKET`. `RATSPACE_PANE` identifies this component and
   `RATSPACE_SOURCE_PANE` identifies the launching pane, which may have since
   closed. Use the existing status API to report work.
