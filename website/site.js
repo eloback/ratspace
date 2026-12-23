@@ -127,8 +127,6 @@ const examples = {
 }
 
 const play = $('#play')
-const modal = $('dialog')
-const zoom = $('#zoom')
 let example, step, playback
 let playing = !reduced.matches
 let visible = false
@@ -159,7 +157,7 @@ function showStep(index) {
 
 function schedule() {
   clearInterval(playback)
-  if (playing && visible && !document.hidden && !modal.open) {
+  if (playing && visible && !document.hidden) {
     playback = setInterval(() => showStep(step + 1), 3000)
   }
   play.textContent = playing ? 'Ⅱ' : '▶'
@@ -186,7 +184,6 @@ function select(button) {
   }
   $('.command strong').textContent = example.command
   $('#example-caption').textContent = example.caption
-  zoom.href = `components/${source.toLowerCase()}.png`
   document.querySelectorAll('.workflow .second').forEach(line =>
     line.setAttribute('href', example.files ? '#next' : '#fork')
   )
@@ -216,38 +213,4 @@ document.addEventListener('visibilitychange', schedule)
 reduced.addEventListener('change', () => {
   playing = !reduced.matches
   schedule()
-})
-
-const shots = ['Space', 'Picker', 'Explorer', 'Preview', 'Activity', 'Costs', 'Processes', 'Ports', 'Artifacts', 'Worktrees']
-let current
-
-function showShot(index) {
-  current = (index + shots.length) % shots.length
-  const name = shots[current]
-  const file = current === 0 ? 'flight-deck' : name.toLowerCase()
-  $('dialog img').src = $('dialog a').href = `components/${file}.png`
-  $('dialog img').alt = `Ratspace — ${name}`
-  $('dialog a').textContent = `${name} · Download PNG`
-}
-
-zoom.onclick = event => {
-  if (event.ctrlKey || event.metaKey || event.shiftKey) return
-  event.preventDefault()
-  showShot(shots.indexOf($('.source .strip span').textContent))
-  modal.showModal()
-  schedule()
-}
-modal.onclose = schedule
-modal.onclick = event => {
-  if (event.target === modal) modal.close()
-}
-document.querySelectorAll('[data-step]').forEach(button => {
-  button.onclick = () => showShot(current + Number(button.dataset.step))
-})
-document.addEventListener('keydown', event => {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return
-  if (modal.open) {
-    if (event.key === 'ArrowRight') showShot(current + 1)
-    if (event.key === 'ArrowLeft') showShot(current - 1)
-  }
 })

@@ -49,7 +49,7 @@ header, main, footer { animation: reveal .45s 1.5s backwards }
 @keyframes reveal { from { opacity: 0 } }
 body:has(:target) > .splash, body:target .splash { display: none }
 body:has(:target) > *, body:target > * { animation-delay: 0s }
-header, nav, .links, .button, .powered, .powered a, footer, figcaption, dialog div {
+header, nav, .links, .button, .powered, .powered a, footer, figcaption {
   display: flex;
   align-items: center;
 }
@@ -160,15 +160,14 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
   background: conic-gradient(var(--gold) var(--value), #91caff 0);
   mask: radial-gradient(transparent 46%, black 47%);
 }
-figcaption, dialog div { gap: .8em; justify-content: space-between; margin-top: 1.1em; text-align: center; color: var(--dim); font-size: .88rem }
+figcaption { gap: .8em; margin-top: 1.1em; color: var(--dim); font-size: .88rem }
 .playback { display: flex; gap: 6px }
-figcaption button, #zoom, dialog button {
+figcaption button {
   display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0;
   font: 18px var(--mono); color: #c5d5e6;
   background: #172235; border: 1px solid #394962; border-radius: 5px;
 }
-figcaption button:hover, #zoom:hover, dialog button:hover { color: var(--gold); border-color: var(--gold) }
-#zoom { cursor: zoom-in; display: flex; justify-content: center; gap: 7px; width: auto; padding: 0 10px; font-size: 13px }
+figcaption button:hover { color: var(--gold); border-color: var(--gold) }
 noscript img { width: 100% }
 @media (scripting: none) { .workflow, figcaption { display: none } }
 #sponsor { border-top: 1px solid var(--line); text-align: center; padding-block: clamp(40px, 5vw, 68px) }
@@ -177,13 +176,6 @@ noscript img { width: 100% }
 #sponsor .button { margin: 24px auto 0; background: #ffb1c1 }
 #sponsor .button:hover { background: #ffcddb }
 footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(--dim) }
-dialog { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; width: fit-content; max-width: 96vw; padding: 16px }
-dialog img { display: block; max-width: 100%; max-height: 76dvh; margin-inline: auto }
-dialog::backdrop { background: #060d19eb }
-dialog form { position: absolute; top: 10px; right: 10px }
-@media (max-width: 1180px) {
-  #zoom span { display: none }
-}
 @media (max-width: 980px) {
   .hero { grid-template-columns: 1fr; gap: 32px; padding-top: 26px }
   .intro { text-align: center }
