@@ -22,7 +22,7 @@ cargo run --features tty -- --tty
 
 ## Components
 
-**Leader** is the [modifier key you hold for shortcuts](website/docs/README.md#configure-the-leader-key).
+**Leader** is the [modifier key you hold for shortcuts](website/docs/README.md#configuration).
 
 Use **Leader+E** to [browse files and Git diffs](website/docs/components.md#explore-a-project),
 **Leader+A** to [check activity](website/docs/components.md#activity), or **Leader+P** to
