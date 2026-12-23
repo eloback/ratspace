@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native components · Ratspace</title>
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: dark; font: 16px/1.45 "Adwaita Sans", system-ui, sans-serif; color: #e5eef9; background: #0b111c }
+  body { margin: auto; padding: 3vw; max-width: 1540px }
+  header, footer, figcaption, nav { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+  header { margin: 0 0 28px }
+  small, nav, footer, span { font: 500 14px/1.5 monospace; color: #9ab0cb }
+  small { color: #80dbc9; font-size: 19px }
+  h1 { font-size: clamp(30px, 4vw, 56px); letter-spacing: -.045em; margin: 0; line-height: 1.16 }
+  main { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px }
+  figure { margin: 0 }
+  figure:first-child { grid-column: span 2 }
+  figure:first-child img { height: 100%; object-fit: contain; background: #111827 }
+  figure:first-child a { display: block; height: calc(100% - 44px) }
+  img { width: 100%; display: block; border-radius: 6px }
+  figcaption { height: 44px; font-size: 20px; font-weight: 600 }
+  a { color: inherit; text-decoration: none }
+  a:hover img, a:focus-visible img { outline: 2px solid #80dbc9 }
+  footer { margin-top: 20px; border-top: 1px solid #344155; padding-top: 14px }
+  dialog { border: 1px solid #4d627e; border-radius: 12px; background: #101725; padding: 12px; max-width: 96vw }
+  dialog::backdrop { background: #060c16ec }
+  dialog img { max-height: 79vh; width: auto; max-width: 100%; object-fit: contain; margin: auto }
+  nav { padding-top: 12px }
+  button { font: inherit; padding: 7px 12px; color: #e5eef9; background: #25354a; cursor: pointer; border: 0; border-radius: 6px }
+  @media(min-width: 951px) {
+    figure:nth-child(2) { position: relative }
+    aside { position: absolute; bottom: 8px; width: 100%; padding: 1.4vw 0; border-top: 1px solid #344155; color: #b6c8df; font: clamp(11px,1vw,15px)/1.8 monospace }
+    aside b { color: #80dbc9 }
+  }
+  @media(max-width: 950px) { aside { display: none } }
+  @media(max-width: 950px) { main { grid-template-columns: repeat(2,minmax(0,1fr)) } }
+  @media(max-width: 600px) {
+    main { grid-template-columns: 1fr }
+    figure:first-child { grid-column: auto }
+    header, footer { align-items: start; flex-direction: column }
+    header { margin: 15px 0 }
+  }
+</style>
+<header><div><small>✦ ratspace</small><h1>Native components</h1></div><span>Alt+C &nbsp; / &nbsp; Open the picker</span></header>
+<main>
+  <figure><a href="flight-deck.png"><img src="flight-deck.png" alt="Flight deck in Ratspace"></a><figcaption>Flight deck<span>One terminal · two live views</span></figcaption></figure>
+  <figure><a href="picker.png"><img src="picker.png" alt="Component picker in Ratspace"></a><figcaption>Component picker<span>Filter and launch</span></figcaption><aside><b>↑ ↓</b> Select &nbsp; <b>↵</b> Open &nbsp; <b>Esc</b> Close<br><b>Tab</b> Switch monitor scope</aside></figure>
+  <figure><a href="activity.png"><img src="activity.png" alt="Activity in Ratspace"></a><figcaption>Activity<span>Program reports</span></figcaption></figure>
+  <figure><a href="timeline.png"><img src="timeline.png" alt="Timeline in Ratspace"></a><figcaption>Timeline<span>Recent events</span></figcaption></figure>
+  <figure><a href="costs.png"><img src="costs.png" alt="Costs in Ratspace"></a><figcaption>Costs<span>Spend and tokens</span></figcaption></figure>
+  <figure><a href="explorer.png"><img src="explorer.png" alt="Explorer in Ratspace"></a><figcaption>Explorer<span>Files and diffs</span></figcaption></figure>
+  <figure><a href="artifacts.png"><img src="artifacts.png" alt="Artifacts in Ratspace"></a><figcaption>Artifacts<span>Recent changes</span></figcaption></figure>
+  <figure><a href="preview.png"><img src="preview.png" alt="Preview in Ratspace"></a><figcaption>Preview<span>Live Markdown</span></figcaption></figure>
+  <figure><a href="worktrees.png"><img src="worktrees.png" alt="Worktrees in Ratspace"></a><figcaption>Worktrees<span>Branch checkouts</span></figcaption></figure>
+  <figure><a href="processes.png"><img src="processes.png" alt="Processes in Ratspace"></a><figcaption>Processes<span>PID and memory</span></figcaption></figure>
+  <figure><a href="ports.png"><img src="ports.png" alt="Ports in Ratspace"></a><figcaption>Ports<span>Listening sockets</span></figcaption></figure>
+</main>
+<footer><span>Ratspace &nbsp; / &nbsp; Linux · Wayland · Ratatui</span><span>Live captures with demo project and sample reports</span></footer>
+<dialog aria-label="Full-size screenshot">
+  <img alt="">
+  <nav><button id="prev" aria-label="Previous screenshot">←</button><a download></a><button id="next" aria-label="Next screenshot">→</button><button id="close">Close</button></nav>
+</dialog>
+<script>
+  const modal = document.querySelector('dialog')
+  const shots = Array.from(document.querySelectorAll('figure a'))
+  let current = 0
+  function show(index) {
+    current = (index + shots.length) % shots.length
+    const shot = shots[current]
+    const img = modal.querySelector('img')
+    img.src = shot.href
+    img.alt = shot.firstChild.alt
+    const link = modal.querySelector('a')
+    link.href = shot.href
+    link.textContent = '↓ ' + shot.getAttribute('href')
+    if (!modal.open) modal.showModal()
+  }
+  shots.forEach((shot, i) => shot.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    show(i)
+  })
+  document.querySelector('#prev').onclick = () => show(current - 1)
+  document.querySelector('#next').onclick = () => show(current + 1)
+  document.querySelector('#close').onclick = () => modal.close()
+  modal.onkeydown = event => {
+    if (event.key === 'ArrowRight') show(current + 1)
+    if (event.key === 'ArrowLeft') show(current - 1)
+  }
+</script>
+</html>
