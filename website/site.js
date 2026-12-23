@@ -45,17 +45,6 @@ addEventListener('resize', resize)
 reduced.addEventListener('change', twinkle)
 document.addEventListener('visibilitychange', twinkle)
 
-const approve = $('#approve')
-const initial = approve.innerHTML
-approve.onclick = () => {
-  const ready = $('.scene').classList.toggle('ready')
-  $('.launch-state').textContent = ready ? 'Done' : 'Blocked'
-  $('.launch-detail').textContent = ready ? 'Payload in orbit' : 'Waiting for approval'
-  $('.build-state').textContent = ready ? '100%' : '75%'
-  $('.last-check').textContent = ready ? '✓' : '○'
-  approve.innerHTML = ready ? 'Liftoff! <span>Replay ↻</span>' : initial
-}
-
 // The examples replay small, local snapshots of a workspace. Each step updates
 // the terminal and both of its connected components together.
 function worktrees(selected) {
@@ -260,7 +249,5 @@ document.addEventListener('keydown', event => {
   if (modal.open) {
     if (event.key === 'ArrowRight') showShot(current + 1)
     if (event.key === 'ArrowLeft') showShot(current - 1)
-  } else if (event.key.toLowerCase() === 'y' && approve.getBoundingClientRect().bottom > 0) {
-    approve.click()
   }
 })

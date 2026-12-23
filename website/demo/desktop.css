@@ -1,0 +1,131 @@
+.demo {
+  position: relative; width: 100%; min-width: 0; container-type: inline-size;
+  isolation: isolate;
+}
+.desktop {
+  position: relative; aspect-ratio: 1.52; border: 1px solid #546d89; border-radius: 9px;
+  background: #0c1423; overflow: hidden; isolation: isolate;
+  font-family: var(--mono); user-select: none;
+  box-shadow: 0 18px 56px #02081860;
+}
+.deck-sky, .cables, .window-switch, .window-switch svg {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+.deck-sky, .cables { pointer-events: none }
+.cables > path { fill: none; stroke: #94aec9; stroke-width: 1.4; marker-end: url(#plug) }
+.deck-bar {
+  position: absolute; bottom: 1.2%; left: 2%; right: 2%;
+  display: flex; align-items: center; gap: .8em; color: var(--gold); font-size: 2.1cqw;
+}
+.deck-bar span:first-child { padding: 0 .45em; background: var(--gold); color: var(--bg) }
+.deck-bar span:last-child { margin-left: auto; color: var(--dim) }
+.desktop .pane {
+  --move: .64s cubic-bezier(.22,.74,.2,1);
+  top: var(--y); left: var(--x); width: var(--w); height: var(--h);
+  overflow: hidden; font-size: 2.32cqw; line-height: 1.45; white-space: nowrap;
+  box-shadow: 0 6px 16px #03091840; transform-origin: top left;
+  transition: left var(--move), top var(--move), width var(--move), height var(--move),
+              font-size var(--move), opacity .32s, transform var(--move);
+}
+.desktop .strip { padding: .24em .65em; position: relative; z-index: 1 }
+.desktop .body { padding: .62em .78em }
+.desktop .pane strong { color: #97cbff }
+.desktop .pane em { color: #e0b2f6 }
+.desktop .server, .desktop .client { background: #0c1523 }
+.desktop .server { line-height: 1.34 }
+.desktop .server .body { padding-block: .49em }
+.desktop .server .caret { display: none }
+.desktop .server { --x: 4%; --y: 6%; --w: 46%; --h: 38% }
+.desktop .client { --x: 55%; --y: 6%; --w: 41%; --h: 38% }
+.desktop .explorer { --x: 4%; --y: 51%; --w: 38%; --h: 40% }
+.desktop .reader { --x: 48%; --y: 51%; --w: 48%; --h: 40% }
+.desktop .reader strong { display: inline-block; margin-bottom: .3em }
+.desktop .explorer button {
+  display: block; width: 100%; text-align: left; padding: .08em .4em;
+  border-radius: 2px; min-height: 1.75em;
+}
+.explorer button::before { content: '› '; color: transparent }
+.explorer button[aria-pressed=true] { color: var(--gold); background: #2b3d56 }
+.explorer button[aria-pressed=true]::before { color: inherit }
+.desktop :focus-visible { outline-offset: -2px }
+.desktop .pane:focus-within, .desktop .front { border-color: #9dcafb }
+.desktop .single-log { display: none; color: var(--dim); margin-bottom: .62em }
+.desktop .output { margin-top: .55em }
+.desktop .reload { color: #aab9cf; margin-top: .45em }
+.caret { display: inline-block; background: var(--gold); width: .56em; height: 1em; vertical-align: middle }
+.prompt { display: flex; gap: .58em }
+.prompt span { display: inline-block; overflow: hidden }
+
+/* A new pane splits the running terminal before the Space camera pulls back. */
+.desktop[data-stage=waiting] .pane { display: none }
+.desktop:is([data-stage=terminal], [data-stage=split]) .pane { --y: 0%; --h: 100%; border-radius: 0 }
+.desktop:is([data-stage=terminal], [data-stage=split]) .server { --x: 0%; --w: 50% }
+.desktop[data-stage=terminal] .server { --w: 100%; font-size: 3cqw }
+.desktop:is([data-stage=terminal], [data-stage=split]) .server .caret,
+.desktop[data-stage=terminal] .single-log { display: block }
+.desktop[data-stage=split] .client { --x: 50%; --w: 50% }
+.desktop[data-stage=terminal] .client { --x: 100%; opacity: 0 }
+.desktop[data-stage=terminal] .server .prompt span { --length: 11ch; animation: type .66s steps(11) .08s both }
+.desktop[data-stage=terminal] .output { animation: reveal .2s .9s backwards }
+.desktop[data-stage=split] .client .prompt span { --length: 22ch; animation: type 1s steps(22) .52s both }
+@keyframes type { from { max-width: 0 } to { max-width: var(--length) } }
+.desktop:is([data-stage=space], [data-stage=browser]) .server { --x: 6%; --y: 12% }
+.desktop:is([data-stage=space], [data-stage=browser]) .client { --x: 52%; --y: 48% }
+.desktop[data-stage=explore] .explorer { --x: 23%; --y: 49% }
+.desktop[data-stage=preview] .explorer { --x: 6%; --y: 52% }
+.desktop[data-stage=preview] .reader { --x: 50%; --y: 38% }
+.desktop .pane[aria-hidden=true] { opacity: 0; transform: scale(.25); pointer-events: none }
+.window-switch { opacity: 0; pointer-events: none; transition: opacity .32s }
+.client.show-app .window-switch { opacity: 1; pointer-events: auto }
+.client.show-app .strip { opacity: 0 }
+.client:not(.show-app) .window-switch { top: auto; bottom: 6%; left: 6%; width: auto; height: auto }
+.client.can-toggle:not(.show-app) .window-switch { pointer-events: auto; opacity: 1; color: var(--gold) }
+.client:not(.show-app) .window-switch svg { display: none }
+.client:not(.show-app) .window-switch::after { content: 'Show Firefox ↗' }
+
+/* Custom Space positions survive switching to the tiled layout and back. */
+.desktop[data-stage=play]:not(.tiled) .pane {
+  left: var(--left, var(--x)); top: var(--top, var(--y)); touch-action: none; cursor: grab;
+}
+.desktop[data-stage=play] .pane.dragging { transition: none; cursor: grabbing }
+.desktop.tiled .pane { --w: 50%; --h: 46.5%; border-radius: 0 }
+.desktop.tiled .server, .desktop.tiled .explorer { --x: 0% }
+.desktop.tiled .client, .desktop.tiled .reader { --x: 50% }
+.desktop.tiled .server, .desktop.tiled .client { --y: 0% }
+.desktop.tiled .explorer, .desktop.tiled .reader { --y: 46.5% }
+.desktop.tiled .cables { display: none }
+.demo-controls {
+  display: flex; align-items: center; gap: 12px; margin-top: 12px; min-height: 40px;
+  font-size: clamp(14px, 2.35cqw, 16px); line-height: 1.35;
+}
+.demo-hint { color: var(--dim); margin-right: auto }
+.demo-hint kbd { font: .9em var(--mono); margin-right: .8em; color: var(--gold) }
+.demo-controls button { white-space: nowrap; padding: 8px 4px; font-weight: 600 }
+.demo-controls .demo-action { color: #a2ceff }
+.demo-controls .demo-action:hover { color: var(--gold) }
+.astronaut {
+  position: absolute; z-index: 1; width: 15%; left: 86%; top: -11%;
+  transform: rotate(12deg); pointer-events: none; filter: drop-shadow(0 4px 6px #0005);
+}
+.demo[data-flying] .astronaut { animation: flight 10s ease-in-out both }
+.demo[data-paused] :is(.astronaut, .output, .prompt span) { animation-play-state: paused }
+@keyframes flight {
+  0% { transform: translate(-128%, 254%) rotate(-24deg) }
+  20% { transform: translate(-56%, 338%) rotate(16deg) }
+  34% { transform: translate(-160%, 308%) rotate(-8deg) }
+  46% { transform: translate(-90%, 136%) rotate(-25deg) }
+  60% { transform: translate(-239%, 24%) rotate(-33deg) }
+  76% { transform: translate(-365%, 7%) rotate(-8deg) }
+  100% { transform: rotate(12deg) }
+}
+@media (max-width: 630px) {
+  .desktop { aspect-ratio: 1.28 }
+  .desktop .pane { font-size: 2.42cqw }
+  .desktop .server { --w: 48% }
+  .desktop .explorer button { min-height: 2.1em }
+  .desktop .strip { padding-block: .4em }
+  .desktop .client.show-app .strip { min-height: 19px }
+  .demo-controls { gap: 7px; font-size: 13px; margin-top: 7px }
+  .demo-hint kbd { display: block }
+}
+@media (scripting: none) { .desktop, .demo-controls, .astronaut { display: none } }

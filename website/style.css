@@ -76,18 +76,6 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 }
 .button:hover { color: #16120d; background: #ffda9d }
 .links a span { padding-left: 4px }
-.scene {
-  position: relative; aspect-ratio: 600 / 480; width: 100%; container-type: inline-size;
-  font-family: var(--mono);
-}
-.paths { position: absolute; inset: 0; fill: none; width: 100%; overflow: visible }
-.paths circle { fill: #accdf3 }
-.astronaut {
-  position: absolute; width: 21%; right: 12%; top: -1%;
-  transform: rotate(12deg);
-  animation: drift 7s ease-in-out infinite;
-}
-@keyframes drift { 50% { transform: translate(-4px, 8px) rotate(4deg) } }
 .pane {
   position: absolute;
   color: #d3dfea;
@@ -106,27 +94,9 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 }
 .strip span { margin-left: .72em; color: #c3d1e4 }
 .body { padding: .95em 1.08em }
-.terminal { left: 3%; top: 5%; width: 47.5%; height: 39.5%; background: #0e1624; border-color: #8ca3bd }
-.terminal .strip { background: #2b3d56 }
-.checks { margin-block: .76em }
-.pane b, .ready .pane b, .ready .last-check { color: #9fdbb1 }
-.terminal strong b, .preview strong { color: #91caff }
-#approve { color: var(--gold); text-align: left; line-height: 1.5 }
-#approve span { border-bottom: 1px dashed }
-#approve:hover { color: white }
-#approve i { display: inline-block; height: 1em; width: .58em; background: currentColor; vertical-align: -.1em; animation: blink 1.2s steps(2) infinite }
-@keyframes blink { 50% { opacity: .2 } }
-.activity { top: 42.5%; left: 53.5%; width: 46%; min-height: 48% }
-.activity b { float: right; font-weight: 500 }
-.activity .launch-state { color: var(--gold) }
-.activity .build-state { color: #99c9fc }
-.activity small { display: block; color: #97a8be; font-size: .94em; margin-bottom: .95em }
-.activity small:last-child { margin: 0 }
+.pane b { color: #9fdbb1 }
 .progress { height: .55em; background: #34445a; margin: .45em 0 1.1em }
 .progress::before { content: ""; display: block; height: 100%; width: 75%; background: #99c9fc; transition: width .45s }
-.ready .progress::before { width: 100%; background: #9fdbb1 }
-.preview { top: 62%; left: 6%; width: 41.5%; min-height: 36.5% }
-.preview strong { display: inline-block; margin-bottom: .44em }
 .powered {
   justify-content: center; gap: clamp(26px, 4vw, 64px);
   border-block: 1px solid var(--line); padding-block: 22px;
@@ -211,7 +181,7 @@ dialog form { position: absolute; top: 10px; right: 10px }
   h1 { font-size: clamp(36px, 8.6vw, 70px) }
   .links { justify-content: center }
   .lede { max-width: 32em; margin: auto }
-  .scene { max-width: 630px; margin-inline: auto }
+  .demo { max-width: 660px; margin-inline: auto }
   .workflows { grid-template-columns: 1fr; gap: 30px; max-width: 690px }
   .workflows figure { grid-area: auto }
   .examples { grid-template-columns: 1fr 1fr; gap: 6px 0 }
@@ -237,7 +207,6 @@ dialog form { position: absolute; top: 10px; right: 10px }
   .examples { margin-top: 16px }
   .examples small { font-size: clamp(10px, 2.8vw, 13px) }
   .examples button { font-size: 15px; padding: 5px 8px }
-  .paths { overflow: hidden }
   figcaption { font-size: 14px; gap: 8px }
   footer { flex-wrap: wrap; gap: 14px; font-size: 12px }
 }
