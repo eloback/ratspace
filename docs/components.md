@@ -46,10 +46,15 @@ a Ratspace shell, where `RATSPACE_BIN` points to the running build's CLI.
 "$RATSPACE_BIN" component run explorer
 ```
 
-Ratspace starts the explorer in the foreground job's working directory, falling
-back to the shell's directory. It opens the local Git repository root when
-available. Outside a repository it browses the launch directory. To change
-projects, close the explorer, switch to another shell or directory, and reopen it.
+The tree follows the source terminal’s working directory, including
+subdirectories inside a Git repository. Run `cd src` in the source pane and
+the explorer will show the contents of `src` on its next refresh. Press **c**
+to see changes across the entire repository.
+
+Ratspace uses the foreground job’s directory when available and falls back
+to the shell’s directory. A directory change closes the old preview. If the
+source closes or its directory becomes unavailable, the explorer keeps the
+last directory it could read.
 
 | Input | Action |
 | --- | --- |

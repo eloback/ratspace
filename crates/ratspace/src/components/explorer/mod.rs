@@ -3,7 +3,7 @@ mod project;
 mod view;
 use project::{Entry, Project};
 use ratspace_component::prelude::*;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 const MUTED: Color = Color::Rgb(142, 158, 181);
 const TEXT: Color = Color::Rgb(213, 223, 236);
@@ -159,6 +159,29 @@ impl Explorer {
         }
     }
 
+    fn follow_source(&mut self) -> bool {
+        let Ok(id) = std::env::var("RATSPACE_SOURCE_PANE") else {
+            return false;
+        };
+        let Ok(info) = workspace::call("pane.cwd", &serde_json::json!({"id": id})) else {
+            return false;
+        };
+        info["cwd"]
+            .as_str()
+            .is_some_and(|cwd| self.change_directory(Path::new(cwd)))
+    }
+
+    fn change_directory(&mut self, cwd: &Path) -> bool {
+        if cwd == self.project.cwd || !cwd.is_dir() {
+            return false;
+        }
+        let mut project = Project::new(cwd);
+        project.changed_only = self.project.changed_only && project.git;
+        // A preview and the retained list both refer to entries in the old directory.
+        *self = Self::new(project);
+        true
+    }
+
     fn refresh(&mut self, force: bool) -> bool {
         let count = self.project.count();
         let available = self.project.status_available;
@@ -238,6 +261,17 @@ impl Component for Explorer {
     }
 
     fn event(&mut self, mut event: Event) -> bool {
+        if matches!(
+            event,
+            Event::FocusGained
+                | Event::Key(KeyEvent {
+                    code: KeyCode::Char('r'),
+                    ..
+                })
+        ) && self.follow_source()
+        {
+            return true;
+        }
         if self.preview.is_some() {
             return self.preview_event(event);
         }
@@ -295,7 +329,7 @@ impl Component for Explorer {
     }
 
     fn tick(&mut self) -> bool {
-        self.preview.is_none() && self.refresh(false)
+        self.follow_source() || (self.preview.is_none() && self.refresh(false))
     }
 }
 

@@ -20,7 +20,9 @@ pub(super) struct Entry {
 }
 
 pub(super) struct Project {
+    // Git paths are relative to the repository, even when the tree follows a subdirectory.
     pub root: PathBuf,
+    pub cwd: PathBuf,
     pub git: bool,
     pub status_available: bool,
     changes: BTreeMap<PathBuf, char>,
@@ -39,6 +41,7 @@ impl Project {
             git: root.is_some(),
             status_available: false,
             root: root.unwrap_or_else(|| cwd.to_owned()),
+            cwd: cwd.to_owned(),
             changes: BTreeMap::new(),
             expanded: HashSet::new(),
             changed_only: false,
@@ -88,7 +91,8 @@ impl Project {
                 .collect();
         }
         let mut entries = vec![];
-        self.directory(Path::new(""), 0, &mut entries);
+        let parent = self.cwd.strip_prefix(&self.root).unwrap_or(Path::new(""));
+        self.directory(parent, 0, &mut entries);
         entries
     }
 

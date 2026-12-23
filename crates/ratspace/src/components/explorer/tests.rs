@@ -111,3 +111,54 @@ fn preview_handles_tiny_panes_and_horizontal_scrolling() {
     app.render(&mut buffer);
     assert_eq!(buffer[(5, 1)].symbol(), "界");
 }
+
+#[test]
+fn follows_directory_changes_without_resetting_an_unchanged_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second directory");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    fs::write(first.join("a"), "before").unwrap();
+    fs::write(second.join("b"), "after").unwrap();
+    let mut app = Explorer::new(Project::new(&first));
+    app.open(0, false);
+    assert!(!app.change_directory(&first));
+    assert!(!app.change_directory(&dir.path().join("gone")));
+    assert!(app.preview.is_some());
+    assert!(app.change_directory(&second));
+    assert!(app.preview.is_none());
+    assert_eq!(app.tree.entries[0].path, Path::new("b"));
+    app.open(0, false);
+    assert_eq!(app.preview.unwrap().lines, ["after"]);
+}
+
+#[test]
+fn follows_subdirectories_but_keeps_git_paths_relative_to_the_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(
+        Command::new("git")
+            .current_dir(root)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let sub = root.join("src");
+    fs::create_dir(&sub).unwrap();
+    fs::write(root.join("README"), "hello").unwrap();
+    fs::write(sub.join("lib.rs"), "example").unwrap();
+    let mut app = Explorer::new(Project::new(root));
+    assert!(app.change_directory(&sub));
+    assert_eq!(app.tree.entries.len(), 1);
+    let entry = &app.tree.entries[0];
+    assert_eq!(entry.path, Path::new("src/lib.rs"));
+    assert_eq!(app.project.preview(entry, true), "+example\n");
+    app.filter();
+    assert_eq!(app.tree.entries.len(), 2);
+    assert!(app.change_directory(root));
+    assert!(app.project.changed_only);
+    app.filter();
+    assert_eq!(app.tree.entries[0].path, Path::new("src"));
+}

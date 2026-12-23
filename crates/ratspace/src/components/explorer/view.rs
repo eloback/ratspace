@@ -121,9 +121,9 @@ impl Explorer {
             let name = clean(
                 &self
                     .project
-                    .root
+                    .cwd
                     .file_name()
-                    .unwrap_or_default()
+                    .unwrap_or(self.project.cwd.as_os_str())
                     .to_string_lossy(),
             );
             let title = if self.project.changed_only {
