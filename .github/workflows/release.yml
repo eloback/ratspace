@@ -1,0 +1,46 @@
+name: Release Ratspace
+
+on:
+  push:
+    tags: ["**"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.created
+    runs-on: ubuntu-24.04
+    env:
+      ARCHIVE: ratspace-linux-x86_64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig1-dev libgbm-dev libinput-dev libseat-dev \
+            libudev-dev libwayland-dev libxkbcommon-dev
+
+      - name: Build with TTY support
+        run: cargo build --locked --release --package ratspace --features tty
+
+      - name: Package Linux x86-64 binary
+        run: |
+          target/release/ratspace --version
+          tar -czf "$ARCHIVE" LICENSE-APACHE LICENSE-MIT -C target/release ratspace
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=("$ARCHIVE" "$ARCHIVE.sha256")
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes
+          fi
