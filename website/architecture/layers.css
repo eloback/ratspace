@@ -23,16 +23,11 @@
   width: 100%; overflow: visible; pointer-events: none;
   font: 18px var(--mono); fill: #d7e5f4; font-variant-ligatures: none;
 }
-.stack [id], .stack .detail { transition: opacity .28s ease-out .08s }
-.stack .internal:not(.selected), .stack .detail, [data-layer] .stack [id]:not(.selected) {
-  opacity: 0; transition: opacity .14s ease-out;
-}
-[data-layer] .stack .selected, [data-layer] .stack .detail { opacity: 1 }
+.stack .internal, .stack .detail { opacity: 0 }
 .layer-list {
   visibility: hidden; display: grid; align-self: stretch;
   grid-template-rows: repeat(6, 1fr);
 }
-[data-ready] .layer-list { visibility: visible }
 .layer-list button {
   padding-left: 16px; text-align: left; color: var(--dim);
   font: 600 clamp(14px, 1.2vw, 18px)/1.5 var(--mono);
@@ -46,11 +41,8 @@
 #architecture[data-scroll] .arch-frame { max-width: 186svh }
 
 @media (min-width: 901px) {
-  .stack { align-self: stretch }
-  .layer-list button { border-left: 2px solid var(--line); transition: border-color .3s }
-  .layer-list button[aria-pressed=true] { border-color: var(--gold) }
-  .arch-story { min-height: 350px; display: flex; flex-direction: column }
-  .arch-controls { margin-top: auto; padding-top: 20px }
+  #architecture[data-layer] .arch-story { min-height: 350px; display: flex; flex-direction: column }
+  #architecture[data-layer] .arch-controls { margin-top: auto; padding-top: 20px }
   .arch-controls { flex-wrap: wrap }
 }
 @media (min-width: 901px) and (max-width: 1080px) {
@@ -75,7 +67,7 @@
     min-height: 42px; padding: 0;
   }
   .layer-list button[aria-pressed=true] { border-color: var(--gold) }
-  .layer-list small { display: none }
+  .layer-list small, .stack .leaders { display: none }
 }
 @media (max-width: 400px) {
   .arch-story { min-height: 178px }
