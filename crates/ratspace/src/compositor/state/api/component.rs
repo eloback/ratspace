@@ -10,18 +10,18 @@ fn executable(request: &Request) -> Result<&str, RpcError> {
     let name = request.params["component"]
         .as_str()
         .ok_or_else(|| RpcError::invalid("component is required"))?;
-    if name == "explorer" {
+    if crate::components::Builtin::recognizes(name) {
         return Ok(name);
     }
     let path = Path::new(name);
     if !path.is_absolute() || name.chars().any(char::is_control) {
         return Err(RpcError::invalid(
-            "expected explorer or an absolute executable path",
+            "expected a built-in component or an absolute executable path",
         ));
     }
     if std::env::current_exe().is_ok_and(|bin| bin == path) {
         return Err(RpcError::invalid(
-            "use explorer or a component executable, not Ratspace itself",
+            "use a built-in component or a component executable, not Ratspace itself",
         ));
     }
     let metadata = path

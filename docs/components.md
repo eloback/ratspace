@@ -19,8 +19,14 @@ where their borders touch. Closing the source removes the line.
 
 ## Built-in components
 
-The [project explorer](../crates/ratspace/src/components/explorer) ships with
-Ratspace. It uses the same SDK as components you [build yourself](#create-a-component).
+The built-ins use the same SDK as components you [build yourself](#create-a-component).
+Press a shortcut from a source pane to open its component. Press it again
+from either pane to close that instance.
+
+| Shortcut | Component | Purpose |
+| --- | --- | --- |
+| **Alt+E** | `explorer` | Browse project files and Git changes |
+| **Alt+A** | `activity` | Find blocked tasks, errors and progress reports |
 
 ### Explore a project
 
@@ -53,6 +59,24 @@ Changes include staged and unstaged edits against HEAD, deleted paths, and
 untracked files. Selecting a changed file in the changes list opens its diff.
 The tree refreshes about every two seconds while visible. Previews are
 read-only and limited to 512 KiB. No editor or shell is started.
+
+### Activity
+
+Press **Alt+A** to see [program reports](workspace-api.md#program-status)
+from the launching pane. Blocked requests appear first, followed by failures,
+work in progress and completed tasks. Programs must report their status to
+appear here. To try it from a Ratspace shell, run the following commands.
+
+```sh
+"$RATSPACE_BIN" status working "Running tests" --app cargo --progress 60
+"$RATSPACE_BIN" component run activity
+```
+
+Press **Tab** or click the header to switch between the source pane and
+the whole workspace. Use **↑/↓**, **j/k** or the scroll wheel to select a
+row. Press **Enter** or click a row to focus its pane or visible app.
+The list refreshes about every two seconds while visible. Press **r** to
+refresh immediately. Use `--scope workspace` to open the full list directly.
 
 ## Create a component
 

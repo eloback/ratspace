@@ -36,7 +36,7 @@ pub(crate) struct Cli {
 #[derive(Subcommand)]
 pub(crate) enum Command {
     #[command(hide = true)]
-    Explorer,
+    Builtin { name: crate::components::Builtin },
     /// Create, launch and inspect native Ratatui panes.
     #[command(
         after_help = "Try `ratspace component new my-panel`, edit my-panel/src/main.rs, then run `ratspace component run my-panel --json`. Use the returned pane ID with `ratspace component inspect ID`."
@@ -137,7 +137,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     };
     let mut params = json!({});
     let (method, target) = match command.context("API command is required")? {
-        Command::Explorer => return crate::components::explorer::run(),
+        Command::Builtin { name } => return name.run(),
         Command::Component {
             command: ComponentCommand::New { path, sdk },
         } => {

@@ -12,7 +12,7 @@ use std::{
 pub(crate) enum ComponentCommand {
     /// Build and open a project or executable. Repeating the command reloads its pane.
     Run {
-        /// Cargo project directory, Cargo.toml, built executable, or "explorer".
+        /// Cargo project directory, Cargo.toml, built executable, or built-in name (explorer, activity).
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Choose a binary in projects with several targets.
@@ -57,9 +57,13 @@ pub(super) fn new(path: PathBuf, sdk: Option<PathBuf>, json: bool) -> Result<()>
 // Build on the CLI side, keeping Cargo and its output off the compositor thread.
 // Cargo reports the executable even with a custom target directory or a fresh build.
 pub(super) fn executable(path: &Path, bin: Option<&str>) -> Result<String> {
-    let path = if path == Path::new("explorer") && bin.is_none() {
-        return Ok("explorer".into());
-    } else if path.is_dir() {
+    if bin.is_none()
+        && let Some(name) = path.to_str()
+        && crate::components::Builtin::recognizes(name)
+    {
+        return Ok(name.into());
+    }
+    let path = if path.is_dir() {
         path.join("Cargo.toml")
     } else {
         path.to_owned()

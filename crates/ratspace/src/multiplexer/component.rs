@@ -44,9 +44,9 @@ impl Component {
         source: PaneId,
     ) -> Result<Self> {
         let crate::components::Launch { name, scope } = launch;
-        let mut command = if name == "explorer" {
+        let mut command = if crate::components::Builtin::recognizes(name) {
             let mut cmd = Command::new(std::env::current_exe()?);
-            cmd.arg("explorer");
+            cmd.args(["builtin", name]);
             cmd
         } else {
             Command::new(name)

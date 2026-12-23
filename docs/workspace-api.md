@@ -71,7 +71,7 @@ built-in name. Their `source_pane` field records the pane that launched them
 and may refer to a pane that has closed. Both fields are null for shells.
 `component_ready` indicates a frame is available at the current pane size.
 
-`component.open` accepts the built-in name `explorer` or an absolute path to
+`component.open` accepts the built-in names `explorer` and `activity` or an absolute path to
 an executable owned by the desktop user. The CLI builds Cargo projects locally
 and resolves the executable before making this call. No shell is involved.
 The optional `id` selects the source pane and defaults to the active pane.
