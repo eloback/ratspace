@@ -107,8 +107,21 @@ This example sets **Super** as the leader key in the multiplexer.
 leader = "super"
 ```
 
-To use **Super** in Space and resize mode too, set `leader` under
-`[bindings.space]` and `[bindings.resize]`. Restart Ratspace to apply your changes.
+To use **Super** everywhere, also set `leader` under `[bindings.space]`,
+`[bindings.move]` and `[bindings.resize]`. Restart Ratspace to apply your changes.
+
+### Move and resize panes
+
+Press **Leader+M** to move the focused pane or **Leader+R** to resize it.
+Use the arrow keys or **H/J/K/L**. You can let go of **Leader**.
+Press **Enter**, **Esc** or the same shortcut again to finish.
+
+Each keypress swaps a tiled pane with its neighbor. For floating panes and
+panes in Space, hold a direction to move freely.
+
+If you already set `keys` under `[bindings.multiplexer]`, add
+`{ key = "m", action = "MoveMode" }` to that list. Customize the direction
+keys in `[bindings.move]` and `[bindings.resize]`.
 
 ### Status bar
 

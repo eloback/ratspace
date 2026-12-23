@@ -50,8 +50,8 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `events.subscribe` | None | Snapshot and live updates |
 
 A filtered snapshot contains only the requested pane, its tab and its apps.
-A closed pane returns empty lists. If focus fails with `-32000` during a
-drag, resize or view transition, retry when it ends.
+A closed pane returns empty lists. If focus fails with `-32000`, exit Move
+or Resize mode or wait for the drag or view transition to finish, then retry.
 
 - **Tabs** include `layout` and pane IDs. A tab number can be reused after closing it.
 - **Panes** report `active` for the selected pane and `focused` for terminal
