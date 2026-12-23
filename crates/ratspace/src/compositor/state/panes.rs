@@ -219,7 +219,8 @@ impl State {
                             .as_mut()
                             .and_then(|multiplexer| multiplexer.remove_closed_pane(closed_pane_id))
                             .context("closed pane disappeared")?;
-                        pane.wait()?;
+                        let code = pane.wait()?;
+                        self.api.complete(closed_pane_id, &pane, code);
                         if let Some(replacement_pane_id) = replacement_pane_id {
                             for (_, assigned_pane_id) in &mut self.window_panes {
                                 if *assigned_pane_id == closed_pane_id {
@@ -568,6 +569,14 @@ impl State {
     }
 
     fn create_named_tab(&mut self, number: Option<usize>) -> Result<()> {
+        self.spawn_tab(number, None)
+    }
+
+    pub(super) fn spawn_tab(
+        &mut self,
+        number: Option<usize>,
+        spec: Option<&crate::terminal::pty::CommandSpec>,
+    ) -> Result<()> {
         let previous_number = self
             .multiplexer
             .as_ref()
@@ -583,7 +592,7 @@ impl State {
         if content_area.width == 0 || content_area.height == 0 {
             return Ok(());
         }
-        let pane = Pane::new(
+        let pane = Pane::spawn(
             content_area.width,
             content_area.height,
             &self.socket_name,
@@ -592,6 +601,7 @@ impl State {
                 .as_ref()
                 .context("multiplexer is not running")?
                 .next_pane_id(),
+            spec,
         )?;
         self.begin_pane_animation();
         self.capture_tab_transition();

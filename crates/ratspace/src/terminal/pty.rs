@@ -45,6 +45,13 @@ pub enum OutputPoll {
     Closed,
 }
 
+#[derive(serde::Deserialize)]
+pub(crate) struct CommandSpec {
+    pub argv: Vec<String>,
+    pub cwd: std::path::PathBuf,
+    pub label: Option<String>,
+}
+
 impl PtySession {
     pub fn process_id(&self) -> Option<u32> {
         self.child.child.process_id()
@@ -65,6 +72,7 @@ impl PtySession {
         wayland_display: &OsStr,
         environment: &HashMap<String, String>,
         pane_id: &str,
+        spec: Option<&CommandSpec>,
     ) -> Result<Self> {
         let pty = native_pty_system();
         let pair = pty
@@ -83,12 +91,19 @@ impl PtySession {
         let (cancel_read, cancel_write) =
             UnixStream::pair().context("create PTY cancellation signal")?;
         let writer = pair.master.take_writer().context("open PTY writer")?;
-        let mut command = CommandBuilder::new_default_prog();
-        let shell = command.get_shell();
-        anyhow::ensure!(
-            !Self::is_current_executable(Path::new(&shell)),
-            "the user's default shell points to Ratspace; choose a different default shell"
-        );
+        let mut command = if let Some(spec) = spec {
+            let mut command = CommandBuilder::new(&spec.argv[0]);
+            command.args(&spec.argv[1..]);
+            command.cwd(&spec.cwd);
+            command
+        } else {
+            let command = CommandBuilder::new_default_prog();
+            anyhow::ensure!(
+                !Self::is_current_executable(Path::new(&command.get_shell())),
+                "the user's default shell points to Ratspace; choose a different default shell"
+            );
+            command
+        };
         for (name, value) in environment {
             command.env(name, value);
         }
@@ -158,19 +173,24 @@ impl PtySession {
         match self.output.try_recv() {
             Ok(bytes) => OutputPoll::Data(bytes),
             Err(TryRecvError::Empty) => OutputPoll::Empty,
-            Err(TryRecvError::Disconnected) => OutputPoll::Closed,
+            // Closing the slave file descriptors does not imply the child has exited.
+            // Never wait on a still-running program in the compositor loop.
+            Err(TryRecvError::Disconnected) => match self.child.child.try_wait() {
+                Ok(None) => OutputPoll::Empty,
+                _ => OutputPoll::Closed,
+            },
         }
     }
 
     /// Waits for the shell and reaps the PTY reader thread.
-    pub fn wait(&mut self) -> Result<()> {
-        self.child.wait()?;
+    pub fn wait(&mut self) -> Result<u32> {
+        let code = self.child.wait()?;
         if let Some(reader_thread) = self.reader_thread.take() {
             reader_thread
                 .join()
                 .map_err(|_| anyhow!("PTY reader thread panicked"))?;
         }
-        Ok(())
+        Ok(code)
     }
 
     /// Stop a live PTY and reap its shell without delaying input or rendering.
@@ -310,10 +330,10 @@ impl ChildGuard {
         }
     }
 
-    fn wait(&mut self) -> Result<()> {
-        self.child.wait().context("wait for shell")?;
+    fn wait(&mut self) -> Result<u32> {
+        let status = self.child.wait().context("wait for shell")?;
         self.waited = true;
-        Ok(())
+        Ok(status.exit_code())
     }
 }
 

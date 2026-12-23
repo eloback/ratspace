@@ -91,7 +91,7 @@ impl State {
                 let mut value = json!({
                     "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
                     "active": pane == active_pane, "pid": owner.process_id(),
-                    "open": owner.is_open(), "component": owner.component_name(),
+                    "label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "source_pane": owner.source().map(|id| id.external()),
                     "scope": owner.scope(),
                     "component_ready": owner.component_frame().is_some(),

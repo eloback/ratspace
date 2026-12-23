@@ -39,7 +39,7 @@ fn executable(request: &Request) -> Result<&str, RpcError> {
 }
 
 // Inspect only component cells and keep potentially large text out of workspace events.
-fn rendered_text(frame: &Buffer) -> String {
+pub(super) fn rendered_text(frame: &Buffer) -> String {
     let mut text = String::new();
     for row in frame.content.chunks_exact(usize::from(frame.area.width)) {
         let mut x = 0;

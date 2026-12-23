@@ -69,7 +69,7 @@ pub(crate) struct Response {
     pub error: Option<RpcError>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub(crate) struct RpcError {
     pub code: i32,
     pub message: String,

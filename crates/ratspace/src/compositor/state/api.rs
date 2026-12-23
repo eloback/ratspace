@@ -16,6 +16,7 @@ use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurfa
 use std::time::Instant;
 
 mod component;
+mod control;
 mod events;
 mod snapshot;
 
@@ -26,6 +27,7 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
+    completed: std::collections::VecDeque<control::Completed>,
     server: Option<Server>,
     apps: FxHashMap<WlSurface, App>,
     next_app_id: u64,
@@ -82,7 +84,16 @@ impl State {
                     let response = if let Some(subscription) = message.subscription {
                         state.api_subscribe(message.request, subscription)
                     } else {
-                        let request = message.request;
+                        let mut request = message.request;
+                        if (request.method.starts_with("pane.")
+                            || request.method == "component.open"
+                            || request.method == "workspace.snapshot")
+                            && let Ok(Some(label)) = request.selector()
+                            && !label.starts_with("pane-")
+                            && let Some(id) = state.pane_by_label(label)
+                        {
+                            request.params["id"] = json!(id.external());
+                        }
                         match state.api_request(&request) {
                             Ok(value) => Response::success(request.id, value),
                             Err(error) => Response::error(request.id, error.code, error.message),
@@ -105,7 +116,13 @@ impl State {
     fn api_request(&mut self, request: &Request) -> Result<Value, RpcError> {
         if matches!(
             request.method.as_str(),
-            "tab.focus" | "pane.focus" | "app.focus" | "component.open"
+            "tab.focus"
+                | "pane.focus"
+                | "app.focus"
+                | "component.open"
+                | "pane.run"
+                | "pane.close"
+                | "workspace.mode"
         ) && (self.layer_focus.is_some()
             || self.resize_mode
             || self.resize_drag.is_some()
@@ -132,6 +149,12 @@ impl State {
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},
                 {"method":"tab.focus", "description":"Focus a tab"},
+                {"method":"pane.run","description":"Launch argv in a new terminal tab"},
+                {"method":"pane.capture","description":"Read the visible terminal screen"},
+                {"method":"pane.send","description":"Type text or press a named key in a pane"},
+                {"method":"pane.wait","description":"Check completion and exit status"},
+                {"method":"pane.close","description":"Request pane closure"},
+                {"method":"workspace.mode","description":"Switch between multiplexer and space"},
                 {"method":"pane.list", "description":"List panes"},
                 {"method":"pane.get", "description":"Inspect a pane"},
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
@@ -201,6 +224,8 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
+            "pane.run" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
+            | "workspace.mode" => self.control(request),
             "component.open" => self.api_open_component(request),
             "component.get" => self.api_get_component(request),
             "component.scope" => {

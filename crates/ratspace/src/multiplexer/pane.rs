@@ -12,6 +12,8 @@ use crate::terminal::{
 
 /// A layout leaf owns either a shell session or a native component.
 pub(crate) struct Pane {
+    pub label: Option<String>,
+    pub command: Option<String>,
     content: Content,
     open: bool,
 }
@@ -40,10 +42,30 @@ impl Pane {
         environment: &HashMap<String, String>,
         id: PaneId,
     ) -> Result<Self> {
+        Self::spawn(cols, rows, wayland_display, environment, id, None)
+    }
+
+    pub(crate) fn spawn(
+        cols: u16,
+        rows: u16,
+        wayland_display: &OsStr,
+        environment: &HashMap<String, String>,
+        id: PaneId,
+        spec: Option<&crate::terminal::pty::CommandSpec>,
+    ) -> Result<Self> {
         Ok(Self {
+            label: spec.and_then(|s| s.label.clone()),
+            command: spec.map(|s| s.argv[0].clone()),
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
-                pty: PtySession::new(cols, rows, wayland_display, environment, &id.external())?,
+                pty: PtySession::new(
+                    cols,
+                    rows,
+                    wayland_display,
+                    environment,
+                    &id.external(),
+                    spec,
+                )?,
                 reaped: false,
             },
             open: true,
@@ -60,6 +82,8 @@ impl Pane {
     ) -> Result<Self> {
         let component = Component::spawn(launch, cwd, display, env, id, source)?;
         Ok(Self {
+            label: None,
+            command: None,
             content: Content::Component(Box::new(component)),
             open: true,
         })
@@ -226,14 +250,15 @@ impl Pane {
         Ok(())
     }
 
-    pub(crate) fn wait(&mut self) -> Result<()> {
+    pub(crate) fn wait(&mut self) -> Result<u32> {
         if let Content::Shell { pty, reaped, .. } = &mut self.content
             && !*reaped
         {
-            pty.wait()?;
+            let code = pty.wait()?;
             *reaped = true;
+            return Ok(code);
         }
-        Ok(())
+        Ok(0)
     }
 
     pub(crate) fn close(self) -> thread::JoinHandle<()> {

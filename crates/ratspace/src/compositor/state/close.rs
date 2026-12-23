@@ -139,6 +139,7 @@ impl State {
             self.pending_pane_geometry = None;
             return Ok(());
         };
+        self.api.complete(pane_id, &pane, 130);
         self.pty_reapers.push(pane.close());
         if self.dragged_pane == Some(pane_id) {
             self.dragged_pane = None;

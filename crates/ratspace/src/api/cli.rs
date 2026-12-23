@@ -37,6 +37,44 @@ pub(crate) struct Cli {
 pub(crate) enum Command {
     #[command(hide = true)]
     Builtin { name: crate::components::Builtin },
+    /// Run a command in a new terminal tab. Pass argv after --.
+    Run {
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
+    /// Read the visible screen of a pane or labeled command.
+    Capture {
+        #[arg(short = 'b', long)]
+        pane: String,
+    },
+    /// Type a single line, submit it or send a key such as Ctrl+C.
+    Send {
+        #[arg(short = 'b', long)]
+        pane: String,
+        #[arg(long)]
+        submit: bool,
+        #[arg(long,conflicts_with_all=["text","submit"])]
+        key: Option<String>,
+        #[arg(value_name = "TEXT")]
+        text: Option<String>,
+    },
+    /// Wait for a labeled command or pane ID and return its exit code.
+    Wait {
+        id: String,
+        #[arg(long)]
+        timeout: Option<u64>,
+    },
+    /// Close a pane by ID or label.
+    Close { id: String },
+    /// Change the desktop view.
+    Mode {
+        #[arg(value_parser=["space","multiplexer"])]
+        mode: String,
+    },
     /// Create, launch and inspect native Ratatui panes.
     #[command(
         after_help = "Try `ratspace component new my-panel`, edit my-panel/src/main.rs, then run `ratspace component run my-panel --json`. Use the returned pane ID with `ratspace component inspect ID`."
@@ -136,8 +174,37 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         None
     };
     let mut params = json!({});
+    let mut wait_timeout = None;
     let (method, target) = match command.context("API command is required")? {
         Command::Builtin { name } => return name.run(),
+        Command::Run { argv, label, cwd } => {
+            let cwd = cwd
+                .unwrap_or(std::env::current_dir()?)
+                .canonicalize()
+                .context("resolve command directory")?;
+            params = json!({"argv":argv,"label":label,"cwd":cwd});
+            ("pane.run".into(), None)
+        }
+        Command::Capture { pane } => ("pane.capture".into(), Some(pane)),
+        Command::Send {
+            pane,
+            text,
+            submit,
+            key,
+        } => {
+            params = json!({"text":text,"submit":submit,"key":key});
+            ("pane.send".into(), Some(pane))
+        }
+        Command::Wait { id, timeout } => {
+            wait_timeout = timeout;
+            ("pane.wait".into(), Some(id))
+        }
+        Command::Close { id } => ("pane.close".into(), Some(id)),
+        Command::Mode { mode } => {
+            params = json!({"mode":mode});
+            ("workspace.mode".into(), None)
+        }
+
         Command::Component {
             command: ComponentCommand::New { path, sdk },
         } => {
@@ -191,6 +258,37 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         params["id"] = Value::String(id);
     }
     let (mut result, mut reader) = request(stream, &method, &params)?;
+    if method == "pane.wait" {
+        let start = std::time::Instant::now();
+        let addr = reader.get_ref().peer_addr()?;
+        params["id"] = result["id"].clone();
+        while result["done"] != true {
+            if wait_timeout.is_some_and(|s| start.elapsed().as_secs() >= s) {
+                bail!("command still running")
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            result = request(UnixStream::connect_addr(&addr)?, &method, &params)?.0;
+        }
+        let code = result["exit_code"].as_u64().context("missing exit code")?;
+        if json_output {
+            println!("{result}");
+        }
+        std::process::exit(code.min(255) as i32);
+    }
+    if !json_output {
+        match method.as_str() {
+            "pane.capture" => {
+                println!("{}", result["text"].as_str().unwrap_or_default());
+                return Ok(());
+            }
+            "pane.run" => {
+                println!("{}", result["id"].as_str().unwrap_or_default());
+                return Ok(());
+            }
+            "pane.send" | "pane.close" | "workspace.mode" => return Ok(()),
+            _ => {}
+        }
+    }
     if method == "component.open" {
         let addr = reader.get_ref().peer_addr()?;
         result = component::wait_for_frame(&result, |params| {
@@ -258,8 +356,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
             let id = item["id"].as_str().unwrap_or("?");
             let focus = if item["focused"] == true { "*" } else { " " };
-            let description = item["number"]
+            let description = item["label"]
                 .as_str()
+                .or_else(|| item["component"].as_str())
+                .or_else(|| item["number"].as_str())
                 .or_else(|| item["app_id"].as_str())
                 .or_else(|| item["tab"].as_str())
                 .unwrap_or("");

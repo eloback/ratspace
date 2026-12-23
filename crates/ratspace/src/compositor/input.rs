@@ -145,7 +145,7 @@ pub(super) fn resize_mode_action<'a>(
 }
 
 /// Converts a configured key name into a Crossterm key.
-fn parse_key(key: &str) -> Option<KeyCode> {
+pub(super) fn parse_key(key: &str) -> Option<KeyCode> {
     let key = key.trim().to_ascii_lowercase();
     if let Some(number) = key
         .strip_prefix('f')
@@ -187,7 +187,7 @@ fn parse_key(key: &str) -> Option<KeyCode> {
 }
 
 /// Parses the modifier expression used by a key binding.
-fn parse_modifiers(expression: &str) -> Result<KeyModifiers> {
+pub(super) fn parse_modifiers(expression: &str) -> Result<KeyModifiers> {
     let mut modifiers = KeyModifiers::empty();
     for modifier in expression
         .split('|')
