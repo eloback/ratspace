@@ -46,6 +46,7 @@ mod clipboard;
 mod close;
 mod focus;
 mod handlers;
+mod host_keyboard;
 mod layer_shell;
 mod overlay_input;
 mod pane_geometry;
@@ -92,6 +93,7 @@ pub(crate) struct State {
     dmabuf_importer: Option<DmabufImporter>,
     /// State and global for Wayland clipboard and drag-and-drop devices.
     data_device_state: DataDeviceState,
+    host_locks: Option<host_keyboard::HostLocks>,
     clipboard: clipboard::Clipboard,
     /// Keeps wl_output globals alive for the display lifetime.
     _output_manager_state: OutputManagerState,
@@ -398,6 +400,7 @@ impl State {
             dmabuf_state: None,
             dmabuf_importer: None,
             data_device_state,
+            host_locks: None,
             clipboard,
             _output_manager_state: output_manager_state,
             seat_state,

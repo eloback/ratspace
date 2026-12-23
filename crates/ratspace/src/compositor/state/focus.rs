@@ -154,6 +154,10 @@ impl State {
         &mut self,
         event: smithay::backend::input::InputEvent<I>,
     ) {
+        use smithay::backend::input::{InputEvent, KeyState, KeyboardKeyEvent};
+        if matches!(&event, InputEvent::Keyboard { event } if event.state() == KeyState::Pressed) {
+            self.sync_host_caps_lock();
+        }
         let _ = self.process_input_event_inner(event, false);
         // Pointer events can return early from the dispatcher without a redraw.
         let _ = self.display_handle.flush_clients();

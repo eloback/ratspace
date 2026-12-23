@@ -21,7 +21,7 @@ use self::{renderer::TerminalRenderer, state::State};
 
 /// Owns Ratspace's Wayland server, shell, and selected display backend.
 pub struct Compositor {
-    // Drop the nested clipboard before Winit disconnects its Wayland display.
+    // Drop the host keyboard and clipboard before winit disconnects its Wayland display.
     state: State,
     event_loop: EventLoop<'static, State>,
 }

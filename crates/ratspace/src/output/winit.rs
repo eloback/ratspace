@@ -103,6 +103,7 @@ impl WinitOutput {
             }
         }));
 
+        let keyboard_backend = Rc::clone(&backend);
         let cursor_visible = Cell::new(true);
         let cursor_icon = Cell::new(None);
         event_loop
@@ -140,6 +141,8 @@ impl WinitOutput {
                 }
             })
             .map_err(|error| anyhow!("register Winit event source: {error:?}"))?;
+
+        state.install_host_keyboard(keyboard_backend);
 
         Ok(Self {
             size: (size.w, size.h),

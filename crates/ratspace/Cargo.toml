@@ -46,6 +46,7 @@ smithay = { workspace = true, features = [
     "use_system_lib",
 ] }
 toml = "0.8"
+wayland-client = { version = "0.31", features = ["system"] }
 xcursor = { version = "0.3.11", optional = true }
 
 [dev-dependencies]
