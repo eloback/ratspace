@@ -8,6 +8,7 @@ mod ports;
 mod preview;
 mod processes;
 mod timeline;
+mod worktrees;
 
 use clap::ValueEnum;
 use ratspace_component::workspace::Scope;
@@ -35,6 +36,8 @@ pub(crate) enum Builtin {
     Preview,
     /// Find recent files and open a preview
     Artifacts,
+    /// Open a shell in a Git worktree
+    Worktrees,
     /// Choose a component for this pane
     Picker,
 }
@@ -67,6 +70,12 @@ impl Builtin {
                 "No recent files",
                 artifacts::rows,
                 preview::open,
+            ),
+            Self::Worktrees => monitor::project(
+                "Worktrees",
+                "No worktrees",
+                worktrees::rows,
+                worktrees::open,
             ),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),

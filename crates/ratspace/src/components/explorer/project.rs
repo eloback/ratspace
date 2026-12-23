@@ -229,7 +229,12 @@ fn parse_status(bytes: &[u8]) -> BTreeMap<PathBuf, char> {
         .collect()
 }
 
-fn git(root: &Path, args: &[&str], path: Option<&Path>, limit: usize) -> Option<Vec<u8>> {
+pub(in crate::components) fn git(
+    root: &Path,
+    args: &[&str],
+    path: Option<&Path>,
+    limit: usize,
+) -> Option<Vec<u8>> {
     let mut child = Command::new("git")
         .current_dir(root)
         .args([
