@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
-const MAX_REQUEST: usize = 64 * 1024;
-const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+use ratspace_component::workspace::{MAX_REQUEST, REQUEST_TIMEOUT};
 
 fn runtime_dir() -> PathBuf {
     let root = dirs::runtime_dir().filter(|path| path.is_dir());

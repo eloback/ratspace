@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
 
 impl State {
-    pub(super) fn api_snapshot(&self) -> Result<Value> {
+    pub(super) fn api_snapshot(&self, source: Option<PaneId>) -> Result<Value> {
         let mux = self
             .multiplexer
             .as_ref()
@@ -44,8 +44,8 @@ impl State {
                         space_panes.insert(*pane, placement);
                     }
                     Target::App(surface) => {
-                        if let Some(id) = self.api.app_ids.get(surface) {
-                            space_apps.insert(*id, placement);
+                        if let Some(app) = self.api.apps.get(surface) {
+                            space_apps.insert(app.id, placement);
                         }
                     }
                 }
@@ -55,19 +55,22 @@ impl State {
             .iter()
             .flat_map(|tab| tab.panes.iter().map(move |pane| (*pane, tab)))
             .collect();
+        let included = |pane: PaneId| source.is_none_or(|id| id == pane);
         let tabs: Vec<_> = info
             .iter()
+            .filter(|tab| source.is_none_or(|id| tab.panes.contains(&id)))
             .map(|tab| {
                 json!({
                     "id": tab.id, "number": tab.number, "focused": tab.index == active_tab,
                     "layout": tab.layout.name(),
-                    "panes": tab.panes.iter().map(|id| id.external()).collect::<Vec<_>>()
+                    "panes": tab.panes.iter().filter(|id| included(**id)).map(|id| id.external()).collect::<Vec<_>>()
                 })
             })
             .collect();
         let keyboard_available = self.layer_focus.is_none() && !self.resize_mode;
         let panes: Vec<_> = mux
             .panes()
+            .filter(|(pane, _)| included(*pane))
             .map(|(pane, owner)| {
                 let tab = pane_tabs.get(&pane);
                 let records = owner
@@ -106,14 +109,25 @@ impl State {
         let owners: FxHashMap<_, _> = self
             .window_panes
             .iter()
-            .filter_map(|(surface, pane)| Some((*self.api.app_ids.get(surface)?, *pane)))
+            .filter_map(|(surface, pane)| Some((self.api.apps.get(surface)?.id, *pane)))
+            .collect();
+        // Window order tracks the last raised toplevel in each pane.
+        let top: FxHashMap<_, _> = self
+            .window_panes
+            .iter()
+            .map(|(surface, pane)| (*pane, surface))
             .collect();
         let mut apps: Vec<_> = self
             .desktop
             .elements()
             .filter_map(|window| {
                 let surface = window.toplevel()?.wl_surface();
-                let id = self.api.app_ids.get(surface)?;
+                let app = self.api.apps.get(surface)?;
+                let id = app.id;
+                let pane = owners.get(&id).copied();
+                if source.is_some() && pane != source {
+                    return None;
+                }
                 let (title, app_id) = with_states(surface, |states| {
                     states
                         .data_map
@@ -122,15 +136,16 @@ impl State {
                         .map(|data| (data.title.clone(), data.app_id.clone()))
                         .unwrap_or_default()
                 });
-                let pane = owners.get(id).copied();
                 let focused = keyboard_available && focused_app.as_ref() == Some(surface);
                 Some((
-                    *id,
+                    id,
                     json!({
                         "id": format!("app-{id}"), "pane": pane.map(PaneId::external),
                         "hidden_by_terminal": pane.is_some_and(|id| self.terminal_visible_panes.contains(&id)),
-                        "app_id": app_id, "title": title, "focused": focused,
-                        "space": space_apps.get(id)
+                        "app_id": app_id, "title": title, "focused": focused, "pid": app.pid,
+                        "frontmost": pane.is_some_and(|id| top.get(&id) == Some(&surface)
+                            && !self.terminal_visible_panes.contains(&id)),
+                        "space": space_apps.get(&id)
                     }),
                 ))
             })

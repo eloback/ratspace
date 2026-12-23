@@ -21,6 +21,9 @@ pub(crate) enum ComponentCommand {
         /// Open beside this pane (defaults to RATSPACE_PANE or the active pane).
         #[arg(long)]
         pane: Option<String>,
+        /// Initial data scope for components that support it.
+        #[arg(long, default_value = "pane", value_parser = ["pane", "workspace"])]
+        scope: String,
     },
     /// Read rendered component text by pane ID. Add --json for metadata.
     Inspect { id: String },

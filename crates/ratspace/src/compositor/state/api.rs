@@ -19,10 +19,15 @@ mod component;
 mod events;
 mod snapshot;
 
+struct App {
+    id: u64,
+    pid: Option<u32>,
+}
+
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
     server: Option<Server>,
-    app_ids: FxHashMap<WlSurface, u64>,
+    apps: FxHashMap<WlSurface, App>,
     next_app_id: u64,
     subscribers: Vec<Subscriber>,
     snapshot: Option<Value>,
@@ -31,13 +36,19 @@ pub(super) struct WorkspaceApi {
 }
 
 impl WorkspaceApi {
-    pub(super) fn register_app(&mut self, surface: WlSurface) {
+    pub(super) fn register_app(&mut self, surface: WlSurface, pid: Option<u32>) {
         self.next_app_id += 1;
-        self.app_ids.insert(surface, self.next_app_id);
+        self.apps.insert(
+            surface,
+            App {
+                id: self.next_app_id,
+                pid,
+            },
+        );
     }
 
     pub(super) fn unregister_app(&mut self, surface: &WlSurface) {
-        self.app_ids.remove(surface);
+        self.apps.remove(surface);
     }
 }
 
@@ -132,14 +143,24 @@ impl State {
                 {"method":"app.focus", "description":"Focus a graphical app"},
                 {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
             ])),
-            "workspace.snapshot" => Ok(self.api_snapshot()?),
+            "workspace.snapshot" => {
+                let source = if request.params.get("id").is_some() {
+                    Some(
+                        PaneId::from_external(request.numeric_id("pane")?)
+                            .ok_or_else(|| RpcError::invalid("invalid pane id"))?,
+                    )
+                } else {
+                    None
+                };
+                Ok(self.api_snapshot(source)?)
+            }
             "tab.list" | "pane.list" | "app.list" | "tab.get" | "pane.get" | "app.get" => {
                 let (kind, key) = match request.method.as_str() {
                     "tab.list" | "tab.get" => ("tab", "tabs"),
                     "pane.list" | "pane.get" => ("pane", "panes"),
                     _ => ("app", "apps"),
                 };
-                let mut snapshot = self.api_snapshot()?;
+                let mut snapshot = self.api_snapshot(None)?;
                 if request.method.ends_with(".list") {
                     return Ok(snapshot[key].take());
                 }
@@ -191,10 +212,10 @@ impl State {
                 let app_id = request.numeric_id("app")?;
                 let surface = self
                     .api
-                    .app_ids
+                    .apps
                     .iter()
-                    .find_map(|(surface, id)| {
-                        (*id == app_id && surface.is_alive()).then(|| surface.clone())
+                    .find_map(|(surface, app)| {
+                        (app.id == app_id && surface.is_alive()).then(|| surface.clone())
                     })
                     .ok_or_else(|| RpcError::not_found("app"))?;
                 let pane = self

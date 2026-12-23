@@ -22,6 +22,7 @@ ratspace app list
 ratspace app inspect app-1
 ratspace app focus app-1
 ratspace workspace snapshot --json
+ratspace workspace snapshot --pane pane-1 --json
 ratspace api list
 ratspace ping
 ratspace events
@@ -56,6 +57,12 @@ the same user can access the API, including its component launch and inspection
 methods. Treat socket access as permission to run code as your desktop user.
 Keep the socket private and only run trusted components.
 
+`workspace.snapshot` accepts an optional pane `id`. The compositor returns only
+that pane, its apps, and its tab with just that pane in the membership list.
+A closed pane returns empty lists. App records include the Wayland client's
+`pid` when available. `frontmost` identifies the top app in each pane, and is
+false when the shell is visible over it.
+
 ## Native components
 
 Component panes participate in the same list, focus, status and event APIs as
@@ -68,6 +75,8 @@ and may refer to a pane that has closed. Both fields are null for shells.
 an executable owned by the desktop user. The CLI builds Cargo projects locally
 and resolves the executable before making this call. No shell is involved.
 The optional `id` selects the source pane and defaults to the active pane.
+`scope` sets the initial data view for components that support it. Accepted values
+are `pane` (default) and `workspace`.
 Opening the same executable from the same source in the same tab replaces
 its process in place. The response includes `id`, `source_pane`, `pid`,
 `component` and `reloaded`.

@@ -36,13 +36,14 @@ pub(super) struct Component {
 
 impl Component {
     pub fn spawn(
-        name: &str,
+        launch: crate::components::Launch<'_>,
         cwd: &Path,
         display: &OsStr,
         env: &HashMap<String, String>,
         id: PaneId,
         source: PaneId,
     ) -> Result<Self> {
+        let crate::components::Launch { name, scope } = launch;
         let mut command = if name == "explorer" {
             let mut cmd = Command::new(std::env::current_exe()?);
             cmd.arg("explorer");
@@ -57,6 +58,13 @@ impl Component {
             .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
             .env("RATSPACE_PANE", id.external())
             .env("RATSPACE_SOURCE_PANE", source.external())
+            .env(
+                "RATSPACE_COMPONENT_SCOPE",
+                match scope {
+                    ratspace_component::workspace::Scope::Pane => "pane",
+                    ratspace_component::workspace::Scope::Workspace => "workspace",
+                },
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

@@ -2,12 +2,13 @@
 mod component;
 
 use component::ComponentCommand;
+use ratspace_component::workspace::request;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
     path::PathBuf,
 };
@@ -96,7 +97,11 @@ pub(crate) enum EntityCommand {
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
     /// Show the current workspace state.
-    Snapshot,
+    Snapshot {
+        /// Limit the snapshot to this pane and its graphical apps.
+        #[arg(long)]
+        pane: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -139,8 +144,15 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             return component::new(path, sdk, json_output);
         }
         Command::Component {
-            command: ComponentCommand::Run { path, bin, pane },
+            command:
+                ComponentCommand::Run {
+                    path,
+                    bin,
+                    pane,
+                    scope,
+                },
         } => {
+            params["scope"] = json!(scope);
             params["component"] = json!(component::executable(&path, bin.as_deref())?);
             ("component.open".into(), pane.or(pane_context))
         }
@@ -162,8 +174,8 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             ("pane.status".into(), Some(pane))
         }
         Command::Workspace {
-            command: WorkspaceCommand::Snapshot,
-        } => ("workspace.snapshot".into(), None),
+            command: WorkspaceCommand::Snapshot { pane },
+        } => ("workspace.snapshot".into(), pane),
         Command::Api {
             command: ApiCommand::List,
         } => ("api.list".into(), None),
@@ -260,43 +272,6 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn request(
-    mut stream: UnixStream,
-    method: &str,
-    params: &Value,
-) -> Result<(Value, BufReader<UnixStream>)> {
-    stream.set_read_timeout(Some(super::REQUEST_TIMEOUT))?;
-    stream.set_write_timeout(Some(super::REQUEST_TIMEOUT))?;
-    let mut request =
-        serde_json::to_vec(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))?;
-    request.push(b'\n');
-    if request.len() > super::MAX_REQUEST {
-        bail!("API request exceeds 64 KiB");
-    }
-    stream.write_all(&request)?;
-    let mut line = String::new();
-    let mut reader = BufReader::new(stream);
-    if reader.read_line(&mut line)? == 0 {
-        bail!("Ratspace closed the connection without a response");
-    }
-    let mut response: Value =
-        serde_json::from_str(&line).context("invalid response from Ratspace")?;
-    if response["jsonrpc"] != "2.0" || response["id"] != 1 {
-        bail!("unexpected response from Ratspace");
-    }
-    if let Some(error) = response.get("error") {
-        bail!(
-            "{}",
-            error["message"].as_str().unwrap_or("API request failed")
-        );
-    }
-    let result = response
-        .get_mut("result")
-        .context("missing result from Ratspace")?
-        .take();
-    Ok((result, reader))
 }
 
 fn discover_socket() -> Result<UnixStream> {

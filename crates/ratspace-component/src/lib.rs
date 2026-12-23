@@ -17,11 +17,12 @@
 pub use crossterm;
 pub use ratatui;
 pub use ratcn;
+pub mod workspace;
 
 /// Common component types. Use `widgets::List` for Ratatui's list and
 /// `ratcn::List` for the interactive control.
 pub mod prelude {
-    pub use crate::{Component, crossterm, ratatui, ratcn, run};
+    pub use crate::{Component, crossterm, ratatui, ratcn, run, workspace, workspace::Scope};
     pub use crossterm::event::{
         Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     };

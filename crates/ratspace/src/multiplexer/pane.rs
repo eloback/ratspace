@@ -51,14 +51,14 @@ impl Pane {
     }
 
     pub(crate) fn component(
-        name: &str,
+        launch: crate::components::Launch<'_>,
         cwd: &Path,
         display: &OsStr,
         env: &HashMap<String, String>,
         id: PaneId,
         source: PaneId,
     ) -> Result<Self> {
-        let component = Component::spawn(name, cwd, display, env, id, source)?;
+        let component = Component::spawn(launch, cwd, display, env, id, source)?;
         Ok(Self {
             content: Content::Component(Box::new(component)),
             open: true,

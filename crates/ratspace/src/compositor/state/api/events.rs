@@ -12,7 +12,7 @@ impl State {
         if self.api.subscribers.len() >= 8 {
             return Response::error(request.id, -32000, "too many event subscribers");
         }
-        let snapshot = match self.api_snapshot() {
+        let snapshot = match self.api_snapshot(None) {
             Ok(snapshot) => snapshot,
             Err(error) => return Response::error(request.id, -32000, error.to_string()),
         };
@@ -38,7 +38,7 @@ impl State {
         }
         self.api.prune();
         if !self.api.subscribers.is_empty()
-            && let Ok(snapshot) = self.api_snapshot()
+            && let Ok(snapshot) = self.api_snapshot(None)
         {
             self.api.publish(snapshot);
             if self.api.subscribers.is_empty() {

@@ -475,18 +475,27 @@ impl State {
     /// Toggle a component in the current tab, keeping its source pane alive.
     pub(super) fn toggle_component(&mut self, name: &str) -> Result<()> {
         if let Some(mux) = &self.multiplexer
-            && let Some(id) = mux
-                .active_tab_pane_ids()
-                .into_iter()
-                .find(|id| mux.pane(*id).and_then(Pane::component_name) == Some(name))
+            && let Some(id) = mux.active_tab_pane_ids().into_iter().find(|id| {
+                mux.pane(*id).is_some_and(|pane| {
+                    pane.component_name() == Some(name)
+                        && (*id == mux.active_pane_id()
+                            || pane.source() == Some(mux.active_pane_id()))
+                })
+            })
         {
             return self.request_close_pane(id);
         }
-        self.split_active_pane(Some(name))
+        self.split_active_pane(Some(crate::components::Launch {
+            name,
+            scope: Default::default(),
+        }))
     }
 
     /// Splits the active pane along its longer pixel dimension.
-    pub(super) fn split_active_pane(&mut self, component: Option<&str>) -> Result<()> {
+    pub(super) fn split_active_pane(
+        &mut self,
+        component: Option<crate::components::Launch<'_>>,
+    ) -> Result<()> {
         let (cols, rows) = self.terminal_size();
         let area = Rect::new(0, 0, cols, rows);
         let Some(multiplexer) = &self.multiplexer else {
@@ -520,13 +529,13 @@ impl State {
             return Ok(());
         }
         let id = multiplexer.next_pane_id();
-        let pane = if let Some(name) = component {
+        let pane = if let Some(launch) = component {
             let cwd = multiplexer
                 .active_pane()
                 .and_then(Pane::working_directory)
                 .context("cannot determine source pane directory")?;
             Pane::component(
-                name,
+                launch,
                 &cwd,
                 &self.socket_name,
                 &self.environment,

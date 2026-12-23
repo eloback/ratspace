@@ -25,7 +25,7 @@ Ratspace. It uses the same SDK as components you [build yourself](#create-a-comp
 ### Explore a project
 
 Press **Alt+E** to browse files and review Git diffs beside the focused pane.
-Press it again to close the explorer in this tab. You can also launch it from
+Press it again to close the explorer attached to that pane. You can also launch it from
 a Ratspace shell, where `RATSPACE_BIN` points to the running build's CLI.
 
 ```sh
@@ -92,6 +92,18 @@ component's in-memory state. A failed build leaves the current pane running.
   checkout. Pass `--sdk /path/to/ratspace/crates/ratspace-component` to
   `component new` if it moved. Share that dependency path with collaborators
   or distribute a prebuilt binary.
+
+### Read the source pane
+
+Use `Scope::current().snapshot()?` in a component to get a JSON workspace
+snapshot. By default the compositor sends only the source pane, its graphical
+apps and its tab. Switching focus leaves the source unchanged. If it closes,
+the snapshot contains empty lists. Use `--scope workspace` with `component run`
+to start with all panes instead.
+
+The SDK reads `RATSPACE_COMPONENT_SCOPE` and `RATSPACE_SOURCE_PANE`.
+Scope filters the data requested through this helper. Components still run with
+your user's permissions and can independently access the workspace API.
 
 ## Give an agent a task
 

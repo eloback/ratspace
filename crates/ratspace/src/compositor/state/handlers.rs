@@ -213,11 +213,14 @@ impl XdgShellHandler for State {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
-        self.api.register_app(wl_surface.clone());
-        let pane_id = wl_surface
+        let pid = wl_surface
             .client()
             .and_then(|client| client.get_credentials(&self.display_handle).ok())
-            .and_then(|credentials| self.pane_for_process(credentials.pid as u32))
+            .and_then(|credentials| u32::try_from(credentials.pid).ok())
+            .filter(|pid| *pid > 0);
+        self.api.register_app(wl_surface.clone(), pid);
+        let pane_id = pid
+            .and_then(|pid| self.pane_for_process(pid))
             .or_else(|| self.multiplexer.as_ref().map(Multiplexer::active_pane_id));
         let location = pane_id
             .and_then(|pane_id| {

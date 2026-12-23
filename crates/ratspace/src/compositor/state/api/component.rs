@@ -86,6 +86,15 @@ impl State {
 
     pub(super) fn api_open_component(&mut self, request: &Request) -> Result<Value, RpcError> {
         let name = executable(request)?;
+        let scope = request
+            .params
+            .get("scope")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| RpcError::invalid("scope must be pane or workspace"))?
+            .unwrap_or_default();
+        let launch = crate::components::Launch { name, scope };
         let mux = self
             .multiplexer
             .as_ref()
@@ -126,8 +135,14 @@ impl State {
                 .and_then(Pane::working_directory)
                 .or_else(|| pane.working_directory())
                 .context("cannot determine component directory")?;
-            let mut next =
-                Pane::component(name, &cwd, &self.socket_name, &self.environment, id, source)?;
+            let mut next = Pane::component(
+                launch,
+                &cwd,
+                &self.socket_name,
+                &self.environment,
+                id,
+                source,
+            )?;
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
             let current = self
@@ -142,9 +157,17 @@ impl State {
             id
         } else {
             if active != target {
-                self.api_focus_target(target, None)?;
+                let window = self
+                    .window_panes
+                    .iter()
+                    .rev()
+                    .find(|(_, owner)| {
+                        *owner == target && !self.terminal_visible_panes.contains(owner)
+                    })
+                    .map(|(surface, _)| surface.clone());
+                self.api_focus_target(target, window)?;
             }
-            self.split_active_pane(Some(name))?;
+            self.split_active_pane(Some(launch))?;
             let id = self
                 .multiplexer
                 .as_ref()
