@@ -130,7 +130,7 @@ let example, step, playback
 let visible = false
 
 function showStep(index) {
-  step = index % example.steps.length
+  step = index
   const [output, source, result] = example.steps[step]
   $('.command .body div').textContent = output
   if (example.files) {
@@ -141,6 +141,7 @@ function showStep(index) {
     $('.source .body').innerHTML = source
   }
   $('.result .body').innerHTML = result
+  schedule()
   if (!visible || reduced.matches) return
   document.querySelectorAll('.signals use').forEach((line, i) => {
     const short = example.files && i === 1
@@ -154,10 +155,16 @@ function showStep(index) {
 }
 
 function schedule() {
-  clearInterval(playback)
-  if (visible && !document.hidden) {
-    playback = setInterval(() => showStep(step + 1), 1500)
-  }
+  clearTimeout(playback)
+  if (!visible || document.hidden) return
+  playback = setTimeout(() => {
+    if (step + 1 < example.steps.length) {
+      showStep(step + 1)
+    } else {
+      const current = $('.examples [aria-pressed=true]')
+      select(current.nextElementSibling ?? $('.examples button'))
+    }
+  }, 1500)
 }
 
 function select(button) {
@@ -174,10 +181,7 @@ function select(button) {
       const file = document.createElement('button')
       file.className = 'row'
       file.textContent = name
-      file.onclick = () => {
-        showStep(i)
-        schedule()
-      }
+      file.onclick = () => showStep(i)
       list.append(file)
     })
   }
@@ -186,7 +190,6 @@ function select(button) {
     line.setAttribute('href', example.files ? '#next' : '#fork')
   )
   showStep(0)
-  schedule()
 }
 
 document.querySelectorAll('.examples button').forEach(button => {
@@ -194,7 +197,7 @@ document.querySelectorAll('.examples button').forEach(button => {
 })
 select($('.examples [aria-pressed=true]'))
 new IntersectionObserver(([entry]) => {
-  visible = entry.isIntersecting
+  visible = entry.intersectionRatio >= .35
   schedule()
 }, { threshold: .35 }).observe($('.workflow'))
 document.addEventListener('visibilitychange', schedule)
