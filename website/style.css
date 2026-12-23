@@ -137,6 +137,7 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .ratatui-logo { filter: brightness(1.3) }
 .rust-logo { filter: invert(1) }
 .workflows {
+  border-top: 1px solid var(--line);
   padding-block: clamp(38px, 5vw, 70px); display: grid; align-items: center;
   grid-template-columns: 39% 56%; column-gap: 5%; row-gap: 22px;
 }
