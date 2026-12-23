@@ -124,8 +124,21 @@ components you trust. There is no sandbox. In native panes, standard input and o
 the SDK protocol, so use stderr for logs. Ratspace terminates the process
 when its pane closes. An exiting component closes its own pane.
 
-Protocol version 1 uses newline-delimited JSON over pipes. The host sends
-input and tick requests. The component sends complete frames composed of
-styled text runs. The host limits frames to 8 MiB and 262,144 cells, and
-discards frames for obsolete sizes. See the [wire types](../crates/ratspace-component/src/protocol.rs)
-for the current format.
+## Display protocol
+
+Rebuild existing components against the current SDK. Version 2 changes the
+display encoding. Component authors still render a complete Ratatui buffer.
+
+The host sends newline-delimited JSON input and tick requests over stdin.
+The SDK compares the new buffer to its last sent buffer. It writes a binary
+reset for the initial size and each size change, then sends only changed cells.
+Identical draws produce no output. Each update depends on earlier updates on
+the same pipe, so the host applies them in order.
+
+Each stdout packet starts with a little-endian u32 payload length, capped at
+8 MiB. The payload contains u16 width and height, a reset byte and consecutive
+runs of cells with the same style. A reset starts with a blank grid. Each run
+stores a u32 row-major start index, u32 cell count, foreground, background and
+underline colors, u16 modifier bits and one NUL-terminated UTF-8 symbol per
+cell. An empty symbol represents a space. The grid is limited to 262,144 cells.
+See the [codec](../crates/ratspace-component/src/protocol.rs) for color tags.

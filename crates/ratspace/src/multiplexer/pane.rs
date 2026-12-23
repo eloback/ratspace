@@ -95,7 +95,10 @@ impl Pane {
 
     pub(crate) fn component_frame(&self) -> Option<&Buffer> {
         match &self.content {
-            Content::Component(c) => c.frame.as_ref(),
+            Content::Component(c) => c
+                .frame
+                .as_ref()
+                .filter(|b| (b.area.width, b.area.height) == c.size),
             _ => None,
         }
     }

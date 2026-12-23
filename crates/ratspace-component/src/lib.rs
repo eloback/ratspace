@@ -6,7 +6,7 @@ pub use ratatui;
 
 use crossterm::event::Event;
 use ratatui::{buffer::Buffer, layout::Rect};
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal};
 
 mod preview;
 
@@ -44,21 +44,23 @@ pub fn run(mut component: impl Component) -> io::Result<()> {
     }
     let mut output = io::BufWriter::new(io::stdout().lock());
     let mut buffer = Buffer::empty(Rect::default());
+    let mut encoder = protocol::Encoder::default();
+    let mut size = Rect::default();
     for line in io::stdin().lock().lines() {
         let redraw = match serde_json::from_str(&line?)? {
             protocol::Request::Input(Event::Resize(w, h)) => {
-                let area = protocol::area(w, h)?;
-                buffer.resize(area);
+                size = protocol::area(w, h)?;
                 component.event(Event::Resize(w, h));
                 true
             }
             protocol::Request::Input(event) => component.event(event),
             protocol::Request::Tick => component.tick(),
         };
-        if redraw && !buffer.area.is_empty() {
+        if redraw && !size.is_empty() {
+            buffer.resize(size);
             buffer.reset();
             component.render(&mut buffer);
-            protocol::write_frame(&mut output, &buffer)?;
+            encoder.send(&mut output, &mut buffer)?;
         }
     }
     Ok(())

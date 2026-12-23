@@ -18,13 +18,15 @@ use std::{
 use super::PaneId;
 use crate::terminal::{pty::OutputPoll, status::Statuses};
 
+const FRAME_QUEUE: usize = 2;
+
 pub(super) struct Component {
     pub name: String,
     pub source: PaneId,
     focused: bool,
     child: Child,
     input: SyncSender<Request>,
-    output: Receiver<Buffer>,
+    output: Receiver<protocol::Update>,
     pub frame: Option<Buffer>,
     pub statuses: Statuses,
     pub size: (u16, u16),
@@ -62,7 +64,7 @@ impl Component {
         let mut stdin = BufWriter::new(child.stdin.take().unwrap());
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let (input, requests) = mpsc::sync_channel(128);
-        let (frames, output) = mpsc::sync_channel(2);
+        let (frames, output) = mpsc::sync_channel(FRAME_QUEUE);
         let component = Self {
             name: name.to_owned(),
             source,
@@ -91,8 +93,9 @@ impl Component {
         thread::Builder::new()
             .name("component-output".into())
             .spawn(move || {
+                let mut scratch = Vec::new();
                 loop {
-                    match protocol::read_frame(&mut stdout) {
+                    match protocol::read_frame(&mut stdout, &mut scratch) {
                         Ok(frame) => {
                             if frames.send(frame).is_err() {
                                 break;
@@ -151,14 +154,24 @@ impl Component {
             let _ = self.input.try_send(Request::Tick);
             self.next_tick = Instant::now() + protocol::TICK_INTERVAL;
         }
-        match self.output.try_recv() {
-            Ok(frame) if (frame.area.width, frame.area.height) == self.size => {
-                self.frame = Some(frame);
-                OutputPoll::Redraw
+        // Drain one queueful per poll. Apply all deltas in order but redraw only once.
+        let mut output = OutputPoll::Empty;
+        for _ in 0..FRAME_QUEUE {
+            match self.output.try_recv() {
+                Ok(update) => {
+                    let visible_size = update.size() == self.size;
+                    if update.apply(&mut self.frame).is_err() {
+                        return OutputPoll::Closed;
+                    }
+                    if visible_size {
+                        output = OutputPoll::Redraw;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return OutputPoll::Closed,
             }
-            Ok(_) | Err(TryRecvError::Empty) => OutputPoll::Empty,
-            Err(TryRecvError::Disconnected) => OutputPoll::Closed,
         }
+        output
     }
 }
 
