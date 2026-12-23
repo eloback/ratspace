@@ -49,12 +49,12 @@ header, main, footer { animation: reveal .45s 1.5s backwards }
 @keyframes reveal { from { opacity: 0 } }
 body:has(:target) > .splash, body:target .splash { display: none }
 body:has(:target) > *, body:target > * { animation-delay: 0s }
-header, nav, .brand, .links, .button, .powered, .powered a, footer, figcaption, dialog div {
+header, nav, .links, .button, .powered, .powered a, footer, figcaption, dialog div {
   display: flex;
   align-items: center;
 }
 header, footer { justify-content: space-between; padding-block: 22px }
-.brand { font: bold 24px var(--mono); letter-spacing: -1.6px; gap: 7px }
+.brand { color: var(--gold); font: bold 24px var(--mono); letter-spacing: -1.6px }
 nav, .links { gap: clamp(20px, 3vw, 42px); font-size: 16px; font-weight: 600 }
 nav { color: #c7d4e4 }
 .sponsor-link span { font-size: 1.35em; color: #ff9fb2; vertical-align: -.07em }
@@ -199,8 +199,7 @@ dialog form { position: absolute; top: 10px; right: 10px }
 @media (max-width: 630px) {
   .wrap { width: 91% }
   header { padding-block: 16px }
-  .brand { font-size: 18px; gap: 4px }
-  .brand img { width: 37px; height: auto }
+  .brand { font-size: 18px }
   nav { font-size: 13px; gap: 14px }
   .eyebrow { font-size: 11px }
   .links { gap: 16px; flex-wrap: wrap }
@@ -230,7 +229,6 @@ dialog form { position: absolute; top: 10px; right: 10px }
 @media (max-width: 380px) {
   nav { gap: 10px }
   .sponsor-link span { display: none }
-  .brand img { width: 28px }
   .links { gap: 10px; font-size: 13px }
 }
 @media (prefers-reduced-motion: reduce) {
