@@ -13,7 +13,8 @@
 }
 .deck-sky, .cables { pointer-events: none }
 .cables > path { fill: none; stroke: #94aec9; stroke-width: 1.4; marker-end: url(#plug) }
-.workspace { transition: opacity .32s, transform .42s ease-out }
+.workspace { pointer-events: none; transition: opacity .32s, transform .42s ease-out }
+.workspace:not([inert]) .pane { pointer-events: auto }
 .workspace[inert] { opacity: 0; transform: translateX(-8%); pointer-events: none }
 .workspace + .workspace[inert] { transform: translateX(8%) }
 .deck-bar {
@@ -106,9 +107,23 @@
 .moon { opacity: 0 }
 .updated .moon { opacity: 1; transition: opacity .65s .33s }
 
-/* Custom Space positions survive switching to the tiled layout and back. */
+/* Pull back from Orbit to show both tabs on the same starfield. */
+.desktop[data-stage=return] #codex { transform: translateX(100%) }
+.desktop.overview .workspace { transition: opacity .32s .12s, transform .64s cubic-bezier(.22,.74,.2,1) }
+.desktop.overview .pane { transform: scale(.65) }
+.desktop.overview .server { --x: 2.5%; --y: 14% }
+.desktop.overview .client { --x: 35.5%; --y: 14% }
+.desktop.overview .explorer { --x: 2.5%; --y: 52% }
+.desktop.overview .reader { --x: 31%; --y: 52% }
+.desktop.overview .agent { --x: 65%; --y: 6% }
+.desktop.overview .costs { --x: 70%; --y: 54% }
+
+/* Preserve the positions in each view when zooming or tiling. */
 .desktop[data-stage=play]:not(.tiled) .pane {
   left: var(--left, var(--x)); top: var(--top, var(--y)); touch-action: none; cursor: grab;
+}
+.desktop[data-stage=play].overview .pane {
+  left: var(--overview-left, var(--x)); top: var(--overview-top, var(--y));
 }
 .desktop[data-stage=play] .pane.dragging { transition: none; cursor: grabbing }
 .desktop.tiled .pane { --w: 50%; --h: 46.5%; border-radius: 0 }

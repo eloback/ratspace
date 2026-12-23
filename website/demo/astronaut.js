@@ -21,6 +21,7 @@
     costs: [.72, 10],
     tested: [.58, -8],
     return: [.32, -14],
+    overview: [.45, 9],
     play: [.19, -6]
   }
 

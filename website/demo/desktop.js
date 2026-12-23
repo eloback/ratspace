@@ -7,8 +7,9 @@
   const reader = desktop.querySelector('.reader')
   const agent = desktop.querySelector('.agent')
   const meter = desktop.querySelector('.costs')
-  const tabs = [...desktop.querySelectorAll('.deck-bar button')]
+  const tabs = [...desktop.querySelectorAll('.deck-bar [aria-controls]')]
   const workspaces = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')))
+  const allPanes = desktop.querySelector('.all-panes')
   const files = [...explorer.querySelectorAll('button')]
   const view = demo.querySelector('.view-switch')
   const action = demo.querySelector('.demo-action')
@@ -27,7 +28,8 @@
     ['costs', 1550, 'Alt + C', 'Follow the session cost'],
     ['tested', 1450, '', 'Codex runs the tests'],
     ['return', 1650, 'Alt + 1', 'See the moon in Firefox'],
-    ['play', 0, '', 'Drag panes or switch tabs.']
+    ['overview', 1400, 'Alt + F', 'See both tabs in Space'],
+    ['play', 0, '', 'Drag panes or pick a tab.']
   ]
   const end = steps.length - 1
   const startsAt = name => steps.findIndex(([stage]) => stage === name)
@@ -36,6 +38,8 @@
   let timer
   let deadline
   let remaining = 0
+  let activeTab = 0
+  let overview = false
 
   function showBrowser(show) {
     client.classList.toggle('show-app', show)
@@ -55,12 +59,22 @@
     }
   }
 
-  function selectTab(index) {
+  function showTabs() {
+    const tiled = desktop.classList.contains('tiled')
+    const showAll = overview && !tiled
+    desktop.classList.toggle('overview', showAll)
+    allPanes.hidden = tiled || step < startsAt('overview')
+    allPanes.setAttribute('aria-pressed', showAll)
     tabs.forEach((tab, i) => {
-      tab.setAttribute('aria-pressed', i === index)
-      workspaces[i].inert = i !== index
+      tab.setAttribute('aria-pressed', !showAll && i === activeTab)
+      workspaces[i].inert = !showAll && i !== activeTab
     })
     drawLinks()
+  }
+
+  function toggleOverview() {
+    overview = !overview
+    showTabs()
   }
 
   function toggleView() {
@@ -68,7 +82,7 @@
     desktop.querySelector('.view-name').textContent = tiled ? 'Multiplexer' : 'Space'
     view.textContent = tiled ? 'Enter Space' : 'Tile panes'
     hint.textContent = tiled ? 'Switch tabs below.' : steps[end][3]
-    drawLinks()
+    showTabs()
   }
 
   function advance(index) {
@@ -83,7 +97,8 @@
     client.classList.toggle('can-toggle', ready)
     showBrowser(index >= startsAt('browser'))
     tabs[1].hidden = index < startsAt('agent')
-    selectTab(!tabs[1].hidden && index < startsAt('return') ? 1 : 0)
+    activeTab = !tabs[1].hidden && index < startsAt('return') ? 1 : 0
+    overview = index >= startsAt('overview')
     meter.setAttribute('aria-hidden', index < startsAt('costs'))
     if (stage === 'costs' || stage === 'tested' || ready) {
       meter.querySelector('.body').innerHTML = stage === 'costs'
@@ -98,7 +113,7 @@
       shortcut.textContent = key
       hint.prepend(shortcut)
     }
-    drawLinks()
+    showTabs()
     remaining = duration
     schedule()
   }
@@ -130,15 +145,18 @@
     }
     const dx = to.offsetLeft - from.offsetLeft
     const dy = to.offsetTop - from.offsetTop
-    const side = dx >= from.offsetWidth || -dx >= to.offsetWidth
-    if (!side && dy < from.offsetHeight && -dy < to.offsetHeight) {
+    // Positions are workspace-local, but the visible edges scale with the camera.
+    const a = from.getBoundingClientRect()
+    const b = to.getBoundingClientRect()
+    const side = dx >= a.width || -dx >= b.width
+    if (!side && dy < a.height && -dy < b.height) {
       path.removeAttribute('d')
       return
     }
-    const x = from.offsetLeft + from.offsetWidth * (side ? Number(dx > 0) : .5)
-    const y = from.offsetTop + from.offsetHeight * (side ? .5 : Number(dy > 0))
-    const u = to.offsetLeft + to.offsetWidth * (side ? Number(dx < 0) : .5)
-    const v = to.offsetTop + to.offsetHeight * (side ? .5 : Number(dy < 0))
+    const x = from.offsetLeft + a.width * (side ? Number(dx > 0) : .5)
+    const y = from.offsetTop + a.height * (side ? .5 : Number(dy > 0))
+    const u = to.offsetLeft + b.width * (side ? Number(dx < 0) : .5)
+    const v = to.offsetTop + b.height * (side ? .5 : Number(dy < 0))
     const bend = side ? `H${(x + u) / 2}V${v}H${u}` : `V${(y + v) / 2}H${u}V${v}`
     path.setAttribute('d', `M${x} ${y}${bend}`)
   }
@@ -148,19 +166,19 @@
     frame = requestAnimationFrame(() => {
       frame = 0
       if (desktop.classList.contains('tiled')) return
-      if (workspaces[0].inert) {
-        connect(costLink, agent, meter)
-      } else {
+      if (!workspaces[1].inert) connect(costLink, agent, meter)
+      if (!workspaces[0].inert) {
         connect(serverLink, server, explorer)
         connect(fileLink, explorer, reader)
       }
       const transitions = desktop.getAnimations({ subtree: true })
-      if (transitions.some(a => ['top', 'left', 'width', 'height'].includes(a.transitionProperty))) drawLinks()
+      if (transitions.some(a => ['top', 'left', 'width', 'height', 'transform'].includes(a.transitionProperty))) drawLinks()
     })
   }
   new ResizeObserver(drawLinks).observe(desktop)
 
   function raise(pane) {
+    activeTab = workspaces.indexOf(pane.closest('.workspace'))
     desktop.querySelector('.front')?.classList.remove('front')
     pane.classList.add('front')
     pane.style.zIndex = ++order
@@ -168,10 +186,12 @@
   function move(pane, x, y) {
     const width = desktop.clientWidth
     const height = desktop.clientHeight
-    const left = Math.max(0, Math.min(x, width - pane.offsetWidth))
-    const top = Math.max(0, Math.min(y, height * .93 - pane.offsetHeight))
-    pane.style.setProperty('--left', left / width * 100 + '%')
-    pane.style.setProperty('--top', top / height * 100 + '%')
+    const rect = pane.getBoundingClientRect()
+    const left = Math.max(0, Math.min(x, width - rect.width))
+    const top = Math.max(0, Math.min(y, height * .93 - rect.height))
+    const prefix = overview ? '--overview-' : '--'
+    pane.style.setProperty(prefix + 'left', left / width * 100 + '%')
+    pane.style.setProperty(prefix + 'top', top / height * 100 + '%')
     drawLinks()
   }
   let order = 0
@@ -206,6 +226,11 @@
     if (pane) raise(pane)
   }
   desktop.onkeydown = event => {
+    if (event.altKey && event.key === 'f' && !allPanes.hidden) {
+      event.preventDefault()
+      if (!event.repeat) toggleOverview()
+      return
+    }
     if (event.altKey && ['1', '2'].includes(event.key)) {
       event.preventDefault()
       tabs[Number(event.key) - 1].click()
@@ -228,7 +253,9 @@
   files.forEach((file, i) => { file.onclick = () => selectFile(i) })
   tabs.forEach((tab, i) => {
     tab.onclick = () => {
-      selectTab(i)
+      activeTab = i
+      overview = false
+      showTabs()
       tab.focus({ preventScroll: true })
     }
   })
@@ -238,6 +265,7 @@
     tabs[0].click()
   }
   client.querySelector('button').onclick = () => showBrowser(!client.classList.contains('show-app'))
+  allPanes.onclick = toggleOverview
   view.onclick = toggleView
   action.onclick = () => {
     if (step < end) return advance(end)
