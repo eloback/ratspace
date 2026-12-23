@@ -1,4 +1,6 @@
-# <img src="website/assets/rat.svg" width="42" height="36" align="middle" alt=""> ratspace
+<img src="website/assets/rat.svg" width="20%" >
+
+# ratspace
 
 _Your terminals and apps, together in one space 🌌_
 
