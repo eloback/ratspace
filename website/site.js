@@ -80,6 +80,7 @@ function costs(price, input, output) {
 
 const examples = {
   review: {
+    panes: ['Explorer', 'Preview'],
     command: 'gh pr checkout 42',
     ...files("Switched to 'fix/expiry'", {
       'src/session.rs': 'fn expired(age: u32)\n    -> bool {\n  age >= MAX_AGE\n}',
@@ -88,6 +89,7 @@ const examples = {
     })
   },
   agent: {
+    panes: ['Activity', 'Costs'],
     command: 'codex "Fix expired sessions"',
     steps: [
       ['Reading src/session.rs', activity('Review code', 20, 'Reading session.rs'), costs('0.02', 2400, 360)],
@@ -96,6 +98,7 @@ const examples = {
     ]
   },
   server: {
+    panes: ['Processes', 'Ports'],
     command: 'npm run dev',
     steps: [
       ['Starting API…', processes('9430  node    56 MB'), ports('Waiting for server…')],
@@ -104,6 +107,7 @@ const examples = {
     ]
   },
   reports: {
+    panes: ['Artifacts', 'Preview'],
     command: './ci.sh --reports',
     ...files('Wrote 3 reports', {
       'tests.json': '{\n  "passed": <b>42</b>,\n  "failed": <b>0</b>\n}',
@@ -112,6 +116,7 @@ const examples = {
     })
   },
   branches: {
+    panes: ['Worktrees', 'Activity'],
     command: './test-branches.sh',
     steps: [
       ['Testing main…', worktrees(0), activity('main', 50, 'Running session tests')],
@@ -159,7 +164,7 @@ function select(button) {
   $('.examples [aria-pressed=true]').setAttribute('aria-pressed', false)
   button.setAttribute('aria-pressed', true)
   example = examples[button.dataset.example]
-  const [source, result] = button.querySelector('small').textContent.split(' + ')
+  const [source, result] = example.panes
   $('.source .strip span').textContent = source
   $('.result .strip span').textContent = result
   if (example.files) {

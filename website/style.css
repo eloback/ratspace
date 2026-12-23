@@ -125,14 +125,13 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .workflows h3 { margin: 22px 0 12px; font-size: 1em; font-weight: 600 }
 .examples { display: grid }
 .examples button {
-  text-align: left; font-weight: 600; line-height: 1.35;
+  min-height: 44px; text-align: left; font-weight: 600; line-height: 1.35;
   border-left: 2px solid var(--line); padding: 9px 18px;
 }
 .examples button[aria-pressed=true] {
   border-color: var(--gold); color: var(--gold);
   background: linear-gradient(90deg, #ffca7614, transparent);
 }
-.examples small { display: block; font: 13px/1.6 var(--mono); color: var(--dim); margin-top: 2px }
 .more { width: fit-content; color: #9dcafb; font-weight: 600; font-size: 16px }
 
 .workflow { position: relative; aspect-ratio: 640 / 400; container-type: inline-size; font-family: var(--mono) }
@@ -198,7 +197,6 @@ footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(-
   .workflows, #sponsor { font-size: 16px }
   .workflows { gap: 20px }
   .workflows h3 { margin-top: 16px }
-  .examples small { font-size: clamp(10px, 2.8vw, 13px) }
   .examples button { font-size: 15px; padding: 5px 8px }
   footer { flex-wrap: wrap; gap: 14px; font-size: 12px }
 }
