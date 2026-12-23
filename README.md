@@ -22,18 +22,24 @@ cargo run --features tty -- --tty
 
 ## Components
 
-Use **Alt+E** to [browse files and Git diffs](docs/components.md#explore-a-project),
-**Alt+A** to [check activity](docs/components.md#activity), or **Alt+P** to
-[inspect ports and connections](docs/components.md#ports). Press **Tab** in
+Use **Alt+E** to [browse files and Git diffs](website/docs/components.md#explore-a-project),
+**Alt+A** to [check activity](website/docs/components.md#activity), or **Alt+P** to
+[inspect ports and connections](website/docs/components.md#ports). Press **Tab** in
 Activity or Ports to switch between the source pane and the whole workspace.
 
-[Build your own Ratatui pane](docs/components.md#create-a-component) and open it
+[Build your own Ratatui pane](website/docs/components.md#create-a-component) and open it
 in a running Ratspace session.
 
 ```sh
 ratspace component new my-panel
 ratspace component run my-panel
 ```
+
+## Documentation
+
+Read the [getting started guide](website/docs/README.md), explore
+[native components](website/docs/components.md), or use the
+[workspace API and CLI](website/docs/workspace-api.md) to automate Ratspace.
 
 ## Configuration
 

@@ -1,0 +1,36 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../assets/space-grotesk.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+.navy {
+  --bg: #101727;
+  --fg: #d3dfea;
+  --sidebar-bg: #0e1624;
+  --sidebar-fg: #acbcd0;
+  --sidebar-active: #ffca76;
+  --links: #9dcafb;
+  --inline-code-color: #ffca76;
+  --table-border-color: #334159;
+  --table-header-bg: #233348;
+  --table-alternate-bg: #162031;
+}
+
+body { font-family: "Space Grotesk", sans-serif }
+main { line-height: 1.65 }
+main h1, main h2, main h3 { line-height: 1.2; letter-spacing: -.035em }
+.page { margin-block-start: 0 }
+#mdbook-menu-bar-hover-placeholder { margin-block-end: calc(-1 * var(--menu-bar-height)) }
+.home {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  margin: 1.5rem 0;
+  color: inherit;
+  font-size: 1.5rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.home:hover { color: var(--links) }

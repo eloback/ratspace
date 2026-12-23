@@ -1,0 +1,18 @@
+[book]
+title = "Ratspace"
+src = "docs"
+
+[build]
+build-dir = "../target/website/docs"
+create-missing = false
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "navy"
+additional-css = ["docs.css"]
+no-section-label = true
+git-repository-url = "https://github.com/orhun/ratspace"
+edit-url-template = "https://github.com/orhun/ratspace/edit/main/website/{path}"
+
+[output.html.playground]
+runnable = false

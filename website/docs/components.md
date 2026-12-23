@@ -30,7 +30,7 @@ use **↑/↓** and **Enter** or click a result. The selected component replaces
 the picker. **Esc** cancels. Customize the shortcut under
 `[bindings.multiplexer]` with `action = "ToggleComponent", component = "picker"`.
 
-[Open the component gallery](../website/index.html#components).
+[View the component screenshots](../components/).
 
 ```sh
 ratspace component list
@@ -187,7 +187,7 @@ ratspace component run activity --scope workspace
 
 ### Counter starter template
 
-The [counter template](../crates/ratspace-component/examples/counter.rs)
+The [counter template](../../crates/ratspace-component/examples/counter.rs)
 shows how to update a Ratatui label with an interactive ratcn button. Run
 these commands in a Ratspace shell to create and open your own copy.
 
@@ -282,7 +282,7 @@ desktop's local socket. See the [workspace API](workspace-api.md#native-componen
 ## Optional keyboard shortcut
 
 Add an entry to the existing `keys` array under `[bindings.multiplexer]` in
-[ratspace.toml](../crates/ratspace/config/ratspace.toml). Use the absolute
+[ratspace.toml](../../crates/ratspace/config/ratspace.toml). Use the absolute
 executable path from the launch receipt or a name on Ratspace's PATH.
 
 ```toml
@@ -323,8 +323,8 @@ fn main() -> std::io::Result<()> {
   implement `Widget`. They need no event handling.
 - For interactive controls such as `ratcn::Button` or `ratcn::List`, keep a
   `Ratcn` on your component. Register controls with `render_into` and pass
-  input to `handle_event`. See the [counter](../crates/ratspace-component/examples/counter.rs)
-  and [explorer](../crates/ratspace/src/components/explorer/mod.rs).
+  input to `handle_event`. See the [counter](../../crates/ratspace-component/examples/counter.rs)
+  and [explorer](../../crates/ratspace/src/components/explorer/mod.rs).
 - The full crates are available as `ratspace_component::ratatui`,
   `ratspace_component::ratcn` and `ratspace_component::crossterm`.
 - Implement `event` for Crossterm keyboard, pointer, paste, focus and resize
@@ -360,4 +360,4 @@ runs of cells with the same style. A reset starts with a blank grid. Each run
 stores a u32 row-major start index, u32 cell count, foreground, background and
 underline colors, u16 modifier bits and one NUL-terminated UTF-8 symbol per
 cell. An empty symbol represents a space. The grid is limited to 262,144 cells.
-See the [codec](../crates/ratspace-component/src/protocol.rs) for color tags.
+See the [codec](../../crates/ratspace-component/src/protocol.rs) for color tags.
