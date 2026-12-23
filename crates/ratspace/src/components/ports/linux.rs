@@ -1,8 +1,7 @@
 //! Linux exposes socket ownership through fd links and endpoints by inode.
-use super::Owner;
-use rustc_hash::{FxHashMap, FxHashSet};
+use super::super::processes::{Owner, tree};
+use rustc_hash::FxHashMap;
 use std::{
-    collections::VecDeque,
     fs,
     io::{self, BufRead, BufReader},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -16,31 +15,12 @@ pub(super) fn process_name(pid: u32) -> String {
         .unwrap_or_else(|_| format!("PID {pid}"))
 }
 
-/// Walk only the requested trees. A thread other than the main one can fork
-/// the network worker, so consult every task's children.
 pub(super) fn socket_owners(roots: Vec<(u32, Owner<'_>)>) -> io::Result<Owners<'_>> {
-    let mut pending = VecDeque::from(roots);
-    let mut seen = FxHashSet::default();
     let mut owners = Owners::default();
     let mut readable = false;
     let mut denied = false;
-    while let Some((pid, owner)) = pending.pop_front() {
-        if pid == 0 || !seen.insert(pid) {
-            continue;
-        }
+    for (pid, owner) in tree(roots) {
         let proc = std::path::PathBuf::from(format!("/proc/{pid}"));
-        if let Ok(tasks) = fs::read_dir(proc.join("task")) {
-            for task in tasks.flatten() {
-                if let Ok(children) = fs::read_to_string(task.path().join("children")) {
-                    pending.extend(
-                        children
-                            .split_ascii_whitespace()
-                            .filter_map(|s| s.parse::<u32>().ok())
-                            .map(|child| (child, owner)),
-                    );
-                }
-            }
-        }
         let fds = match fs::read_dir(proc.join("fd")) {
             Ok(fds) => fds,
             Err(e) => {

@@ -4,6 +4,7 @@ mod explorer;
 mod monitor;
 mod picker;
 mod ports;
+mod processes;
 
 use clap::ValueEnum;
 use ratspace_component::workspace::Scope;
@@ -22,6 +23,8 @@ pub(crate) enum Builtin {
     Activity,
     /// Inspect sockets and local services
     Ports,
+    /// Inspect running processes and memory use
+    Processes,
     /// Choose a component for this pane
     Picker,
 }
@@ -46,6 +49,7 @@ impl Builtin {
 
     pub fn run(self) -> anyhow::Result<()> {
         match self {
+            Self::Processes => monitor::run("Processes", "No live processes", processes::rows),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),
