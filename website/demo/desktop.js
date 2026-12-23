@@ -82,7 +82,6 @@
     reader.setAttribute('aria-hidden', index < startsAt('preview'))
     client.classList.toggle('can-toggle', ready)
     showBrowser(index >= startsAt('browser'))
-    demo.toggleAttribute('data-flying', !ready)
     tabs[1].hidden = index < startsAt('agent')
     selectTab(!tabs[1].hidden && index < startsAt('return') ? 1 : 0)
     meter.setAttribute('aria-hidden', index < startsAt('costs'))

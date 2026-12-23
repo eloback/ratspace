@@ -128,21 +128,7 @@
 .demo-controls button { white-space: nowrap; padding: 8px 4px; font-weight: 600 }
 .demo-controls .demo-action { color: #a2ceff }
 .demo-controls .demo-action:hover { color: var(--gold) }
-.astronaut {
-  position: absolute; z-index: 1; width: 15%; left: 86%; top: -11%;
-  transform: rotate(12deg); pointer-events: none; filter: drop-shadow(0 4px 6px #0005);
-}
-.demo[data-flying] .astronaut { animation: flight 10s ease-in-out both }
-.demo[data-paused] :is(.astronaut, .output, .prompt span, .agent .body > *) { animation-play-state: paused }
-@keyframes flight {
-  0% { transform: translate(-128%, 254%) rotate(-24deg) }
-  20% { transform: translate(-56%, 338%) rotate(16deg) }
-  34% { transform: translate(-160%, 308%) rotate(-8deg) }
-  46% { transform: translate(-90%, 136%) rotate(-25deg) }
-  60% { transform: translate(-239%, 24%) rotate(-33deg) }
-  76% { transform: translate(-365%, 7%) rotate(-8deg) }
-  100% { transform: rotate(12deg) }
-}
+.demo[data-paused] :is(.output, .prompt span, .agent .body > *) { animation-play-state: paused }
 @media (max-width: 630px) {
   .desktop { aspect-ratio: 1.28 }
   .desktop .pane { font-size: 2.42cqw }
@@ -154,4 +140,4 @@
   .demo-controls { gap: 7px; font-size: 13px; margin-top: 7px }
   .demo-hint kbd { display: block }
 }
-@media (scripting: none) { .desktop, .demo-controls, .astronaut { display: none } }
+@media (scripting: none) { .desktop, .demo-controls { display: none } }

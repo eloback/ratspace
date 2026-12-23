@@ -27,6 +27,14 @@ a:hover, button:hover { color: var(--gold) }
 p { color: var(--dim); text-wrap: pretty }
 .wrap { width: min(89%, 1320px); margin-inline: auto }
 #stars { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1 }
+.astronaut {
+  position: fixed; left: -56px; top: -48px; z-index: 2; pointer-events: none;
+  filter: drop-shadow(0 4px 6px #0005); animation: drift 5s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  from { transform: translate(-8px, 11px) rotate(-5deg) }
+  to { transform: translate(8px, -11px) rotate(5deg) }
+}
 .splash {
   position: fixed; inset: 0; pointer-events: none; display: grid; place-items: center;
   font: clamp(9px, 3.25vw, 26px)/1.18 var(--mono); color: #cbd5e1;
