@@ -40,7 +40,7 @@
     },
     layout: {
       title: 'One workspace.',
-      text: 'The multiplexer keeps track of each pane’s position, size and tab. A graphical app can take over a pane without changing the layout.',
+      text: "The multiplexer keeps track of each pane's position, size and tab. A graphical app can take over a pane without changing the layout.",
       pin: [858, 450], depth: 132,
       guides: [[42, 44], [858, 44], [42, 484], [858, 484]], target: 'display'
     },
