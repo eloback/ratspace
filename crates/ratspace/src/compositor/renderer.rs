@@ -56,6 +56,15 @@ fn draw_component(
     let Some(frame) = pane.component_frame() else {
         return;
     };
+    draw_frame(frame, (x, y), (width, height), cells);
+}
+
+fn draw_frame(
+    frame: &RatatuiBuffer,
+    (x, y): (i32, i32),
+    (width, height): (u16, u16),
+    cells: &mut RatatuiBuffer,
+) {
     let left = x.max(0);
     let right = (x + i32::from(width.min(frame.area.width))).min(i32::from(cells.area.width));
     if right <= left {
@@ -67,6 +76,39 @@ fn draw_component(
         let src = frame.index_of((left - x) as u16, (row - y) as u16);
         let dst = cells.index_of(left as u16, row as u16);
         cells.content[dst..dst + len].clone_from_slice(&frame.content[src..src + len]);
+    }
+}
+
+/// Only the last cells remain during exit. The PTY and input target are gone.
+pub(super) struct PaneExit {
+    started: std::time::Instant,
+    origin: (f64, f64),
+    frame: RatatuiBuffer,
+}
+
+impl PaneExit {
+    pub(super) fn capture(
+        pane: &Pane,
+        (x, y, width, height): (f64, f64, u16, u16),
+        style: PaneStyle,
+    ) -> Option<Self> {
+        if usize::from(width) * usize::from(height) > 131072 {
+            return None;
+        }
+        let mut frame = RatatuiBuffer::empty(Rect::new(0, 0, width, height));
+        let (ix, iy, w, h) = style.space_content(width, height);
+        draw_pane(pane, Rect::new(ix, iy, w, h), &mut frame);
+        frame.set_string(ix, 0, "⠿", Color::DarkGray);
+        Some(Self {
+            started: std::time::Instant::now(),
+            origin: (x, y),
+            frame,
+        })
+    }
+
+    pub(super) fn scale(&self, now: std::time::Instant) -> f64 {
+        let t = (now.duration_since(self.started).as_secs_f64() / 0.20).min(1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
     }
 }
 
@@ -478,6 +520,28 @@ impl TerminalRenderer {
             self.pane_style.space_frame(false).is_some(),
             now,
         );
+        for exit in &space.exits {
+            let scale = exit.scale(now);
+            let width = (f64::from(exit.frame.area.width) * scale).round() as u16;
+            let height = (f64::from(exit.frame.area.height) * scale).round() as u16;
+            if width < 2 || height < 2 {
+                continue;
+            }
+            let x = exit.origin.0.floor() as i32 - world_x;
+            let y = exit.origin.1.floor() as i32 - world_y;
+            draw_frame(&exit.frame, (x, y), (width, height), &mut self.cells);
+            if let Some((symbols, border)) = self.pane_style.space_frame(false) {
+                draw_space_frame(
+                    &mut self.cells,
+                    x.into(),
+                    y.into(),
+                    i64::from(x) + i64::from(width) - 1,
+                    i64::from(y) + i64::from(height) - 1,
+                    symbols,
+                    border,
+                );
+            }
+        }
         let mut cursor = None;
         for item in &space.items {
             let Target::Terminal(id) = &item.target else {

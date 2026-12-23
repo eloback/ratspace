@@ -85,11 +85,29 @@ impl State {
         }
     }
 
+    pub(super) fn forget_pane(&mut self, id: PaneId) {
+        let target = Target::Terminal(id);
+        if self.space.visible
+            && self.space.transition.is_none()
+            && self.space_terminal_visible(id)
+            && let Some(item) = self.space.item(&target)
+            && let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
+            && let Some(exit) = super::super::renderer::PaneExit::capture(
+                pane,
+                self.space.geometry(item),
+                self.pane_style,
+            )
+        {
+            self.space.exits.push(exit);
+        }
+        self.space.forget(&target);
+    }
+
     pub(super) fn finish_close_pane(&mut self, pane_id: PaneId) -> Result<()> {
         self.closing_panes.remove(&pane_id);
         self.terminal_visible_panes.remove(&pane_id);
         let previous = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
-        self.space.forget(&Target::Terminal(pane_id));
+        self.forget_pane(pane_id);
         self.begin_pane_animation();
         let Some((pane, _)) = self
             .multiplexer

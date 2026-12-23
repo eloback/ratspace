@@ -116,6 +116,7 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) transition: Option<(Instant, bool)>,
     pub(super) layout_dirty: bool,
     pub(super) camera_animation: Option<CameraAnimation>,
+    pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,
     pub(super) terminal_entrances: FxHashMap<PaneId, Instant>,
     pub(super) last_entrance_frame: Option<Instant>,
     pub(in crate::compositor) star_tick: u8,

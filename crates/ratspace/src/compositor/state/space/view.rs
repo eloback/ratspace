@@ -14,6 +14,7 @@ impl State {
         self.resize_drag = None;
         self.tab_transition = None;
         self.space.drag = None;
+        self.space.exits.clear();
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;
         let entering = !self.space.visible;
@@ -267,7 +268,9 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn animate_space(&mut self) -> Result<()> {
-        if self.space.transition.is_none() && !self.space.terminal_entrances.is_empty() {
+        if self.space.transition.is_none()
+            && (!self.space.terminal_entrances.is_empty() || !self.space.exits.is_empty())
+        {
             let now = Instant::now();
             if self
                 .space
@@ -275,6 +278,7 @@ impl State {
                 .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16))
             {
                 self.space.last_entrance_frame = Some(now);
+                self.space.exits.retain(|exit| exit.scale(now) > 0.0);
                 self.space.terminal_entrances.retain(|_, started| {
                     now.duration_since(*started) < super::TERMINAL_ENTRANCE_DURATION
                 });
