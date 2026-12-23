@@ -98,6 +98,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: EntityCommand,
     },
+    /// Read or report cumulative session costs.
+    Cost {
+        #[command(subcommand)]
+        command: super::cost::Command,
+    },
     /// List recent workspace events, newest first.
     Timeline {
         #[arg(long)]
@@ -254,6 +259,16 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Tab { command } => command.request("tab", None),
         Command::Pane { command } => command.request("pane", pane_context),
         Command::App { command } => command.request("app", None),
+        Command::Cost { command } => match command {
+            super::cost::Command::List { pane } => ("cost.list".into(), pane),
+            super::cost::Command::Report { pane, usage } => {
+                let pane = pane
+                    .or(pane_context)
+                    .context("use --pane outside Ratspace")?;
+                params = serde_json::to_value(usage)?;
+                ("cost.report".into(), Some(pane))
+            }
+        },
         Command::Timeline { pane } => ("timeline.list".into(), pane),
         Command::Status { pane, report } => {
             let pane = pane
@@ -362,7 +377,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         )?;
         return Ok(());
     }
-    if method == "pane.status" && !json_output {
+    if matches!(method.as_str(), "pane.status" | "cost.report") && !json_output {
         return Ok(());
     }
     if json_output || !result.is_array() {

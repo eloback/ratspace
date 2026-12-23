@@ -28,6 +28,7 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
+    costs: crate::api::cost::Ledger,
     timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     server: Option<Server>,
@@ -92,6 +93,7 @@ impl State {
                     } else {
                         let mut request = message.request;
                         if (request.method.starts_with("pane.")
+                            || request.method.starts_with("cost.")
                             || request.method == "timeline.list"
                             || request.method == "component.open"
                             || request.method == "workspace.snapshot")
@@ -165,6 +167,8 @@ impl State {
                 {"method":"pane.list", "description":"List panes"},
                 {"method":"pane.get", "description":"Inspect a pane"},
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
+                {"method":"cost.report","description":"Replace the running totals for a pane session"},
+                {"method":"cost.list","description":"Read reported session costs, optionally filtered by pane"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
                 {"method":"component.list","description":"List available built-in components"},
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
@@ -236,6 +240,22 @@ impl State {
             "pane.run" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
             | "workspace.mode" => self.control(request),
             "component.open" => self.api_open_component(request),
+            "cost.list" => Ok(self.api.costs.list(request.selector()?)),
+            "cost.report" => {
+                let id = PaneId::from_external(request.numeric_id("pane")?)
+                    .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+                if !self
+                    .multiplexer
+                    .as_ref()
+                    .and_then(|m| m.pane(id))
+                    .is_some_and(|p| p.is_open())
+                    || self.closing_panes.contains(&id)
+                {
+                    return Err(RpcError::not_found("pane"));
+                }
+                self.api.costs.report(id.external(), &request.params)?;
+                Ok(json!({"reported":true}))
+            }
             "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
             "component.list" => Ok(json!(crate::components::Builtin::catalog())),
             "component.get" => self.api_get_component(request),

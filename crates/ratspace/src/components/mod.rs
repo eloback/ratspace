@@ -1,6 +1,7 @@
 //! Native components bundled with Ratspace.
 mod activity;
 mod artifacts;
+mod costs;
 mod explorer;
 mod monitor;
 mod picker;
@@ -38,6 +39,8 @@ pub(crate) enum Builtin {
     Artifacts,
     /// Open a shell in a Git worktree
     Worktrees,
+    /// Track session spend and token usage
+    Costs,
     /// Choose a component for this pane
     Picker,
 }
@@ -77,6 +80,7 @@ impl Builtin {
                 worktrees::rows,
                 worktrees::open,
             ),
+            Self::Costs => monitor::run("Costs", "No session costs reported", costs::rows),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),

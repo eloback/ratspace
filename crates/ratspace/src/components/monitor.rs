@@ -184,6 +184,9 @@ impl Monitor {
 
     fn jump(&mut self) {
         if let Some(row) = self.rows.get(self.selected) {
+            if row.target.is_empty() {
+                return;
+            }
             if let Source::Project { open, .. } = self.source {
                 self.error = open(&row.target).err().map(|e| e.to_string());
                 return;

@@ -1,4 +1,5 @@
 pub(crate) mod cli;
+pub(crate) mod cost;
 pub(crate) mod server;
 
 use serde::{Deserialize, Serialize};
