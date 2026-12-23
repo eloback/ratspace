@@ -188,6 +188,7 @@ Retry once the interaction ends.
 | `workspace.snapshot` | none | Mode, tabs, panes and apps |
 | `tab.list`, `pane.list`, `app.list` | none | Array of matching objects |
 | `tab.get`, `pane.get`, `app.get` | optional `id` | One object; defaults to active tab, active pane, or focused app |
+| `pane.cwd` | pane `id` | Foreground job or shell directory in `cwd`, or `null` if unavailable or invalid UTF-8 |
 | `tab.focus`, `pane.focus`, `app.focus` | `id` | Focuses the item |
 | `component.open` | `component`, optional `id` | Launch or reload a native pane |
 | `component.get` | `id`, optional `text` | Component metadata, readiness and optional rendered text |
