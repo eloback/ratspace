@@ -45,7 +45,6 @@ addEventListener('resize', resize)
 reduced.addEventListener('change', twinkle)
 document.addEventListener('visibilitychange', twinkle)
 
-// Small interactive version of examples/launch-demo.sh
 const approve = $('#approve')
 const initial = approve.innerHTML
 approve.onclick = () => {

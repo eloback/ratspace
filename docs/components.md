@@ -30,8 +30,7 @@ use **↑/↓** and **Enter** or click a result. The selected component replaces
 the picker. **Esc** cancels. Customize the shortcut under
 `[bindings.multiplexer]` with `action = "ToggleComponent", component = "picker"`.
 
-[Open the component gallery](../website/index.html#components) or
-[try the launch demo](../examples/launch-demo.md).
+[Open the component gallery](../website/index.html#components).
 
 ```sh
 ratspace component list
