@@ -64,6 +64,11 @@ main h2, main h3 { margin-block: 1.5em .75em }
 }
 @media print { #walkthrough { display: none } }
 
+@media (max-width: 520px) {
+  #comparison ~ .table-wrapper table { font-size: 1.4rem; line-height: 1.45 }
+  #comparison ~ .table-wrapper :is(th, td) { padding: .5em .4em }
+}
+
 .component-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));

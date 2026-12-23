@@ -3,6 +3,7 @@
 - [Getting started](README.md)
 - [Components](components.md)
 - [Workspace CLI](api.md)
+- [Comparison](comparison.md)
 
 # For developers
 
