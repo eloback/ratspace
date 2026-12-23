@@ -8,4 +8,4 @@ These are screenshots from a running Ratspace session under headless Sway.
 The [recording demo](../../examples/launch-demo.md) uses a temporary project.
 Its reports and the costs in this gallery are sample data.
 
-[![The ten built-in components and a connected workspace in Space](album.png)](album.png)
+[![The nine built-in components and a connected workspace in Space](album.png)](album.png)

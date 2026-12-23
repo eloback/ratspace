@@ -42,13 +42,12 @@ ratspace component run processes --pane pane-1
 | `activity` | **Alt+A** | Find blocked tasks, errors and progress reports |
 | `ports` | **Alt+P** | Inspect listening ports and active connections |
 | `processes` | Picker | See the app or shell and its descendants, state and resident memory |
-| `timeline` | Picker | Review recent workspace events and program reports in UTC |
 | `costs` | Picker | See reported USD and token totals by session |
 | `artifacts` | Picker | Find recently changed files and open them in Preview |
 | `preview` | Picker | Follow a text, Markdown or JSON file as it changes |
 | `worktrees` | Picker | Start a new terminal tab in a Git worktree |
 
-Activity, Ports, Processes, Timeline and Costs start on the source pane.
+Activity, Ports, Processes and Costs start on the source pane.
 **Tab** or a click on the header switches between that pane and the
 workspace while the source is alive. Use **↑/↓**, **j/k** or the wheel to
 select a row, then **Enter** or click to focus its owner if still open.
@@ -78,12 +77,7 @@ Use arrows or **hjkl** to scroll, **Home** to return and **r** to reload.
 Worktrees lists existing checkouts of the current repository. **Enter**
 opens a shell there without switching branches in the original checkout.
 
-### Timeline and Costs
-
-Timeline retains the latest 256 workspace events in memory. It records
-terminal, component and Wayland window lifecycle events and status changes.
-It does not log shell input. OSC updates within a single PTY read can merge.
-Use `ratspace timeline --pane pane-1` to read the same history.
+### Costs
 
 Tools can report cumulative session totals using the CLI or
 [`cost.report`](workspace-api.md#session-costs). Ratspace does not scan

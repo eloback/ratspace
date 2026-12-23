@@ -28,8 +28,8 @@ ratspace capture -b flight-deck
 bash examples/launch-demo.sh stop
 ```
 
-For a longer take, use **Alt+C** from the terminal to open Timeline before
-approval. Run `ratspace mode space --fit` to reframe. Switch Timeline to
+For a longer take, use **Alt+C** from the terminal to open Processes before
+approval. Run `ratspace mode space --fit` to reframe. Switch Processes to
 Workspace with **Tab** to keep it open after the terminal closes.
 
 The temporary checkout remains available for retakes. Each run creates a

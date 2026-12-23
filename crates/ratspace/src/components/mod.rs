@@ -8,7 +8,6 @@ mod picker;
 mod ports;
 mod preview;
 mod processes;
-mod timeline;
 mod worktrees;
 
 use clap::ValueEnum;
@@ -31,8 +30,6 @@ pub(crate) enum Builtin {
     Ports,
     /// Inspect running processes and memory use
     Processes,
-    /// Review launches, reports and exits
-    Timeline,
     /// Watch a text, Markdown or JSON file
     Preview,
     /// Find recent files and open a preview
@@ -66,7 +63,6 @@ impl Builtin {
     pub fn run(self) -> anyhow::Result<()> {
         match self {
             Self::Processes => monitor::run("Processes", "No live processes", processes::rows),
-            Self::Timeline => monitor::run("Timeline", "No events yet", timeline::rows),
             Self::Preview => preview::run(),
             Self::Artifacts => monitor::project(
                 "Artifacts",
