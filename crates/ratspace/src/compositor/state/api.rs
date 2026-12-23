@@ -18,6 +18,7 @@ use std::time::Instant;
 mod component;
 mod control;
 mod events;
+mod links;
 mod snapshot;
 mod timeline;
 
@@ -170,6 +171,11 @@ impl State {
                 {"method":"cost.report","description":"Replace the running totals for a pane session"},
                 {"method":"cost.list","description":"Read reported session costs, optionally filtered by pane"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
+                {"method":"component.connect","description":"Connect a source pane to a component"},
+                {"method":"component.disconnect","description":"Remove a component input"},
+                {"method":"component.inputs","description":"Read connected pane directories and published data"},
+                {"method":"component.publish","description":"Publish a component value to downstream components"},
+                {"method":"component.snapshot","description":"Read the workspace filtered to connected sources"},
                 {"method":"component.list","description":"List available built-in components"},
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
@@ -190,7 +196,7 @@ impl State {
                 } else {
                     None
                 };
-                Ok(self.api_snapshot(source)?)
+                Ok(self.api_snapshot(source.as_ref().map(std::slice::from_ref))?)
             }
             "tab.list" | "pane.list" | "app.list" | "tab.get" | "pane.get" | "app.get" => {
                 let (kind, key) = match request.method.as_str() {
@@ -239,6 +245,11 @@ impl State {
             }
             "pane.run" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
             | "workspace.mode" => self.control(request),
+            "component.connect"
+            | "component.disconnect"
+            | "component.inputs"
+            | "component.publish"
+            | "component.snapshot" => self.api_links(request),
             "component.open" => self.api_open_component(request),
             "cost.list" => Ok(self.api.costs.list(request.selector()?)),
             "cost.report" => {

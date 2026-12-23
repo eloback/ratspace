@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
 
 impl State {
-    pub(super) fn api_snapshot(&self, source: Option<PaneId>) -> Result<Value> {
+    pub(super) fn api_snapshot(&self, source: Option<&[PaneId]>) -> Result<Value> {
         let mux = self
             .multiplexer
             .as_ref()
@@ -55,10 +55,10 @@ impl State {
             .iter()
             .flat_map(|tab| tab.panes.iter().map(move |pane| (*pane, tab)))
             .collect();
-        let included = |pane: PaneId| source.is_none_or(|id| id == pane);
+        let included = |pane: PaneId| source.is_none_or(|ids| ids.contains(&pane));
         let tabs: Vec<_> = info
             .iter()
-            .filter(|tab| source.is_none_or(|id| tab.panes.contains(&id)))
+            .filter(|tab| tab.panes.iter().any(|id| included(*id)))
             .map(|tab| {
                 json!({
                     "id": tab.id, "number": tab.number, "focused": tab.index == active_tab,
@@ -94,6 +94,7 @@ impl State {
                     "label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "source_pane": owner.source().map(|id| id.external()),
                     "scope": owner.scope(),
+                    "source_panes":owner.sources.iter().map(|id|id.external()).collect::<Vec<_>>(),
                     "component_ready": owner.component_frame().is_some(),
                     "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
                     "geometry": geometry.get(&pane),
@@ -126,7 +127,7 @@ impl State {
                 let app = self.api.apps.get(surface)?;
                 let id = app.id;
                 let pane = owners.get(&id).copied();
-                if source.is_some() && pane != source {
+                if source.is_some() && !pane.is_some_and(included) {
                     return None;
                 }
                 let (title, app_id) = with_states(surface, |states| {

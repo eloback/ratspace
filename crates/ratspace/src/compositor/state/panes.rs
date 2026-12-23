@@ -479,7 +479,7 @@ impl State {
                 mux.pane(*id).is_some_and(|pane| {
                     pane.component_name() == Some(name)
                         && (*id == mux.active_pane_id()
-                            || pane.source() == Some(mux.active_pane_id()))
+                            || pane.sources.contains(&mux.active_pane_id()))
                 })
             })
         {

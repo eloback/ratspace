@@ -257,24 +257,25 @@ pub(super) fn draw_space(
         let Target::Terminal(id) = item.target else {
             continue;
         };
-        let Some(source) = mux.pane(id).and_then(Pane::source) else {
-            continue;
-        };
-        if hidden.contains(&id) || hidden.contains(&source) || mux.pane(source).is_none() {
-            continue;
-        }
-        let Some(parent) = space.item(&Target::Terminal(source)) else {
-            continue;
-        };
-        let focused = space.focus.as_ref().or(space.selected.as_ref());
-        let color = if focused == Some(&item.target) || focused == Some(&parent.target) {
-            ui.muted
-        } else {
-            let [r, g, b] = ui.star_medium;
-            Color::Rgb(r, g, b)
-        };
-        if let Some([a, b]) = route(bounds(parent), bounds(item), Some((cells, color, framed))) {
-            ports.0.extend([(source, a), (id, b)]);
+        let Some(pane) = mux.pane(id) else { continue };
+        for &source in &pane.sources {
+            if hidden.contains(&id) || hidden.contains(&source) || mux.pane(source).is_none() {
+                continue;
+            }
+            let Some(parent) = space.item(&Target::Terminal(source)) else {
+                continue;
+            };
+            let focused = space.focus.as_ref().or(space.selected.as_ref());
+            let color = if focused == Some(&item.target) || focused == Some(&parent.target) {
+                ui.muted
+            } else {
+                let [r, g, b] = ui.star_medium;
+                Color::Rgb(r, g, b)
+            };
+            if let Some([a, b]) = route(bounds(parent), bounds(item), Some((cells, color, framed)))
+            {
+                ports.0.extend([(source, a), (id, b)]);
+            }
         }
     }
     ports
@@ -290,16 +291,15 @@ pub(super) fn join_tiled(
     let framed =
         |id, area| style.has_border(area) && !floating.contains(&id) && !hidden.contains(&id);
     for &(id, pane, area) in panes {
-        let Some(source) = pane.source() else {
-            continue;
-        };
-        if framed(id, area)
-            && let Some(&(_, _, parent)) = panes.iter().find(|(other, _, _)| *other == source)
-            && framed(source, parent)
-            && let Some(ports) = route(parent.into(), area.into(), None)
-        {
-            for port in ports {
-                port.join(cells);
+        for &source in &pane.sources {
+            if framed(id, area)
+                && let Some(&(_, _, parent)) = panes.iter().find(|(other, _, _)| *other == source)
+                && framed(source, parent)
+                && let Some(ports) = route(parent.into(), area.into(), None)
+            {
+                for port in ports {
+                    port.join(cells);
+                }
             }
         }
     }

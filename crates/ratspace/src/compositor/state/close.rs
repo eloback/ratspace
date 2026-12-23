@@ -91,17 +91,24 @@ impl State {
             .multiplexer
             .iter()
             .flat_map(Multiplexer::panes)
-            .filter(|(_, pane)| pane.source() == Some(id))
+            .filter(|(_, pane)| pane.sources.contains(&id))
             .map(|(child, pane)| (child, pane.scope()))
             .collect();
         for (child, scope) in children {
-            if scope == Some(Scope::Workspace) {
+            if scope == Some(Scope::Workspace)
+                || self
+                    .multiplexer
+                    .as_ref()
+                    .and_then(|m| m.pane(child))
+                    .is_some_and(|p| p.sources.len() > 1)
+            {
                 if let Some(pane) = self
                     .multiplexer
                     .as_mut()
                     .and_then(|mux| mux.pane_mut(child))
                 {
-                    pane.detach();
+                    pane.sources.retain(|source| *source != id);
+                    pane.invalidate();
                 }
             } else {
                 self.request_close_pane(child)?;

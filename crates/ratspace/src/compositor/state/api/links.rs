@@ -1,0 +1,98 @@
+//! Component inputs form a directed acyclic graph. Mutations run on the compositor loop.
+use super::{PaneId, Request, RpcError, State, Value, json};
+use ratspace_component::workspace::Scope;
+use rustc_hash::FxHashSet;
+
+impl State {
+    pub(in crate::compositor::state) fn set_link(
+        &mut self,
+        source: PaneId,
+        target: PaneId,
+        connect: bool,
+    ) -> Result<(), RpcError> {
+        let mux = self
+            .multiplexer
+            .as_mut()
+            .ok_or_else(|| RpcError::not_found("workspace"))?;
+        let dest = mux
+            .pane(target)
+            .filter(|p| p.is_open() && p.scope().is_some())
+            .ok_or_else(|| RpcError::not_found("component"))?;
+        if self.closing_panes.contains(&source)
+            || self.closing_panes.contains(&target)
+            || !mux.pane(source).is_some_and(|p| p.is_open())
+        {
+            return Err(RpcError::not_found("source or target"));
+        }
+        if dest.sources.contains(&source) == connect {
+            return Ok(());
+        }
+        if connect {
+            let mut seen = FxHashSet::default();
+            let mut stack = vec![source];
+            while let Some(id) = stack.pop() {
+                if id == target {
+                    return Err(RpcError::invalid("a connection would create a cycle"));
+                }
+                if seen.insert(id)
+                    && let Some(p) = mux.pane(id)
+                {
+                    stack.extend_from_slice(&p.sources);
+                }
+            }
+        } else if dest.sources.len() == 1 && dest.scope() == Some(Scope::Pane) {
+            return Err(RpcError::invalid(
+                "connect another pane or switch to workspace scope first",
+            ));
+        }
+        let dest = mux.pane_mut(target).unwrap();
+        if connect {
+            dest.sources.push(source)
+        } else {
+            dest.sources.retain(|id| *id != source)
+        }
+        dest.invalidate();
+        self.redraw_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    pub(super) fn api_links(&mut self, request: &Request) -> Result<Value, RpcError> {
+        let id = PaneId::from_external(request.numeric_id("pane")?)
+            .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+        let mux = self
+            .multiplexer
+            .as_ref()
+            .ok_or_else(|| RpcError::not_found("workspace"))?;
+        let pane = mux
+            .pane(id)
+            .filter(|p| p.component_name().is_some())
+            .ok_or_else(|| RpcError::not_found("component"))?;
+        match request.method.as_str(){
+            "component.snapshot"=>Ok(self.api_snapshot(Some(&pane.sources))?),
+            "component.inputs"=>Ok(Value::Array(pane.sources.iter().filter_map(|&source|{
+                let p=mux.pane(source)?;
+                Some(json!({"id":source.external(),"component":p.component_name(),"cwd":p.working_directory().and_then(|path|path.into_os_string().into_string().ok()),"data":p.output}))
+            }).collect())),
+            "component.publish"=>{
+                let value=request.params.get("data").ok_or_else(||RpcError::invalid("missing data"))?;
+                if value.to_string().len()>8192{return Err(RpcError::invalid("published data exceeds 8 KiB"))}
+                if &pane.output!=value{
+                    let children:Vec<_>=mux.panes().filter_map(|(child,p)|p.sources.contains(&id).then_some(child)).collect();
+                    let mux=self.multiplexer.as_mut().unwrap();
+                    mux.pane_mut(id).unwrap().output=value.clone();
+                    for child in children{mux.pane_mut(child).unwrap().invalidate();}
+                }
+                Ok(json!({"published":true}))
+            }
+            _=>{
+                let source=request.params["source"].as_str().ok_or_else(||RpcError::invalid("source required"))?;
+                let source=source.strip_prefix("pane-").and_then(|n|n.parse().ok()).and_then(PaneId::from_external)
+                    .or_else(||self.pane_by_label(source)).ok_or_else(||RpcError::not_found("source"))?;
+                let connect=request.method=="component.connect";
+                self.set_link(source,id,connect)?;
+                Ok(json!({"connected":connect,"source":source.external(),"id":id.external()}))
+            }
+        }
+    }
+}

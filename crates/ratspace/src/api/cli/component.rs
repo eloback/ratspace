@@ -10,6 +10,12 @@ use std::{
 
 #[derive(Subcommand)]
 pub(crate) enum ComponentCommand {
+    /// Connect a source pane to an existing component.
+    Connect { source: String, component: String },
+    /// Remove an input from a component.
+    Disconnect { source: String, component: String },
+    /// Read a component's input panes and their published data.
+    Inputs { component: String },
     /// List built-in components.
     List,
     /// Choose a component interactively for the source pane.

@@ -112,29 +112,45 @@ impl Monitor {
         let load = match self.source {
             Source::Monitor(load) => load,
             Source::Project { list, .. } => {
-                let mut cwd = std::env::current_dir()?;
-                if self.scope == Scope::Pane
-                    && let Ok(id) = std::env::var("RATSPACE_SOURCE_PANE")
-                    && let Ok(info) = workspace::call("pane.cwd", &json!({"id":id}))
-                    && let Some(path) = info["cwd"].as_str()
-                {
-                    cwd = path.into();
+                let mut dirs = vec![];
+                if self.scope == Scope::Pane {
+                    for input in workspace::inputs()? {
+                        if let Some(path) = input.cwd
+                            && !dirs.contains(&path)
+                        {
+                            dirs.push(path)
+                        }
+                    }
                 }
-                let context = cwd
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .replace(char::is_control, "");
-                return Ok((context, list(&cwd)?));
+                if dirs.is_empty() {
+                    dirs.push(std::env::current_dir()?);
+                }
+                let context = if dirs.len() > 1 {
+                    format!("{} folders", dirs.len())
+                } else {
+                    dirs[0]
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .replace(char::is_control, "")
+                };
+                let mut rows = vec![];
+                let mut keys = rustc_hash::FxHashSet::default();
+                for path in dirs {
+                    rows.extend(
+                        list(&path)?
+                            .into_iter()
+                            .filter(|row| keys.insert(row.key.clone())),
+                    );
+                }
+                return Ok((context, rows));
             }
         };
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
-        if self.scope == Scope::Workspace && !self.detached {
-            self.detached = std::env::var("RATSPACE_SOURCE_PANE")
-                .map_or(true, |id| !snapshot.panes.iter().any(|p| p.id == id));
-        }
+        self.detached = self.scope == Scope::Workspace && workspace::inputs()?.is_empty();
         let context = match self.scope {
             Scope::Workspace => "Workspace".to_owned(),
+            Scope::Pane if snapshot.panes.len() > 1 => format!("{} panes", snapshot.panes.len()),
             Scope::Pane => {
                 let Some(pane) = snapshot.panes.first() else {
                     anyhow::bail!("Source pane closed");

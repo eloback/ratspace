@@ -75,7 +75,7 @@ impl State {
         let (cols, rows) = pane.size();
         let mut result = json!({
             "id": id.external(), "component": name, "pid": pane.process_id(),
-            "scope": pane.scope(), "source_pane": pane.source().map(PaneId::external), "ready": frame.is_some(),
+            "scope": pane.scope(), "source_panes":pane.sources.iter().map(|id|id.external()).collect::<Vec<_>>(), "source_pane": pane.source().map(PaneId::external), "ready": frame.is_some(),
             "cols":cols, "rows":rows
         });
         if request.params["text"] == true {
@@ -136,7 +136,7 @@ impl State {
         } else {
             mux.panes().find_map(|(id, pane)| {
                 (pane.component_name() == Some(name)
-                    && pane.source() == Some(target)
+                    && pane.sources.contains(&target)
                     && mux.tab_for_pane(id) == mux.tab_for_pane(target))
                 .then_some(id)
             })
@@ -163,6 +163,7 @@ impl State {
                 id,
                 source,
             )?;
+            next.sources.clone_from(&pane.sources);
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
             let current = self
@@ -219,7 +220,7 @@ impl State {
             .context("component unavailable")?;
         Ok(json!({
             "id": id.external(), "component": name, "pid": pane.process_id(),
-            "scope": pane.scope(), "source_pane": pane.source().map(PaneId::external), "reloaded": existing.is_some()
+            "scope": pane.scope(), "source_panes":pane.sources.iter().map(|id|id.external()).collect::<Vec<_>>(), "source_pane": pane.source().map(PaneId::external), "reloaded": existing.is_some()
         }))
     }
 }

@@ -14,6 +14,8 @@ use crate::terminal::{
 pub(crate) struct Pane {
     pub label: Option<String>,
     pub command: Option<String>,
+    pub sources: Vec<PaneId>,
+    pub output: serde_json::Value,
     content: Content,
     open: bool,
 }
@@ -55,6 +57,8 @@ impl Pane {
     ) -> Result<Self> {
         Ok(Self {
             label: spec.and_then(|s| s.label.clone()),
+            sources: vec![],
+            output: serde_json::Value::Null,
             command: spec.map(|s| s.argv[0].clone()),
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
@@ -84,6 +88,8 @@ impl Pane {
         Ok(Self {
             label: None,
             command: None,
+            sources: source.into_iter().collect(),
+            output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
             open: true,
         })
@@ -104,10 +110,7 @@ impl Pane {
     }
 
     pub(crate) fn source(&self) -> Option<PaneId> {
-        match &self.content {
-            Content::Component(c) => c.source,
-            _ => None,
-        }
+        self.sources.first().copied()
     }
 
     pub(crate) fn scope(&self) -> Option<ratspace_component::workspace::Scope> {
@@ -122,16 +125,16 @@ impl Pane {
             anyhow::bail!("not a component")
         };
         anyhow::ensure!(
-            c.source.is_some() || scope == ratspace_component::workspace::Scope::Workspace,
+            !self.sources.is_empty() || scope == ratspace_component::workspace::Scope::Workspace,
             "Source pane closed"
         );
         c.scope = scope;
         Ok(())
     }
 
-    pub(crate) fn detach(&mut self) {
+    pub(crate) fn invalidate(&mut self) {
         if let Content::Component(c) = &mut self.content {
-            c.source = None;
+            c.invalidate();
         }
     }
 

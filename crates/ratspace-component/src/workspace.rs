@@ -11,7 +11,7 @@ use std::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
-    /// The pane that launched this component, even after focus changes.
+    /// All panes linked to this component, independent of keyboard focus.
     #[default]
     Pane,
     /// All panes in this Ratspace instance.
@@ -38,16 +38,38 @@ impl Scope {
 
     /// Request a snapshot. A closed source yields empty lists, never another pane.
     pub fn snapshot(self) -> io::Result<Value> {
-        let params = match self {
-            Self::Pane => {
-                let id = std::env::var("RATSPACE_SOURCE_PANE")
-                    .map_err(|_| io::Error::other("missing RATSPACE_SOURCE_PANE"))?;
-                json!({"id": id})
-            }
-            Self::Workspace => json!({}),
-        };
-        call("workspace.snapshot", &params)
+        match self {
+            Self::Pane => call("component.snapshot", &json!({"id":component_id()?})),
+            Self::Workspace => call("workspace.snapshot", &json!({})),
+        }
     }
+}
+
+fn component_id() -> io::Result<String> {
+    std::env::var("RATSPACE_PANE").map_err(|_| io::Error::other("missing RATSPACE_PANE"))
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Input {
+    pub id: String,
+    pub component: Option<String>,
+    pub cwd: Option<std::path::PathBuf>,
+    pub data: Value,
+}
+
+/// Current input panes in connection order, including their latest published values.
+pub fn inputs() -> io::Result<Vec<Input>> {
+    serde_json::from_value(call("component.inputs", &json!({"id":component_id()?}))?)
+        .map_err(io::Error::other)
+}
+
+/// Replace this component's latest JSON value and wake connected consumers.
+pub fn publish(data: &Value) -> io::Result<()> {
+    call(
+        "component.publish",
+        &json!({"id":component_id()?,"data":data}),
+    )
+    .map(|_| ())
 }
 
 /// Call a workspace method on the instance that launched this component.

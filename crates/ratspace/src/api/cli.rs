@@ -219,6 +219,21 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
 
         Command::Component {
+            command: ComponentCommand::Connect { source, component },
+        } => {
+            params["source"] = json!(source);
+            ("component.connect".into(), Some(component))
+        }
+        Command::Component {
+            command: ComponentCommand::Disconnect { source, component },
+        } => {
+            params["source"] = json!(source);
+            ("component.disconnect".into(), Some(component))
+        }
+        Command::Component {
+            command: ComponentCommand::Inputs { component },
+        } => ("component.inputs".into(), Some(component)),
+        Command::Component {
             command: ComponentCommand::List,
         } => ("component.list".into(), None),
         Command::Component {
@@ -383,7 +398,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     if matches!(method.as_str(), "pane.status" | "cost.report") && !json_output {
         return Ok(());
     }
-    if json_output || !result.is_array() {
+    if json_output || method == "component.inputs" || !result.is_array() {
         writeln!(output, "{result:#}")?;
     } else if let Some(items) = result.as_array() {
         for item in items {

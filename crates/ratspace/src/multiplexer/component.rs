@@ -22,7 +22,7 @@ const FRAME_QUEUE: usize = 2;
 
 pub(super) struct Component {
     pub name: String,
-    pub source: Option<PaneId>,
+
     pub scope: ratspace_component::workspace::Scope,
     focused: bool,
     child: Child,
@@ -82,7 +82,6 @@ impl Component {
         let (frames, output) = mpsc::sync_channel(FRAME_QUEUE);
         let component = Self {
             name: name.to_owned(),
-            source,
             scope,
             focused: false,
             child,
@@ -130,6 +129,10 @@ impl Component {
                 }
             })?;
         Ok(component)
+    }
+
+    pub fn invalidate(&mut self) {
+        self.next_tick = Instant::now();
     }
 
     pub fn pid(&self) -> u32 {
