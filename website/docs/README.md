@@ -1,39 +1,31 @@
-# Getting started with Ratspace
+# Getting started
 
-Ratspace is a terminal-first desktop for Linux. A terminal and the graphical
-apps you launch from it share a pane. You can tile panes in the multiplexer
-or move them freely in Space.
+Ratspace is a Wayland desktop for Linux. You can run a graphical app in a
+terminal pane and switch between the two without leaving the pane.
 
-## Launch Ratspace
+## Run Ratspace
 
-From the repository root, run Ratspace in a window on your Wayland desktop.
+Clone the repository and run Ratspace in a window on your Wayland desktop.
 
 ```sh
+git clone https://github.com/orhun/ratspace
+cd ratspace
 cargo run
 ```
 
-To run it directly from a Linux TTY, enable the TTY backend.
+To start Ratspace from a Linux TTY instead, run `cargo run --features tty -- --tty`.
 
-```sh
-cargo run --features tty -- --tty
-```
+## Try it out
 
-## Try your first workspace
+1. Run `firefox` in a terminal. Press **Alt+Enter** to switch between Firefox and its shell.
+2. Press **Alt+N** to split the pane. Use **Alt+H** and **Alt+L** to move between panes.
+3. Press **Alt+E** to open Explorer. Select `README.md` and press **p** to preview it.
+4. Press **Alt+Space** to drag the panes around in Space. Press it again to tile them.
 
-1. Launch a graphical app from the terminal. Press **Alt+Enter** to switch
-   between the app and its terminal.
-2. Press **Alt+N** to open a second pane. Use **Alt+H** and **Alt+L** to
-   switch focus.
-3. Press **Alt+C** and choose **Explorer** to browse the focused pane’s
-   project. Select a file and press **P** to open a linked **Preview**.
-4. Press **Alt+Space** to see those panes in Space. Drag a pane to move it,
-   then press **Alt+Space** again to return to the multiplexer.
+[![A terminal connected to Activity and a Markdown preview in Space](../components/flight-deck.png)](../components/flight-deck.png)
 
-Customize shortcuts, fonts and colors in [ratspace.toml](../../crates/ratspace/config/ratspace.toml).
+## What's next?
 
-## Go further
-
-- Explore the [built-in components](components.md), connect panes or
-  [build your own component](components.md#create-a-component).
-- Use the [workspace API and CLI](api.md) to control panes from a
-  script, [report progress](api.md#program-status) and listen for events.
+- [Connect components](components.md) to your panes.
+- [Control Ratspace from a script](api.md).
+- [Customize shortcuts, fonts and colors](../../crates/ratspace/config/ratspace.toml).
