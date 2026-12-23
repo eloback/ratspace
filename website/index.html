@@ -209,7 +209,8 @@
         <p class="eyebrow"><span class="spark">✦</span> Native Ratatui components</p>
         <h2 id="workflow-title">Build your own workflow.</h2>
         <p>Connect components to your terminals or to each other. Pick a workflow to see how the panes share updates.</p>
-        <div class="examples" role="group" aria-label="Example workflows">
+        <h3 id="examples-title">Here are a few workflows to try.</h3>
+        <div class="examples" role="group" aria-labelledby="examples-title">
           <button type="button" aria-pressed="true" data-example="review">Review a pull request<small>Explorer + Preview</small></button>
           <button type="button" aria-pressed="false" data-example="agent">Follow a coding agent<small>Activity + Costs</small></button>
           <button type="button" aria-pressed="false" data-example="server">Debug a local server<small>Processes + Ports</small></button>
@@ -245,13 +246,6 @@
             <div class="body"></div>
           </div>
         </div>
-        <figcaption>
-          <div class="playback" role="group" aria-label="Example playback">
-            <button type="button" id="play" aria-label="Pause example">Ⅱ</button>
-            <button type="button" id="step" aria-label="Next step">→</button>
-          </div>
-          <span id="example-caption" aria-live="polite"></span>
-        </figcaption>
         <noscript><img src="components/flight-deck.png" alt="Terminal connected to Activity and Preview in Space."></noscript>
       </figure>
       <a class="more" href="docs/components.html#create-a-component">Build your own component ↗</a>

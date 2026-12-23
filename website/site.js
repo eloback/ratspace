@@ -81,7 +81,6 @@ function costs(price, input, output) {
 const examples = {
   review: {
     command: 'gh pr checkout 42',
-    caption: 'Select a file in Explorer to update Preview.',
     ...files("Switched to 'fix/expiry'", {
       'src/session.rs': 'fn expired(age: u32)\n    -> bool {\n  age >= MAX_AGE\n}',
       'tests/session.rs': '#[test]\nfn expires() {\n  <b>assert!</b>(expired(60))\n}',
@@ -90,7 +89,6 @@ const examples = {
   },
   agent: {
     command: 'codex "Fix expired sessions"',
-    caption: 'Track progress and estimated session costs.',
     steps: [
       ['Reading src/session.rs', activity('Review code', 20, 'Reading session.rs'), costs('0.02', 2400, 360)],
       ['Editing the expiry check', activity('Fix expiry', 65, 'Editing session.rs'), costs('0.08', 6200, 1800)],
@@ -99,7 +97,6 @@ const examples = {
   },
   server: {
     command: 'npm run dev',
-    caption: 'Match each listening port to the process that opened it.',
     steps: [
       ['Starting API…', processes('9430  node    56 MB'), ports('Waiting for server…')],
       ['API listening on :3000', processes('<b>9430  node    81 MB</b>'), ports('<b>:3000  node  9430</b>')],
@@ -108,7 +105,6 @@ const examples = {
   },
   reports: {
     command: './ci.sh --reports',
-    caption: 'Select a build artifact to read the report.',
     ...files('Wrote 3 reports', {
       'tests.json': '{\n  "passed": <b>42</b>,\n  "failed": <b>0</b>\n}',
       'coverage.json': '{\n  "lines": <b>98.6</b>,\n  "branches": <b>92.4</b>\n}',
@@ -117,7 +113,6 @@ const examples = {
   },
   branches: {
     command: './test-branches.sh',
-    caption: 'Test the fix without leaving your main branch.',
     steps: [
       ['Testing main…', worktrees(0), activity('main', 50, 'Running session tests')],
       ['Testing fix/expiry…', worktrees(1), activity('fix/expiry', 75, 'Checking the fix')],
@@ -126,9 +121,7 @@ const examples = {
   }
 }
 
-const play = $('#play')
 let example, step, playback
-let playing = !reduced.matches
 let visible = false
 
 function showStep(index) {
@@ -157,11 +150,9 @@ function showStep(index) {
 
 function schedule() {
   clearInterval(playback)
-  if (playing && visible && !document.hidden) {
-    playback = setInterval(() => showStep(step + 1), 3000)
+  if (visible && !document.hidden) {
+    playback = setInterval(() => showStep(step + 1), 1500)
   }
-  play.textContent = playing ? 'Ⅱ' : '▶'
-  play.setAttribute('aria-label', playing ? 'Pause example' : 'Play example')
 }
 
 function select(button) {
@@ -178,12 +169,14 @@ function select(button) {
       const file = document.createElement('button')
       file.className = 'row'
       file.textContent = name
-      file.onclick = () => seek(i)
+      file.onclick = () => {
+        showStep(i)
+        schedule()
+      }
       list.append(file)
     })
   }
   $('.command strong').textContent = example.command
-  $('#example-caption').textContent = example.caption
   document.querySelectorAll('.workflow .second').forEach(line =>
     line.setAttribute('href', example.files ? '#next' : '#fork')
   )
@@ -194,23 +187,9 @@ function select(button) {
 document.querySelectorAll('.examples button').forEach(button => {
   button.onclick = () => select(button)
 })
-play.onclick = () => {
-  playing = !playing
-  schedule()
-}
-function seek(index) {
-  playing = false
-  showStep(index)
-  schedule()
-}
-$('#step').onclick = () => seek(step + 1)
 select($('.examples [aria-pressed=true]'))
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting
   schedule()
 }, { threshold: .35 }).observe($('.workflow'))
 document.addEventListener('visibilitychange', schedule)
-reduced.addEventListener('change', () => {
-  playing = !reduced.matches
-  schedule()
-})
