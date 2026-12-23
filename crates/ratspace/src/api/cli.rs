@@ -206,6 +206,15 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
 
         Command::Component {
+            command: ComponentCommand::List,
+        } => ("component.list".into(), None),
+        Command::Component {
+            command: ComponentCommand::Pick { pane },
+        } => {
+            params = json!({"component":"picker"});
+            ("component.open".into(), pane.or(pane_context))
+        }
+        Command::Component {
             command: ComponentCommand::New { path, sdk },
         } => {
             return component::new(path, sdk, json_output);
@@ -346,7 +355,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         writeln!(output, "{result:#}")?;
     } else if let Some(items) = result.as_array() {
         for item in items {
-            if let Some(method) = item["method"].as_str() {
+            if let Some(method) = item["method"].as_str().or_else(|| item["name"].as_str()) {
                 writeln!(
                     output,
                     "{method}  {}",

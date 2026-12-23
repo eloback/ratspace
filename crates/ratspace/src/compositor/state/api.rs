@@ -158,6 +158,7 @@ impl State {
                 {"method":"pane.list", "description":"List panes"},
                 {"method":"pane.get", "description":"Inspect a pane"},
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
+                {"method":"component.list","description":"List available built-in components"},
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
@@ -227,6 +228,7 @@ impl State {
             "pane.run" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
             | "workspace.mode" => self.control(request),
             "component.open" => self.api_open_component(request),
+            "component.list" => Ok(json!(crate::components::Builtin::catalog())),
             "component.get" => self.api_get_component(request),
             "component.scope" => {
                 let id = PaneId::from_external(request.numeric_id("pane")?)

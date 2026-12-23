@@ -114,7 +114,9 @@ impl State {
 
         // Re-running a project from its launching shell or the component itself
         // replaces just the child, keeping the pane ID, layout and Space position.
-        let existing = if target_pane.component_name() == Some(name) {
+        let existing = if target_pane.component_name() == Some(name)
+            || target_pane.component_name() == Some("picker")
+        {
             Some(target)
         } else {
             mux.panes().find_map(|(id, pane)| {

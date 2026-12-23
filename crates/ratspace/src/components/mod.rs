@@ -2,6 +2,7 @@
 mod activity;
 mod explorer;
 mod monitor;
+mod picker;
 mod ports;
 
 use clap::ValueEnum;
@@ -15,18 +16,37 @@ pub(crate) struct Launch<'a> {
 
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum Builtin {
+    /// Browse files and Git changes
     Explorer,
+    /// Follow progress, requests and errors
     Activity,
+    /// Inspect sockets and local services
     Ports,
+    /// Choose a component for this pane
+    Picker,
 }
 
 impl Builtin {
+    pub fn catalog() -> Vec<serde_json::Value> {
+        Self::value_variants()
+            .iter()
+            .filter_map(|v| v.to_possible_value())
+            .map(|value| {
+                serde_json::json!({
+                    "name": value.get_name(),
+                    "description": value.get_help().map(ToString::to_string)
+                })
+            })
+            .collect()
+    }
+
     pub fn recognizes(name: &str) -> bool {
         Self::from_str(name, false).is_ok()
     }
 
     pub fn run(self) -> anyhow::Result<()> {
         match self {
+            Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),
             Self::Ports => monitor::run("Ports", "No open TCP or UDP sockets", ports::rows),

@@ -33,6 +33,7 @@ leader = "alt"
 keys = [
   { key = "Shift", action = "ShowBar" },
   { key = "n", action = "NewPane" },
+  { key = "c", action = "ToggleComponent", component = "picker" },
   { key = "e", action = "ToggleComponent", component = "explorer" },
   { key = "a", action = "ToggleComponent", component = "activity" },
   { key = "p", action = "ToggleComponent", component = "ports" },

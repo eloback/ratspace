@@ -7,9 +7,9 @@ use serde_json::json;
 pub(super) const MUTED: Color = Color::Rgb(151, 168, 189);
 pub(super) const GREEN: Color = Color::Rgb(154, 204, 164);
 pub(super) const BLUE: Color = Color::Rgb(147, 193, 240);
-const PANEL: Color = Color::Rgb(22, 31, 46);
-const SELECTED: Color = Color::Rgb(41, 58, 79);
-const TEXT: Color = Color::Rgb(213, 223, 236);
+pub(super) const PANEL: Color = Color::Rgb(22, 31, 46);
+pub(super) const SELECTED: Color = Color::Rgb(41, 58, 79);
+pub(super) const TEXT: Color = Color::Rgb(213, 223, 236);
 
 #[derive(Deserialize)]
 pub(super) struct Snapshot {

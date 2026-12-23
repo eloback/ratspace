@@ -10,9 +10,16 @@ use std::{
 
 #[derive(Subcommand)]
 pub(crate) enum ComponentCommand {
+    /// List built-in components.
+    List,
+    /// Choose a component interactively for the source pane.
+    Pick {
+        #[arg(long)]
+        pane: Option<String>,
+    },
     /// Build and open a project or executable. Repeating the command reloads its pane.
     Run {
-        /// Cargo project directory, Cargo.toml, built executable, or built-in name (explorer, activity, ports).
+        /// Cargo project directory, Cargo.toml, built executable, or built-in name from component list.
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Choose a binary in projects with several targets.
