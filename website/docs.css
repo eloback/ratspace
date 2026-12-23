@@ -21,16 +21,35 @@
 body { font-family: "Space Grotesk", sans-serif }
 main { line-height: 1.65 }
 main h1, main h2, main h3 { line-height: 1.2; letter-spacing: -.035em }
+main h2, main h3 { margin-block: 1.5em .75em }
+
+/* mdBook inserts the home link just before its toolbar. Share one sticky row. */
 .page { margin-block-start: 0 }
-#mdbook-menu-bar-hover-placeholder { margin-block-end: calc(-1 * var(--menu-bar-height)) }
+#mdbook-menu-bar-hover-placeholder, .menu-title, .right-buttons { display: none }
+#mdbook-menu-bar {
+  position: sticky;
+  top: 0 !important;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+/* The sidebar pushes the page to the right on phones. Keep its toggle in reach. */
+#mdbook-menu-bar #mdbook-sidebar-toggle { position: absolute; left: 4px }
+.theme-popup { left: auto; right: 10px }
 .home {
-  display: inline-flex;
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 102;
+  width: fit-content;
+  height: var(--menu-bar-height);
+  margin-inline-start: 4rem;
+  margin-bottom: calc(-1 * var(--menu-bar-height));
   align-items: center;
   gap: .45em;
-  margin: 1.5rem 0;
-  color: inherit;
+  color: var(--links);
   font-size: 1.5rem;
   font-weight: 600;
   text-decoration: none;
 }
-.home:hover { color: var(--links) }
+.home:hover { text-decoration: underline }
+@media print { .home { display: none } }
