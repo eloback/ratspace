@@ -7,6 +7,8 @@ displays the cells it draws with Ratatui. There's no shell or PTY in the pane.
 
 In a Ratspace terminal, create a project from the
 [counter example](../../crates/ratspace-component/examples/counter.rs).
+If you installed a release binary, clone [Ratspace](https://github.com/orhun/ratspace)
+and add `--sdk /path/to/ratspace/crates/ratspace-component` to the first command.
 
 ```sh
 "$RATSPACE_BIN" component new my-panel
@@ -20,8 +22,7 @@ If the build fails, the previous version keeps running.
 To try the component in a regular terminal, run `cargo run` inside `my-panel`.
 Press **Ctrl+C** to exit the preview.
 
-The project uses the SDK in your Ratspace checkout. If you moved it, pass
-`--sdk /path/to/ratspace/crates/ratspace-component` to `component new`.
+The generated project uses the SDK in your checkout. Keep that directory in place.
 
 > Only run components you trust. They have the same permissions as your shell.
 

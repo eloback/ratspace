@@ -3,17 +3,64 @@
 Ratspace is a Wayland desktop for Linux. You can run a graphical app in a
 terminal pane and switch between the two without leaving the pane.
 
-## Run Ratspace
+## Install Ratspace
 
-Clone the repository and run Ratspace in a window on your Wayland desktop.
+### Download a binary
+
+On x86-64 Linux, look for `ratspace-linux-x86_64.tar.gz` and its `.sha256`
+file on [GitHub Releases](https://github.com/orhun/ratspace/releases).
+The binary includes TTY support. If the release only lists source code,
+[install with Cargo](#install-with-cargo).
+
+Verify and install the binary from your downloads directory.
+
+```sh
+sha256sum -c ratspace-linux-x86_64.tar.gz.sha256 &&
+  mkdir -p "$HOME/.local/bin" &&
+  tar -xzf ratspace-linux-x86_64.tar.gz -C "$HOME/.local/bin" ratspace
+```
+
+The binary needs `libseat` and `libinput` even in windowed mode. On Debian
+and Ubuntu, install them with `sudo apt install libseat1 libinput10`.
+
+### Install with Cargo
+
+To build from [crates.io](https://crates.io/crates/ratspace) or the repository,
+install [Rust](https://rustup.rs/) 1.95 or newer and the development libraries.
+
+<details>
+<summary>Build dependencies on Debian and Ubuntu</summary>
+
+```sh
+sudo apt install build-essential pkg-config libfontconfig1-dev libgbm-dev \
+  libinput-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev
+```
+
+</details>
+
+```sh
+cargo install ratspace --locked --features tty
+```
+
+If you only want to run Ratspace in a window, `cargo install ratspace` is enough.
+
+### Build from source
+
+If your release is missing a feature in this guide, build the latest code.
 
 ```sh
 git clone https://github.com/orhun/ratspace
 cd ratspace
-cargo run
+cargo install --locked --path crates/ratspace --features tty
 ```
 
-To start Ratspace from a Linux TTY instead, run `cargo run --features tty -- --tty`.
+## Run Ratspace
+
+Run `ratspace` in a terminal on your Wayland desktop to open it in a window.
+To start a desktop session from a Linux TTY, run `ratspace --tty`.
+
+If your shell can't find `ratspace`, add `~/.local/bin` (download) or
+`~/.cargo/bin` (Cargo) to your `PATH`.
 
 ## Try it out
 
