@@ -49,21 +49,20 @@
     return node
   }
 
-  const stack = svg.firstElementChild
+  const leaders = element('g', { class: 'leaders' })
+  svg.firstElementChild.append(leaders)
   const layers = [...list.children].map((button, index) => {
     const plane = svg.querySelector('#' + button.getAttribute('aria-controls'))
     const glass = element('rect', {
       width: 900, height: 540, rx: 10, fill: '#17283e', 'fill-opacity': .48, 'stroke-width': 2
     })
     plane.prepend(glass)
-    const leader = element('g', { class: 'leaders' })
     const line = element('line', { x2: 950, y2: (index + .5) * 840 / stories.length - 150, 'stroke-width': 1.5 })
     const dot = element('circle', { r: 5 })
-    leader.append(line, dot)
-    plane.after(leader)
+    leaders.append(line, dot)
     button.onclick = () => go(index)
     const flat = plane.classList.contains('internal') ? 0 : 1
-    return { plane, glass, leader, line, dot, button, flat, detail: plane.querySelector('.detail') }
+    return { plane, glass, line, dot, button, flat, detail: plane.querySelector('.detail') }
   })
 
   const last = layers.length - 1
@@ -85,9 +84,6 @@
     copy.innerHTML = story.text
     if (index < 0 && motion.matches) copy.append(' Scroll to pull it apart.')
     section.querySelector('.layer-count').textContent = stories[index] ? `0${index + 1} / 0${layers.length}` : ''
-    // Keep annotations from neighboring sheets behind the one being read.
-    for (const { plane, leader } of layers.toReversed()) stack.append(plane, leader)
-    if (layers[index]) stack.append(layers[index].plane, layers[index].leader)
     layers.forEach(({ button, glass, line, dot }, i) => {
       button.setAttribute('aria-pressed', index === i)
       glass.setAttribute('stroke', i === index ? '#ffca76' : '#829bba')
@@ -100,48 +96,44 @@
     section.querySelector('.more').hidden = index <= last
   }
 
-  // Tilt a 900 × 540 desktop around its center. Project the connector dots
-  // with the same matrix so each callout stays on its sheet as it moves.
+  // Keep the stack parallel and in paint order. Scrolling opens a gap
+  // around the current layer without rotating it toward the viewer.
   function draw(progress) {
     const spread = smooth(Math.min(progress, 1 - progress) / .16)
-    // Hold each sheet still while reading, then ease to the next one.
-    const position = clamp((progress - start) / span) * last
-    const base = Math.floor(position)
-    const cursor = base + smooth((position - base - .24) / .52)
+    const cursor = clamp((progress - start) / span) * last
     const index = spread < .65 ? (progress < .5 ? -1 : last + 1) : Math.round(cursor)
     describe(index)
     const labels = smooth((spread - .5) * 2)
-    list.style.opacity = labels
+    list.style.opacity = leaders.style.opacity = labels
     list.style.visibility = labels ? 'visible' : 'hidden'
     sky.style.opacity = 1 - spread
-    // Keep the sheets nearly parallel. Open a gap above and below the one
-    // being read so its neighbors stay visible as the focus moves.
-    const reading = smooth((Math.min(progress, 1 - progress) - .10) / .07)
+
+    const angle = .04 * spread
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    const tilt = 1 - .30 * spread
     const origin = compact.matches ? 450 : 600 - 150 * spread
     const flatZoom = compact.matches ? 1.07 : 1.32
-    layers.forEach(({ plane, glass, detail, leader, line, dot, flat }, i) => {
+    layers.forEach(({ plane, glass, detail, line, dot, flat }, i) => {
       const depth = i - last / 2
-      const distance = i - cursor
-      const focus = smooth((.85 - Math.abs(distance)) / .70)
-      const selected = focus * reading
-      const tilt = 1 - .53 * spread + .30 * selected
-      const angle = .16 * spread - .11 * selected
-      const zoom = flatZoom * (1 - spread) + .89 * spread + .09 * selected
-      const a = Math.cos(angle) * zoom
-      const c = Math.sin(angle) * zoom
+      const zoom = flatZoom * (1 - spread) + (.89 - .014 * depth) * spread
+      const a = cos * zoom
+      const c = sin * zoom
       const b = -c * tilt
       const d = a * tilt
       const x = origin - a * 450 - c * 270
-      const lift = (smooth((distance + 1) / 2) - .5) * (120 + 154 * reading)
-      const y = 270 - b * 450 - d * 270 + (depth * 54 + lift) * spread
+      const distance = i - cursor
+      const focus = smooth((.78 - Math.abs(distance)) / .56)
+      const lift = (smooth((distance + 1) / 2) - .5) * 92
+      const y = 270 - b * 450 - d * 270 + (depth * 64 + lift + (last / 2 - cursor) * 9) * spread
       plane.setAttribute('transform', `matrix(${a} ${b} ${c} ${d} ${x} ${y})`)
-      const dim = .43
+      const dim = distance < 0 ? .18 : .39
       plane.style.opacity = flat * (1 - spread) + (dim + (1 - dim) * focus) * spread
       if (detail) detail.style.opacity = focus * spread
       glass.style.opacity = spread
-      glass.setAttribute('fill-opacity', .48 + .52 * selected)
-      leader.style.opacity = labels * (i === index ? 1 : 1 - reading)
-      const anchor = 330 + (depth * 66 - 60) * selected
+      glass.setAttribute('fill-opacity', .48 + .52 * focus)
+      // Anchor each callout on the exposed part of its right edge.
+      const anchor = 270 + lift * 3
       const px = a * 900 + c * anchor + x
       const py = b * 900 + d * anchor + y
       line.setAttribute('x1', px)
