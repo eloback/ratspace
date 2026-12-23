@@ -32,6 +32,7 @@ pub(super) fn run() -> anyhow::Result<()> {
                 .unwrap_or_else(|| "README.md".into())
         });
     let mut preview = Preview {
+        fallback: path.clone(),
         path,
         ..Default::default()
     };
@@ -43,6 +44,8 @@ pub(super) fn run() -> anyhow::Result<()> {
 #[derive(Default)]
 struct Preview {
     path: PathBuf,
+    fallback: PathBuf,
+    inputs: Vec<(String, Option<PathBuf>)>,
     lines: Vec<Line<'static>>,
     offset: usize,
     horizontal: u16,
@@ -102,7 +105,53 @@ impl Preview {
         }
     }
 
+    fn follow(&mut self, inputs: Vec<(String, Option<PathBuf>)>) {
+        if inputs == self.inputs {
+            return;
+        }
+        let changed = inputs
+            .iter()
+            .rev()
+            .find(|input| !self.inputs.contains(input) && input.1.is_some());
+        let next = changed
+            .or_else(|| inputs.iter().find(|(_, p)| p.as_ref() == Some(&self.path)))
+            .or_else(|| inputs.iter().rev().find(|(_, p)| p.is_some()));
+        let path = match next {
+            Some((_, Some(path))) => path.clone(),
+            _ if inputs.is_empty() => self.fallback.clone(),
+            _ => PathBuf::new(),
+        };
+        self.inputs = inputs;
+        if path != self.path {
+            self.path = path;
+            self.stamp = None;
+            self.lines.clear();
+            self.offset = 0;
+            self.horizontal = 0;
+        }
+    }
+
     fn refresh(&mut self) -> bool {
+        if let Ok(inputs) = workspace::inputs() {
+            self.follow(
+                inputs
+                    .into_iter()
+                    .filter(|input| {
+                        input.component.as_deref() == Some("explorer")
+                            || input.data["file"].is_string()
+                    })
+                    .map(|input| {
+                        (
+                            input.id,
+                            input.data["file"]
+                                .as_str()
+                                .map(PathBuf::from)
+                                .filter(|p| p.is_absolute()),
+                        )
+                    })
+                    .collect(),
+            );
+        }
         use std::os::unix::fs::MetadataExt;
         let stamp = fs::symlink_metadata(&self.path)
             .ok()
@@ -114,7 +163,14 @@ impl Preview {
         self.stamp = stamp;
         self.table_source = None;
         self.lines = if stamp.is_none() {
-            vec![Line::from("Waiting for a regular file…").fg(MUTED)]
+            vec![
+                Line::from(if self.path.as_os_str().is_empty() {
+                    "Select a file in Explorer"
+                } else {
+                    "Waiting for a regular file…"
+                })
+                .fg(MUTED),
+            ]
         } else {
             match read(&self.path) {
                 Ok(text) if text.is_empty() => vec![Line::from("Empty file").fg(MUTED)],
@@ -235,6 +291,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn follows_the_last_changed_selection_and_resets_scroll() {
+        let mut p = Preview {
+            offset: 32,
+            horizontal: 2,
+            ..Default::default()
+        };
+        let a = ("pane-1".into(), Some(PathBuf::from("/a")));
+        let b = ("pane-2".into(), Some(PathBuf::from("/b")));
+        p.follow(vec![a.clone(), b.clone()]);
+        assert_eq!(p.path, Path::new("/b"));
+        assert_eq!((p.offset, p.horizontal), (0, 0));
+        p.follow(vec![("pane-1".into(), Some("/c".into())), b.clone()]);
+        assert_eq!(p.path, Path::new("/c"));
+        p.follow(vec![b]);
+        assert_eq!(p.path, Path::new("/b"));
+    }
     #[test]
     fn code_blocks_preserve_literal_checklists() {
         let lines = markdown::render("~~~text\n- [x] Literal\n~~~", 40);

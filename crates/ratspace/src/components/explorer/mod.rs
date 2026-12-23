@@ -41,6 +41,7 @@ struct Explorer {
     list: Ratcn<Tree, Message>,
     theme: Theme,
     rows: usize,
+    published: Option<Option<std::path::PathBuf>>,
 }
 
 pub(crate) fn run() -> anyhow::Result<()> {
@@ -74,6 +75,7 @@ impl Explorer {
             list: Ratcn::new(),
             preview: None,
             rows: 1,
+            published: None,
             theme,
         };
         explorer.rebuild();
@@ -160,15 +162,13 @@ impl Explorer {
     }
 
     fn follow_source(&mut self) -> bool {
-        let Ok(id) = std::env::var("RATSPACE_SOURCE_PANE") else {
+        let Ok(inputs) = workspace::inputs() else {
             return false;
         };
-        let Ok(info) = workspace::call("pane.cwd", &serde_json::json!({"id": id})) else {
-            return false;
-        };
-        info["cwd"]
-            .as_str()
-            .is_some_and(|cwd| self.change_directory(Path::new(cwd)))
+        inputs
+            .into_iter()
+            .find_map(|p| p.cwd)
+            .is_some_and(|cwd| self.change_directory(&cwd))
     }
 
     fn change_directory(&mut self, cwd: &Path) -> bool {
@@ -258,6 +258,18 @@ impl Explorer {
 impl Component for Explorer {
     fn render(&mut self, buffer: &mut Buffer) {
         self.draw(buffer);
+        let selected = self
+            .tree
+            .entries
+            .get(self.tree.cursor)
+            .filter(|e| !e.directory)
+            .map(|e| self.project.root.join(&e.path));
+        if self.published.as_ref() != Some(&selected) {
+            let path = selected.as_deref().and_then(Path::to_str);
+            if workspace::publish(&serde_json::json!({"file":path})).is_ok() {
+                self.published = Some(selected);
+            }
+        }
     }
 
     fn event(&mut self, mut event: Event) -> bool {
