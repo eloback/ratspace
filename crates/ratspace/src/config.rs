@@ -109,6 +109,8 @@ pub(crate) struct BindingsConfig {
     pub(crate) multiplexer: LeaderBindings,
     pub(crate) space: LeaderBindings,
     pub(crate) resize: LeaderBindings,
+    #[serde(rename = "move")]
+    pub(crate) movement: LeaderBindings,
 }
 
 #[derive(Debug, Default, Deserialize)]

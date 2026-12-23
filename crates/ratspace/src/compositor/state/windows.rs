@@ -132,7 +132,11 @@ impl State {
             WindowFit::Center
         } else if geometry != size
             && self.space.transition.is_none()
-            && super::xdg_shell::clip_during_resize(surface, geometry, self.resize_mode)
+            && super::xdg_shell::clip_during_resize(
+                surface,
+                geometry,
+                self.pane_mode == Some(super::PaneMode::Resize),
+            )
         {
             WindowFit::Native
         } else {

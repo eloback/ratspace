@@ -18,7 +18,7 @@ pub(super) struct KeyBinding {
     pub(super) action: MultiplexerAction,
 }
 
-/// Keep the resolved modifier alongside the shortcuts for mouse gestures and resize mode.
+/// Keep the resolved modifier alongside the shortcuts for mouse gestures and pane modes.
 pub(super) struct ModeBindings {
     pub(super) leader: KeyModifiers,
     pub(super) keys: Vec<KeyBinding>,
@@ -118,30 +118,48 @@ fn resolve_bindings(
     Ok(resolved)
 }
 
-/// Resolve a resize-mode shortcut, including the configured toggle key.
-pub(super) fn resize_mode_action<'a>(
-    key: KeyCode,
-    modifiers: KeyModifiers,
-    mut bindings: impl Iterator<Item = &'a KeyBinding>,
-    resize_bindings: &ModeBindings,
-) -> Option<MultiplexerAction> {
-    if bindings
-        .find(|binding| binding.key == key && binding.modifiers == modifiers)
-        .is_some_and(|binding| binding.action == MultiplexerAction::ResizeMode)
-    {
-        return Some(MultiplexerAction::ExitResize);
+/// Keyboard modes that temporarily take over pane input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PaneMode {
+    Move,
+    Resize,
+}
+
+impl PaneMode {
+    pub(super) fn action<'a>(
+        self,
+        key: KeyCode,
+        modifiers: KeyModifiers,
+        mut bindings: impl Iterator<Item = &'a KeyBinding>,
+        modal: &ModeBindings,
+    ) -> Option<MultiplexerAction> {
+        use MultiplexerAction::*;
+        let (toggle, exit) = match self {
+            Self::Move => (MoveMode, ExitMove),
+            Self::Resize => (ResizeMode, ExitResize),
+        };
+        // Mode toggles stay available, but ordinary shortcuts like Leader+H
+        // must not steal direction keys while the leader is held.
+        if let Some(binding) = bindings.find(|b| b.key == key && b.modifiers == modifiers)
+            && matches!(binding.action, MoveMode | ResizeMode)
+        {
+            return Some(if binding.action == toggle {
+                exit
+            } else {
+                binding.action
+            });
+        }
+        modal
+            .keys
+            .iter()
+            .find(|binding| {
+                binding.key == key
+                    && (binding.modifiers == modifiers
+                        || binding.modifiers - modal.leader == modifiers)
+            })
+            .map(|binding| binding.action)
+            .or_else(|| (key == KeyCode::Esc).then_some(exit))
     }
-    // The full shortcut works while held, and the bare key works after releasing the leader.
-    resize_bindings
-        .keys
-        .iter()
-        .find(|binding| {
-            binding.key == key
-                && (binding.modifiers == modifiers
-                    || binding.modifiers - resize_bindings.leader == modifiers)
-        })
-        .map(|binding| binding.action)
-        .or_else(|| (key == KeyCode::Esc).then_some(MultiplexerAction::ExitResize))
 }
 
 /// Converts a configured key name into a Crossterm key.
@@ -251,12 +269,12 @@ pub(super) fn vt_switch_target(sym: Option<Keysym>, ctrl: bool, alt: bool) -> Op
 
 #[cfg(test)]
 mod tests {
-    use super::{ModeBindings, resize_mode_action};
+    use super::{ModeBindings, PaneMode};
     use crate::{config::Config, multiplexer::MultiplexerAction};
     use crossterm::event::{KeyCode, KeyModifiers};
 
     #[test]
-    fn each_mode_uses_its_own_leader_and_resize_also_accepts_bare_keys() {
+    fn pane_modes_accept_remapped_keys_with_and_without_their_leader() {
         let config: crate::config::BindingsConfig = toml::from_str(
             r#"
             [multiplexer]
@@ -268,6 +286,9 @@ mod tests {
             [resize]
             leader = "ctrl"
             keys = [{ key = "h", action = "ResizeLeft" }]
+            [move]
+            leader = "super"
+            keys = [{ key = "d", action = "MoveRight" }]
         "#,
         )
         .unwrap();
@@ -278,7 +299,22 @@ mod tests {
             space.keys[0].modifiers,
             KeyModifiers::SUPER | KeyModifiers::SHIFT
         );
-        let action = |key, modifiers| resize_mode_action(key, modifiers, mux.keys.iter(), &resize);
+        let movement = ModeBindings::resolve(&config.movement).unwrap();
+        let move_key = |key, mods| PaneMode::Move.action(key, mods, mux.keys.iter(), &movement);
+        for mods in [KeyModifiers::NONE, KeyModifiers::SUPER] {
+            assert_eq!(
+                move_key(KeyCode::Char('d'), mods),
+                Some(MultiplexerAction::MoveRight)
+            );
+        }
+        assert_eq!(move_key(KeyCode::Char('d'), KeyModifiers::ALT), None);
+        assert_eq!(
+            move_key(KeyCode::Esc, KeyModifiers::NONE),
+            Some(MultiplexerAction::ExitMove)
+        );
+
+        let action =
+            |key, modifiers| PaneMode::Resize.action(key, modifiers, mux.keys.iter(), &resize);
         assert_eq!(
             action(KeyCode::Char('r'), KeyModifiers::ALT),
             Some(MultiplexerAction::ExitResize)
@@ -294,6 +330,41 @@ mod tests {
             action(KeyCode::Esc, KeyModifiers::NONE),
             Some(MultiplexerAction::ExitResize)
         );
+    }
+
+    #[test]
+    fn move_mode_works_in_both_views_with_or_without_the_leader() {
+        use MultiplexerAction::*;
+        let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
+        let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
+        let space = ModeBindings::resolve(&config.bindings.space).unwrap();
+        let movement = ModeBindings::resolve(&config.bindings.movement).unwrap();
+        let resize = ModeBindings::resolve(&config.bindings.resize).unwrap();
+        for in_space in [false, true] {
+            let bindings = || space.keys.iter().filter(|_| in_space).chain(&mux.keys);
+            let action = |key, mods| PaneMode::Move.action(key, mods, bindings(), &movement);
+            let m = KeyCode::Char('m');
+            assert_eq!(action(m, mux.leader), Some(ExitMove));
+            assert_eq!(action(m, KeyModifiers::NONE), None);
+            assert_eq!(action(KeyCode::Char('r'), mux.leader), Some(ResizeMode));
+            assert_eq!(
+                PaneMode::Resize.action(m, mux.leader, bindings(), &resize),
+                Some(MoveMode)
+            );
+            for mods in [KeyModifiers::NONE, mux.leader] {
+                for (letter, arrow, expected) in [
+                    ('h', KeyCode::Left, MoveLeft),
+                    ('j', KeyCode::Down, MoveDown),
+                    ('k', KeyCode::Up, MoveUp),
+                    ('l', KeyCode::Right, MoveRight),
+                ] {
+                    assert_eq!(action(KeyCode::Char(letter), mods), Some(expected));
+                    assert_eq!(action(arrow, mods), Some(expected));
+                }
+                assert_eq!(action(KeyCode::Enter, mods), Some(ExitMove));
+                assert_eq!(action(KeyCode::Esc, mods), Some(ExitMove));
+            }
+        }
     }
 
     #[test]
@@ -357,7 +428,12 @@ mod tests {
     fn default_binding_lists_resolve_without_duplicates() {
         let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
         let bindings = config.bindings;
-        for section in [&bindings.multiplexer, &bindings.space, &bindings.resize] {
+        for section in [
+            &bindings.multiplexer,
+            &bindings.space,
+            &bindings.resize,
+            &bindings.movement,
+        ] {
             let resolved = ModeBindings::resolve(section).unwrap();
             assert_eq!(resolved.leader, KeyModifiers::ALT);
         }

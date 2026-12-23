@@ -134,7 +134,7 @@ impl State {
                 | "pane.close"
                 | "workspace.mode"
         ) && (self.layer_focus.is_some()
-            || self.resize_mode
+            || self.pane_mode.is_some()
             || self.resize_drag.is_some()
             || self.dragged_pane.is_some()
             || self.terminal_grabbed()

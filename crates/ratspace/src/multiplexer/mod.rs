@@ -4,6 +4,7 @@
 
 mod component;
 mod layout;
+mod movement;
 mod pane;
 
 use ratatui::layout::Rect;
@@ -14,6 +15,7 @@ use self::layout::PaneLayout;
 use crate::terminal::status::State as ProgramState;
 
 pub(crate) use layout::SplitAxis;
+pub(crate) use movement::PaneMove;
 pub(crate) use pane::Pane;
 
 /// Actions available to multiplexer key bindings.
@@ -41,6 +43,8 @@ pub(crate) enum MultiplexerAction {
     PanRight,
     PanUp,
     PanDown,
+    MoveMode,
+    ExitMove,
     MoveLeft,
     MoveRight,
     MoveUp,
@@ -202,18 +206,7 @@ impl Multiplexer {
         let first_pane = PaneId::first();
         Self {
             panes: vec![Some(pane)],
-            tabs: vec![Tab {
-                id: first_pane,
-                name: "1".to_owned(),
-                layout: PaneLayout::new(first_pane),
-                resized_layout: None,
-                scrolling_width: 2.0 / 3.0,
-                active_pane: first_pane,
-                mode: LayoutMode::Bsp,
-                floating: FxHashSet::default(),
-                floating_positions: FxHashMap::default(),
-                floating_sizes: FxHashMap::default(),
-            }],
+            tabs: vec![Tab::new(first_pane, 1)],
             active_tab: 0,
         }
     }
@@ -472,21 +465,7 @@ impl Multiplexer {
             .iter()
             .position(|tab| tab.name.parse::<usize>().is_ok_and(|n| n > number))
             .unwrap_or(self.tabs.len());
-        self.tabs.insert(
-            position,
-            Tab {
-                id: pane_id,
-                name: number.to_string(),
-                layout: PaneLayout::new(pane_id),
-                resized_layout: None,
-                scrolling_width: 2.0 / 3.0,
-                active_pane: pane_id,
-                mode: LayoutMode::Bsp,
-                floating: FxHashSet::default(),
-                floating_positions: FxHashMap::default(),
-                floating_sizes: FxHashMap::default(),
-            },
-        );
+        self.tabs.insert(position, Tab::new(pane_id, number));
         self.active_tab = position;
         pane_id
     }
@@ -769,6 +748,21 @@ impl Multiplexer {
 }
 
 impl Tab {
+    fn new(id: PaneId, number: usize) -> Self {
+        Self {
+            id,
+            name: number.to_string(),
+            layout: PaneLayout::new(id),
+            resized_layout: None,
+            scrolling_width: 2.0 / 3.0,
+            active_pane: id,
+            mode: LayoutMode::Bsp,
+            floating: FxHashSet::default(),
+            floating_positions: FxHashMap::default(),
+            floating_sizes: FxHashMap::default(),
+        }
+    }
+
     fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
         let ids = self.layout.pane_ids();
         let tiled: Vec<_> = ids

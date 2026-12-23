@@ -52,7 +52,7 @@ impl State {
                 self.process_key(code, KeyState::Released, time, false);
             }
             self.shell_key_repeat = None;
-            self.resize_repeat = None;
+            self.pane_repeat = None;
             self.forwarded_keys.clear();
         }
         let _ = self.display_handle.flush_clients();

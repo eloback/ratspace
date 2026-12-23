@@ -12,52 +12,6 @@ use crate::{
 use super::State;
 
 impl State {
-    pub(super) fn resize_focused(&mut self, action: MultiplexerAction) -> Result<()> {
-        use MultiplexerAction::*;
-        let (axis, delta) = match action {
-            ResizeLeft => (SplitAxis::LeftRight, -2),
-            ResizeRight => (SplitAxis::LeftRight, 2),
-            ResizeUp => (SplitAxis::TopBottom, -1),
-            ResizeDown => (SplitAxis::TopBottom, 1),
-            _ => return Ok(()),
-        };
-        if self.space.visible {
-            let Some(target) = self.space.selected.clone() else {
-                return Ok(());
-            };
-            let Some(item) = self.space.item(&target) else {
-                return Ok(());
-            };
-            let original = (item.width, item.height);
-            let (width, height) = match axis {
-                SplitAxis::LeftRight => {
-                    (item.width.saturating_add_signed(delta).max(8), item.height)
-                }
-                SplitAxis::TopBottom => {
-                    (item.width, item.height.saturating_add_signed(delta).max(4))
-                }
-            };
-            if self.resize_space_item(&target, width, height) {
-                self.sync_space_resize(&target, original, (width, height));
-                self.update_space_placements(true)?;
-                self.request_redraw();
-            }
-        } else {
-            let (cols, rows) = self.terminal_size();
-            let area = Rect::new(0, 0, cols, rows);
-            if self.multiplexer.as_mut().is_some_and(|mux| {
-                let pane = mux.active_pane_id();
-                mux.resize_pane(pane, axis, 1, delta, area)
-                    || mux.resize_pane(pane, axis, -1, delta, area)
-            }) {
-                self.pane_animations.clear();
-                self.resize_terminal()?;
-                self.request_redraw();
-            }
-        }
-        Ok(())
-    }
-
     /// Applies a configured terminal font-size action and resizes pane contents.
     pub(super) fn change_font_size(&mut self, action: MultiplexerAction) -> Result<()> {
         let focused = self.focused_pane_id();
@@ -125,24 +79,11 @@ impl State {
             return Ok(());
         }
         let now = std::time::Instant::now();
-        let resize = self.resize_repeat.as_mut().and_then(|(_, action, next)| {
-            if now >= *next {
-                *next = now
-                    + std::time::Duration::from_secs_f64(
-                        1.0 / f64::from(self.keyboard_repeat_rate.max(1)),
-                    );
-                Some(*action)
-            } else {
-                None
-            }
-        });
-        if let Some(action) = resize {
-            self.resize_focused(action)?;
-        }
+        self.repeat_pane_key(now)?;
         self.animate_bar(now);
         if let Some((started, _)) = self.notice {
             let elapsed = started.elapsed();
-            if !self.resize_mode
+            if self.pane_mode.is_none()
                 && self.leader_pressed_at.is_none()
                 && self.bar_opacities_at(now).0 <= 0.0
             {
@@ -169,7 +110,7 @@ impl State {
                 }
             }
         }
-        let focused = self.focused_pane_id().filter(|_| !self.resize_mode);
+        let focused = self.focused_pane_id().filter(|_| self.pane_mode.is_none());
         if let Some(repeat) = &mut self.shell_key_repeat {
             if Some(repeat.pane) != focused {
                 self.shell_key_repeat = None;

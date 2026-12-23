@@ -298,43 +298,32 @@ impl State {
             }
         }
     }
-    pub(super) fn move_space_selection(
-        &mut self,
-        action: crate::multiplexer::MultiplexerAction,
-    ) -> Result<()> {
-        use crate::multiplexer::MultiplexerAction::*;
-        let (dx, dy) = match action {
-            MoveLeft => (-2.0, 0.0),
-            MoveRight => (2.0, 0.0),
-            MoveUp => (0.0, -1.0),
-            MoveDown => (0.0, 1.0),
-            _ => return Ok(()),
-        };
-        let Some(target) = self.space.selected.clone() else {
-            return Ok(());
-        };
-        let pane = match &target {
+
+    /// Keep a pane's shell and all its app surfaces together during a drag or nudge.
+    pub(super) fn move_space_item(&mut self, target: &Target, (dx, dy): (f64, f64)) -> bool {
+        let pane = match target {
             Target::Terminal(id) => Some(*id),
             Target::App(surface) => self.window_pane_id(surface),
         };
+        let Some(pane) = pane else { return false };
+        let mut changed = false;
         for item in &mut self.space.items {
             let belongs = match &item.target {
-                Target::Terminal(id) => Some(*id) == pane,
+                Target::Terminal(id) => *id == pane,
                 Target::App(surface) => self
                     .window_panes
                     .iter()
-                    .any(|(s, id)| s == surface && Some(*id) == pane),
+                    .any(|(s, id)| s == surface && *id == pane),
             };
             if belongs {
+                let before = (item.x.floor(), item.y.floor());
                 item.x += dx;
                 item.y += dy;
                 item.moved = true;
+                changed |= before != (item.x.floor(), item.y.floor());
             }
         }
-        self.reorder_space_pane(&target);
-        self.update_space_placements(true)?;
-        self.request_redraw();
-        Ok(())
+        changed
     }
 
     pub(super) fn resize_space_item(&mut self, target: &Target, width: u16, height: u16) -> bool {

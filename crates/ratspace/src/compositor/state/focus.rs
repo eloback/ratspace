@@ -14,7 +14,7 @@ use crate::{
     terminal::input,
 };
 
-use super::State;
+use super::{PaneMode, State};
 
 impl State {
     pub(super) fn focused_pane_id(&self) -> Option<PaneId> {
@@ -333,11 +333,11 @@ impl State {
                 }
                 if key_state == KeyState::Released {
                     if state
-                        .resize_repeat
+                        .pane_repeat
                         .as_ref()
-                        .is_some_and(|(key, _, _)| *key == key_code)
+                        .is_some_and(|repeat| repeat.key_code == key_code)
                     {
-                        state.resize_repeat = None;
+                        state.pane_repeat = None;
                     }
                     if state
                         .shell_key_repeat
@@ -391,13 +391,12 @@ impl State {
                         .iter()
                         .filter(|_| state.space.visible)
                         .chain(&state.multiplexer_bindings.keys);
-                    if state.resize_mode {
-                        return compositor_input::resize_mode_action(
-                            binding_key,
-                            event.modifiers,
-                            bindings,
-                            &state.resize_bindings,
-                        );
+                    if let Some(mode) = state.pane_mode {
+                        let modal = match mode {
+                            PaneMode::Move => &state.move_bindings,
+                            PaneMode::Resize => &state.resize_bindings,
+                        };
+                        return mode.action(binding_key, event.modifiers, bindings, modal);
                     }
                     bindings
                         .chain(&state.terminal_bindings)
@@ -414,7 +413,7 @@ impl State {
                         })
                 });
 
-                if (state.resize_mode
+                if (state.pane_mode.is_some()
                     || (state.layer_focus.is_none()
                         && state.space.visible
                         && state.space.focus.is_none()))
@@ -429,22 +428,6 @@ impl State {
                 }
                 if let Some(action) = action {
                     state.shell_key_repeat = None;
-                    if state.resize_mode
-                        && state.keyboard_repeat_rate > 0
-                        && matches!(
-                            action,
-                            MultiplexerAction::ResizeLeft
-                                | MultiplexerAction::ResizeRight
-                                | MultiplexerAction::ResizeUp
-                                | MultiplexerAction::ResizeDown
-                        )
-                    {
-                        state.resize_repeat = Some((
-                            key_code,
-                            action,
-                            std::time::Instant::now() + state.keyboard_repeat_delay,
-                        ));
-                    }
                     binding_action = Some(action);
                     return FilterResult::Intercept(());
                 }
@@ -508,27 +491,23 @@ impl State {
                     self.stop_with_error(error.context("switch space"));
                 }
             }
-            Some(MultiplexerAction::ResizeMode) => {
-                self.resize_mode = true;
-                self.notice = Some((std::time::Instant::now(), "Resize"));
-                let _ = self.redraw_terminal();
-                self.request_redraw();
-            }
-            Some(MultiplexerAction::ExitResize) => {
-                self.resize_mode = false;
-                self.resize_repeat = None;
-                self.notice = None;
-                let _ = self.redraw_terminal();
-                self.request_redraw();
+            Some(MultiplexerAction::ResizeMode) => self.set_pane_mode(Some(PaneMode::Resize)),
+            Some(MultiplexerAction::MoveMode) => self.set_pane_mode(Some(PaneMode::Move)),
+            Some(MultiplexerAction::ExitResize | MultiplexerAction::ExitMove) => {
+                self.set_pane_mode(None);
             }
             Some(
                 action @ (MultiplexerAction::ResizeLeft
                 | MultiplexerAction::ResizeRight
                 | MultiplexerAction::ResizeUp
-                | MultiplexerAction::ResizeDown),
+                | MultiplexerAction::ResizeDown
+                | MultiplexerAction::MoveLeft
+                | MultiplexerAction::MoveRight
+                | MultiplexerAction::MoveUp
+                | MultiplexerAction::MoveDown),
             ) => {
-                if let Err(error) = self.resize_focused(action) {
-                    self.stop_with_error(error.context("resize pane"));
+                if let Err(error) = self.adjust_pane(key_code, action) {
+                    self.stop_with_error(error.context("adjust pane"));
                 }
             }
             Some(
@@ -543,18 +522,6 @@ impl State {
                     && let Err(error) = self.control_space_camera(action)
                 {
                     self.stop_with_error(error.context("move space camera"));
-                }
-            }
-            Some(
-                action @ (MultiplexerAction::MoveLeft
-                | MultiplexerAction::MoveRight
-                | MultiplexerAction::MoveUp
-                | MultiplexerAction::MoveDown),
-            ) => {
-                if self.space.visible
-                    && let Err(error) = self.move_space_selection(action)
-                {
-                    self.stop_with_error(error.context("move space pane"));
                 }
             }
             Some(action) if action.tab_number().is_some() => {

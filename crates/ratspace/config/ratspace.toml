@@ -55,6 +55,7 @@ keys = [
   { key = "0", with = "shift", action = "ResetFontSize" },
   { key = "Space", action = "ToggleSpace" },
   { key = "r", action = "ResizeMode" },
+  { key = "m", action = "MoveMode" },
   { key = "1", action = "Tab1" },
   { key = "2", action = "Tab2" },
   { key = "3", action = "Tab3" },
@@ -83,7 +84,7 @@ keys = [
   { key = "j", with = "shift", action = "MoveDown" },
 ]
 
-# In resize mode these keys also work after you release the leader.
+# In resize and move modes these keys also work after you release the leader.
 [bindings.resize]
 leader = "alt"
 keys = [
@@ -97,6 +98,21 @@ keys = [
   { key = "Right", action = "ResizeRight" },
   { key = "Up", action = "ResizeUp" },
   { key = "Down", action = "ResizeDown" },
+]
+
+[bindings.move]
+leader = "alt"
+keys = [
+  { key = "Escape", action = "ExitMove" },
+  { key = "Enter", action = "ExitMove" },
+  { key = "h", action = "MoveLeft" },
+  { key = "l", action = "MoveRight" },
+  { key = "k", action = "MoveUp" },
+  { key = "j", action = "MoveDown" },
+  { key = "Left", action = "MoveLeft" },
+  { key = "Right", action = "MoveRight" },
+  { key = "Up", action = "MoveUp" },
+  { key = "Down", action = "MoveDown" },
 ]
 
 [compositor.style]

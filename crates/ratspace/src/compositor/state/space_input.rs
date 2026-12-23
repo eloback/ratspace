@@ -370,7 +370,7 @@ impl State {
             if (location.0 - old.0).abs() + (location.1 - old.1).abs() > 1.0 {
                 self.space.last_blank_click = None;
             }
-            let mut changed = false;
+            let changed;
             self.space.drag = Some(match drag {
                 super::space::Drag::Pan { button } => {
                     let before = (self.space.x.floor(), self.space.y.floor());
@@ -383,27 +383,7 @@ impl State {
                     target,
                     changed: was_changed,
                 } => {
-                    let pane = match &target {
-                        super::space::Target::Terminal(id) => Some(*id),
-                        super::space::Target::App(surface) => self.window_pane_id(surface),
-                    };
-                    for item in &mut self.space.items {
-                        let belongs = match &item.target {
-                            super::space::Target::Terminal(id) => Some(*id) == pane,
-                            super::space::Target::App(surface) => self
-                                .window_panes
-                                .iter()
-                                .any(|(s, id)| s == surface && Some(*id) == pane),
-                        };
-                        if !belongs {
-                            continue;
-                        }
-                        let before = (item.x.floor(), item.y.floor());
-                        item.x += delta.0;
-                        item.y += delta.1;
-                        item.moved = true;
-                        changed |= before != (item.x.floor(), item.y.floor());
-                    }
+                    changed = self.move_space_item(&target, delta);
                     super::space::Drag::Item {
                         target,
                         changed: was_changed || changed,

@@ -38,6 +38,7 @@ use crate::{
     multiplexer::{Multiplexer, PaneId},
 };
 
+use super::input::PaneMode;
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
 
 mod api;
@@ -50,6 +51,7 @@ mod host_keyboard;
 mod layer_shell;
 mod overlay_input;
 mod pane_geometry;
+mod pane_mode;
 mod panes;
 mod pointer;
 pub(super) mod space;
@@ -167,12 +169,9 @@ pub(crate) struct State {
     multiplexer_bindings: compositor_input::ModeBindings,
     space_bindings: compositor_input::ModeBindings,
     resize_bindings: compositor_input::ModeBindings,
-    resize_mode: bool,
-    resize_repeat: Option<(
-        smithay::backend::input::Keycode,
-        crate::multiplexer::MultiplexerAction,
-        Instant,
-    )>,
+    move_bindings: compositor_input::ModeBindings,
+    pane_mode: Option<PaneMode>,
+    pane_repeat: Option<pane_mode::PaneKeyRepeat>,
     leader_pressed_at: Option<Instant>,
     bar_key: Option<(smithay::backend::input::Keycode, KeyModifiers)>,
     bar_animation: bar::BarAnimation,
@@ -205,9 +204,13 @@ fn notice_opacity(start: Instant) -> f32 {
         .clamp(0.0, 1.0)
 }
 
-fn notice_overlay_opacity(start: Instant, now: Instant, resizing: bool, tabs: f32) -> f32 {
+fn notice_overlay_opacity(start: Instant, now: Instant, persistent: bool, tabs: f32) -> f32 {
     let fade_in = (now.saturating_duration_since(start).as_secs_f32() / 0.16).min(1.0);
-    if resizing { fade_in } else { tabs.min(fade_in) }
+    if persistent {
+        fade_in
+    } else {
+        tabs.min(fade_in)
+    }
 }
 
 /// Timing and translated key for repeating shell input.
@@ -283,8 +286,14 @@ impl State {
             .context("load space key bindings")?;
         let resize_bindings = compositor_input::ModeBindings::resolve(&bindings.resize)
             .context("load resize key bindings")?;
+        let move_bindings = compositor_input::ModeBindings::resolve(&bindings.movement)
+            .context("load move key bindings")?;
         anyhow::ensure!(
-            !resize_bindings.keys.iter().any(|b| b.component.is_some()),
+            !resize_bindings
+                .keys
+                .iter()
+                .chain(&move_bindings.keys)
+                .any(|b| b.component.is_some()),
             "component shortcuts belong in multiplexer or space bindings"
         );
         let pane_style = PaneStyle::new(&config.compositor.style)?;
@@ -452,8 +461,9 @@ impl State {
             multiplexer_bindings,
             space_bindings,
             resize_bindings,
-            resize_mode: false,
-            resize_repeat: None,
+            move_bindings,
+            pane_mode: None,
+            pane_repeat: None,
             leader_pressed_at: None,
             bar_key: None,
             bar_animation: bar::BarAnimation::default(),
@@ -672,11 +682,11 @@ impl State {
     fn return_to_splash(&mut self) -> Result<()> {
         self.set_app_focus(None);
         self.shell_key_repeat = None;
-        self.resize_mode = false;
+        self.pane_mode = None;
         self.notice = None;
         self.leader_pressed_at = None;
         self.bar_key = None;
-        self.resize_repeat = None;
+        self.pane_repeat = None;
         self.tab_transition = None;
         self.pane_animations.clear();
         self.pending_pane_geometry = None;
@@ -788,8 +798,12 @@ impl State {
         let (started, _) = self.notice?;
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
         let now = Instant::now();
-        let opacity =
-            notice_overlay_opacity(started, now, self.resize_mode, self.bar_opacities_at(now).0);
+        let opacity = notice_overlay_opacity(
+            started,
+            now,
+            self.pane_mode.is_some(),
+            self.bar_opacities_at(now).0,
+        );
         (size.0 > 0 && opacity > 0.0).then_some((buffer, size, offset, opacity))
     }
 
