@@ -61,6 +61,16 @@ impl State {
             InputEvent::PointerButton { event } => {
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
                 let time = Event::time(&event) as u32;
+                if self.space.drag.is_none()
+                    && self.space.pointer_to_app.is_empty()
+                    && self.link_button(
+                        location,
+                        event.button() == Some(MouseButton::Left),
+                        event.state() == ButtonState::Pressed,
+                    )
+                {
+                    return None;
+                }
                 if event.state() == ButtonState::Released {
                     let ends_drag = match &self.space.drag {
                         Some(super::space::Drag::Pan { button }) => *button == event.button_code(),
@@ -347,6 +357,12 @@ impl State {
     fn space_motion(&mut self, location: (f64, f64), time: u32) {
         let old = self.pointer_location.unwrap_or(location);
         self.set_pointer_location(location);
+        if self.space.drag.is_none()
+            && self.space.pointer_to_app.is_empty()
+            && self.link_motion(location)
+        {
+            return;
+        }
         if let Some(drag) = self.space.drag.take() {
             let before = self.space_point(old);
             let after = self.space_point(location);

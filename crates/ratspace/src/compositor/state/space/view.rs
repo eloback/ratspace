@@ -14,6 +14,8 @@ impl State {
         self.resize_drag = None;
         self.tab_transition = None;
         self.space.drag = None;
+        self.space.handle = None;
+        self.space.wire = None;
         self.space.exits.clear();
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;

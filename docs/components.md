@@ -14,9 +14,13 @@ program keeps running. You can focus, resize, move and close either pane
 independently in the multiplexer and Space.
 
 In Space, a connector points into the component. In the multiplexer, the
-arrow sits where the two borders meet. Closing the source also closes its
-pane-scoped components, including nested previews. Workspace components
-stay open and lose their source link. Closing an entire tab closes all its
+arrow sits where the two borders meet. In Space, hover near the middle of
+any edge. Drag **⊕** onto a component, or click it and then click the component.
+Repeat to remove the link. **Esc** cancels. Links cannot form cycles.
+
+Pane-scoped components stay open until their last source closes. To remove
+the last link manually, first switch to workspace scope or add another source.
+Workspace components survive even when all sources close. Closing an entire tab closes all its
 panes, including workspace components in that tab.
 
 ## Built-in components
@@ -198,11 +202,23 @@ component's in-memory state. A failed build leaves the current pane running.
   `component new` if it moved. Share that dependency path with collaborators
   or distribute a prebuilt binary.
 
-### Read the source pane
+### Connect panes and share data
 
-Use `Scope::current().snapshot()?` in a component to get a JSON workspace
-snapshot. By default the compositor sends only the source pane, its graphical
-apps and its tab. Switching focus leaves the source unchanged.
+```sh
+ratspace component connect pane-2 pane-3
+ratspace component inputs pane-3
+ratspace component disconnect pane-2 pane-3
+```
+
+Use `workspace::inputs()?` to read every connected source in order, including
+its current directory, component name and latest JSON value. A component can
+call `workspace::publish(&value)?` to replace its output (up to 8 KiB) and
+notify consumers. Read on changes or in `tick`, outside the drawing loop.
+For example, Explorer publishes `{"file":"/path/to/README.md"}` or
+`{"file":null}`. Connect it to Preview to follow the selected file live.
+
+Use `Scope::current().snapshot()?` to get all linked panes, their graphical
+apps and tabs. Focus changes leave the links unchanged.
 Use `--scope workspace` with `component run` to start with all panes.
 When changing views at runtime, call `Scope::Workspace.activate()?` or
 `Scope::Pane.activate()?` before updating the local scope. This tells the

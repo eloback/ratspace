@@ -259,7 +259,7 @@ pub(super) fn draw_space(
         };
         let Some(pane) = mux.pane(id) else { continue };
         for &source in &pane.sources {
-            if hidden.contains(&id) || hidden.contains(&source) || mux.pane(source).is_none() {
+            if hidden.contains(&id) || mux.pane(source).is_none() {
                 continue;
             }
             let Some(parent) = space.item(&Target::Terminal(source)) else {
@@ -279,6 +279,35 @@ pub(super) fn draw_space(
         }
     }
     ports
+}
+
+pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color) {
+    let local = |(x, y): (i64, i64)| (x - space.x.floor() as i64, y - space.y.floor() as i64);
+    let dot = |cells: &mut Buffer, (x, y), symbol| {
+        if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y))
+            && let Some(cell) = cells.cell_mut((x, y))
+        {
+            cell.set_symbol(symbol).set_fg(color);
+        }
+    };
+    if let Some(wire) = space.wire {
+        let start = local(wire.from.point);
+        let end = local(wire.to);
+        let (mut a, mut b) = (start, end);
+        let vertical = a.0.abs_diff(b.0) < a.1.abs_diff(b.1) * 2;
+        if vertical {
+            a = (a.1, a.0);
+            b = (b.1, b.0);
+        }
+        if a.0 > b.0 {
+            std::mem::swap(&mut a, &mut b)
+        }
+        draw_step(cells, color, vertical, a, b);
+        dot(cells, start, "●");
+        dot(cells, end, if wire.target.is_some() { "⊕" } else { "○" });
+    } else if let Some(handle) = space.handle {
+        dot(cells, local(handle.point), "⊕");
+    }
 }
 
 pub(super) fn join_tiled(

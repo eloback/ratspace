@@ -86,6 +86,14 @@ impl State {
     }
 
     pub(super) fn forget_pane(&mut self, id: PaneId) -> Result<()> {
+        self.space.handle = None;
+        if self
+            .space
+            .wire
+            .is_some_and(|wire| wire.from.pane == id || wire.target == Some(id))
+        {
+            self.space.wire = None;
+        }
         use ratspace_component::workspace::Scope;
         let children: Vec<_> = self
             .multiplexer

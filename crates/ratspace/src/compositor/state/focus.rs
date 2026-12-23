@@ -290,6 +290,13 @@ impl State {
                     }
                     state.request_redraw();
                 }
+                if key_state == KeyState::Pressed
+                    && sym.modified_sym() == smithay::input::keyboard::Keysym::Escape
+                    && state.cancel_link()
+                {
+                    state.suppressed_keys.insert(key_code);
+                    return FilterResult::Intercept(());
+                }
                 if bar_key_pressed {
                     state.suppressed_keys.insert(key_code);
                     state.shell_key_repeat = None;

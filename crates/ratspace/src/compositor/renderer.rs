@@ -678,6 +678,7 @@ impl TerminalRenderer {
                 }
             }
         }
+        connectors::draw_wire(&mut self.cells, space, self.ui.active);
         let rows: Vec<_> = (0..area.height).collect();
         self.palette.resolve_rows(&mut self.cells, &rows);
         self.renderer.draw(&self.cells, &rows, cursor)

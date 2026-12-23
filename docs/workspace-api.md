@@ -129,10 +129,11 @@ from closed panes. Poll `cost.list` for updates.
 
 Component panes participate in the same list, focus, status and event APIs as
 shell panes. Their `component` field identifies the configured executable or
-built-in name. Their `source_pane` field records the pane that launched them
-and becomes null when a workspace component detaches. The `scope` field
-controls lifetime. Pane components close with the source, workspace ones
-stay open. These fields are null for shells.
+built-in name. The ordered `source_panes` list contains the live links.
+`source_pane` is the first source or null. A pane-scoped component closes
+when its last source closes. Workspace components survive without sources.
+Connect and disconnect take a source ID or label and a destination component
+ID. Cycles and removal of the final pane-scoped input are rejected.
 `component_ready` indicates a frame is available at the current pane size.
 
 `component.open` accepts a built-in name from `component.list` or an
@@ -267,6 +268,10 @@ Retry once the interaction ends.
 | `component.list` | none | Built-in names and descriptions |
 | `component.open` | `component`, optional `id`, `scope`, `file` | Launch or reload a native pane |
 | `component.scope` | component pane `id`, `scope` | Notify the compositor of a scope change |
+| `component.connect` / `component.disconnect` | component `id`, `source` | Add or remove one input |
+| `component.inputs` | component `id` | Linked panes with cwd and latest published data |
+| `component.publish` | component `id`, JSON `data` | Replace output up to 8 KiB |
+| `component.snapshot` | component `id` | Workspace filtered to linked panes |
 | `component.get` | `id`, optional `text` | Component metadata, readiness and optional rendered text |
 | `pane.status` | pane `id`, `status` object | Returns whether the stored records changed |
 | `events.subscribe` | none | Initial snapshot, followed by notifications |
