@@ -76,6 +76,10 @@ pub(crate) enum MultiplexerAction {
     DecreaseFontSize,
     /// Restore the configured terminal font size.
     ResetFontSize,
+    /// Adjust text in a single pane without changing its layout or the Space camera.
+    IncreasePaneFontSize,
+    DecreasePaneFontSize,
+    ResetPaneFontSize,
     /// Create another multiplexer tab.
     NewTab,
     /// Select the next multiplexer tab.
@@ -258,6 +262,10 @@ impl Multiplexer {
             .iter()
             .enumerate()
             .filter_map(|(index, pane)| Some((PaneId(index), pane.as_ref()?)))
+    }
+
+    pub(crate) fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
+        self.panes.iter_mut().flatten()
     }
 
     pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {

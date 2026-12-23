@@ -1,7 +1,11 @@
 //! Pane arrangement and transitions between layouts.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use ratatui::layout::Rect;
+use smithay::backend::renderer::{
+    element::{Kind, memory::MemoryRenderBufferRenderElement},
+    gles::GlesRenderer,
+};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::{PaneTransition, State};
@@ -83,6 +87,8 @@ impl State {
                     started: std::time::Instant::now(),
                     direction: 1,
                     pixels: renderer.snapshot(),
+                    font_layers: renderer.font_layers().to_vec(),
+                    cell_pixels: renderer.cell_pixel_size(),
                     source_size: self.terminal_source_size(),
                     windows: self
                         .window_panes
@@ -128,6 +134,66 @@ impl State {
             animation.started.elapsed().as_secs_f64() / super::TAB_SWITCH_DURATION.as_secs_f64();
         let (outgoing, incoming) = tab_offsets(self.output_size.0, animation.direction, progress);
         Some((&animation.pixels, animation.source_size, outgoing, incoming))
+    }
+
+    /// Project local grids through the same transform as the shared desktop image.
+    pub(crate) fn render_font_layers(
+        &self,
+        renderer: &mut GlesRenderer,
+        offset: i32,
+        previous: bool,
+    ) -> Result<Vec<MemoryRenderBufferRenderElement<GlesRenderer>>> {
+        let Some(grid) = &self.terminal_renderer else {
+            return Ok(Vec::new());
+        };
+        let (layers, cell, source) = if previous && let Some(tab) = &self.tab_transition {
+            (tab.font_layers.as_slice(), tab.cell_pixels, tab.source_size)
+        } else {
+            (
+                grid.font_layers(),
+                grid.cell_pixel_size(),
+                self.terminal_source_size(),
+            )
+        };
+        if layers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let output = self.output.as_ref().context("output unavailable")?;
+        let size = self
+            .output_geometry_size(output)
+            .context("output not mapped")?;
+        let scale = output.current_scale().fractional_scale();
+        let x =
+            |n: i32| (f64::from(n) * cell.0 as f64 * f64::from(size.w) / source.0).round() as i32;
+        let y =
+            |n: i32| (f64::from(n) * cell.1 as f64 * f64::from(size.h) / source.1).round() as i32;
+        let mut elements = Vec::with_capacity(layers.len());
+        for layer in layers {
+            let rect = layer.bounds;
+            let left = x(rect.loc.x);
+            let top = y(rect.loc.y);
+            let width = x(rect.loc.x + rect.size.w) - left;
+            let height = y(rect.loc.y + rect.size.h) - top;
+            if width <= 0 || height <= 0 {
+                continue;
+            }
+            elements.push(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (
+                        f64::from(left) * scale + f64::from(offset),
+                        f64::from(top) * scale,
+                    ),
+                    &layer.pixels,
+                    None,
+                    Some(layer.source),
+                    Some((width, height).into()),
+                    Kind::Unspecified,
+                )
+                .context("upload pane text")?,
+            );
+        }
+        Ok(elements)
     }
 
     /// Advances pane animation frames and redraws while a transition is active.

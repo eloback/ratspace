@@ -1,4 +1,6 @@
 mod connectors;
+mod pane_fonts;
+pub(super) use pane_fonts::FontLayer;
 
 use anyhow::{Context, Result, bail};
 use fux_vt::{Mode, Screen};
@@ -6,16 +8,17 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect, widgets::Widget};
 use ratatui_smithay::RatatuiSmithay;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
+use smithay::utils::Rectangle;
 
 use crate::{
     config::{BarConfig, FontConfig, StatusColors, ThemeConfig, UiThemeConfig},
-    multiplexer::{Multiplexer, Pane, PaneId},
+    multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId},
     terminal::{buffer::Buffer, status::State as ProgramState},
 };
 
 use super::{palette::Palette, pane_style::PaneStyle, state::space::Space};
 
-pub(super) const FONT_SIZE_STEP: f32 = 1.0;
+const FONT_SIZE_STEP: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 8.0;
 const MAX_FONT_SIZE: f32 = 72.0;
 
@@ -360,6 +363,7 @@ impl UiPalette {
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
+    pane_fonts: pane_fonts::PaneFonts,
     tab_renderer: RatatuiSmithay,
     splash_renderer: Option<RatatuiSmithay>,
     font_family: String,
@@ -509,6 +513,7 @@ impl TerminalRenderer {
         hidden: &[PaneId],
     ) -> Result<()> {
         use super::state::space::Target;
+        self.pane_fonts.begin();
         let area = Self::area(&self.renderer);
         self.cells.reset();
         let [r, g, b] = self.ui.space_background;
@@ -580,6 +585,10 @@ impl TerminalRenderer {
                 continue;
             }
             let focused = space.focus.as_ref() == Some(&item.target);
+            self.pane_fonts.cover(Rectangle::new(
+                (x, y).into(),
+                (i32::from(width), i32::from(height)).into(),
+            ));
             let selected = space.selected.as_ref() == Some(&item.target);
             let header = if focused {
                 Style::default().fg(self.ui.text).bg(self.ui.active)
@@ -654,6 +663,20 @@ impl TerminalRenderer {
                         .set_string((end - width) as u16, y as u16, label, header.fg(color));
                 }
             }
+            let scale = pane.font_scale * space.text_scale();
+            if scale != 1.0 {
+                self.draw_scaled_pane(
+                    *id,
+                    pane,
+                    Rectangle::new(
+                        (x + i32::from(inset_x), y + i32::from(inset_y)).into(),
+                        (i32::from(content_width), i32::from(content_height)).into(),
+                    ),
+                    focused,
+                    scale,
+                )?;
+                continue;
+            }
             let Some(terminal) = pane.terminal() else {
                 draw_component(
                     pane,
@@ -726,6 +749,7 @@ impl TerminalRenderer {
 
         Ok(Self {
             renderer,
+            pane_fonts: Default::default(),
             tab_renderer,
             splash_renderer: None,
             font_family: font.family.clone(),
@@ -748,9 +772,18 @@ impl TerminalRenderer {
         })
     }
 
-    /// Changes the terminal font size within its supported range.
-    pub(super) fn adjust_font_size(&mut self, amount: f32) -> Result<bool> {
-        self.set_font_size(self.font_size + amount)
+    pub(super) fn next_font_size(&self, base: f32, action: MultiplexerAction) -> f32 {
+        match action {
+            MultiplexerAction::IncreaseFontSize | MultiplexerAction::IncreasePaneFontSize => {
+                base + FONT_SIZE_STEP
+            }
+            MultiplexerAction::DecreaseFontSize | MultiplexerAction::DecreasePaneFontSize => {
+                base - FONT_SIZE_STEP
+            }
+            MultiplexerAction::ResetFontSize => self.default_font_size,
+            _ => base,
+        }
+        .clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
     }
 
     /// Zoom the space further out than the normal terminal font limit.
@@ -760,11 +793,6 @@ impl TerminalRenderer {
 
     pub(super) fn set_space_font_size(&mut self, size: f32) -> Result<bool> {
         self.set_font_size_with_minimum(size, 3.0)
-    }
-
-    /// Restores the font size loaded from configuration.
-    pub(super) fn reset_font_size(&mut self) -> Result<bool> {
-        self.set_font_size(self.default_font_size)
     }
 
     pub(super) fn set_font_size(&mut self, size: f32) -> Result<bool> {
@@ -816,12 +844,11 @@ impl TerminalRenderer {
             .set_bottom_margin_color(self.palette.background_rgb());
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
-        for (_, screen, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
-        {
-            let content_area = self.pane_style.inner_area(*pane_area);
-            draw_pane(screen, content_area, &mut self.cells);
+        self.pane_fonts.begin();
+        for (pane_id, screen, pane_area) in panes.iter().filter(|(pane_id, _, _)| {
+            !floating_panes.contains(pane_id) && !hidden_panes.contains(pane_id)
+        }) {
+            self.draw_grid_pane(*pane_id, screen, *pane_area, cursor_pane)?;
         }
 
         let changed_rows: Vec<_> = (0..area.height).collect();
@@ -841,12 +868,11 @@ impl TerminalRenderer {
             floating_panes,
             hidden_panes,
         );
-        for (pane_id, screen, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| floating_panes.contains(pane_id))
-        {
+        for (pane_id, screen, pane_area) in panes.iter().filter(|(pane_id, _, _)| {
+            floating_panes.contains(pane_id) && !hidden_panes.contains(pane_id)
+        }) {
             let content_area = self.pane_style.inner_area(*pane_area);
-            draw_pane(screen, content_area, &mut self.cells);
+            self.draw_grid_pane(*pane_id, screen, *pane_area, cursor_pane)?;
             let visible_rows: Vec<_> = (content_area.y
                 ..content_area.y.saturating_add(content_area.height))
                 .filter(|row| *row < area.height)
@@ -876,7 +902,7 @@ impl TerminalRenderer {
         let cursor = cursor_pane.and_then(|active| {
             panes
                 .iter()
-                .find(|(id, _, _)| *id == active)
+                .find(|(id, pane, _)| *id == active && pane.font_scale == 1.0)
                 .and_then(|(_, pane, pane_area)| {
                     let screen = pane.terminal()?;
                     (screen.scroll_offset() == 0)

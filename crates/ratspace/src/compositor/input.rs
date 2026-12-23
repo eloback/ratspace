@@ -325,6 +325,35 @@ mod tests {
     }
 
     #[test]
+    fn pane_fonts_workspace_fonts_and_camera_have_distinct_shortcuts() {
+        use MultiplexerAction::*;
+        let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
+        let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
+        let space = ModeBindings::resolve(&config.bindings.space).unwrap();
+        for (key, local, all, camera) in [
+            ('=', IncreasePaneFontSize, IncreaseFontSize, ZoomIn),
+            ('-', DecreasePaneFontSize, DecreaseFontSize, ZoomOut),
+            ('0', ResetPaneFontSize, ResetFontSize, ResetView),
+        ] {
+            let actions = |extra| {
+                space
+                    .keys
+                    .iter()
+                    .chain(&mux.keys)
+                    .filter(|binding| {
+                        binding.key == KeyCode::Char(key)
+                            && binding.modifiers == (KeyModifiers::ALT | extra)
+                    })
+                    .map(|binding| binding.action)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(actions(KeyModifiers::NONE), [local]);
+            assert_eq!(actions(KeyModifiers::SHIFT), [all]);
+            assert_eq!(actions(KeyModifiers::CONTROL), [camera]);
+        }
+    }
+
+    #[test]
     fn default_binding_lists_resolve_without_duplicates() {
         let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
         let bindings = config.bindings;

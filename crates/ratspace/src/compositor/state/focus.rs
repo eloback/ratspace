@@ -687,7 +687,10 @@ impl State {
             Some(
                 action @ (MultiplexerAction::IncreaseFontSize
                 | MultiplexerAction::DecreaseFontSize
-                | MultiplexerAction::ResetFontSize),
+                | MultiplexerAction::ResetFontSize
+                | MultiplexerAction::IncreasePaneFontSize
+                | MultiplexerAction::DecreasePaneFontSize
+                | MultiplexerAction::ResetPaneFontSize),
             ) => {
                 if let Err(error) = self.change_font_size(action) {
                     self.stop_with_error(error.context("change terminal font size"));

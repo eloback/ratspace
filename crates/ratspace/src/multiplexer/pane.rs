@@ -12,6 +12,8 @@ use crate::terminal::{
 
 /// A layout leaf owns either a shell session or a native component.
 pub(crate) struct Pane {
+    /// Text scale relative to the workspace grid, independent of the Space camera.
+    pub font_scale: f32,
     pub label: Option<String>,
     pub command: Option<String>,
     pub sources: Vec<PaneId>,
@@ -56,6 +58,7 @@ impl Pane {
         spec: Option<&crate::terminal::pty::CommandSpec>,
     ) -> Result<Self> {
         Ok(Self {
+            font_scale: 1.0,
             label: spec.and_then(|s| s.label.clone()),
             sources: vec![],
             output: serde_json::Value::Null,
@@ -86,6 +89,7 @@ impl Pane {
     ) -> Result<Self> {
         let component = Component::spawn(launch, cwd, display, env, id, source)?;
         Ok(Self {
+            font_scale: 1.0,
             label: None,
             command: None,
             sources: source.into_iter().collect(),
@@ -240,6 +244,15 @@ impl Pane {
         }
     }
 
+    /// Fit the pane's own grid inside its allocated workspace cells.
+    pub(crate) fn fit(&mut self, width: u16, height: u16, global_scale: f32) -> Result<()> {
+        let (cols, rows) = grid_size(width, height, self.font_scale * global_scale);
+        if self.size() != (cols, rows) {
+            self.resize(cols, rows)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
         match &mut self.content {
             Content::Shell { terminal, pty, .. } => {
@@ -272,5 +285,23 @@ impl Pane {
             Content::Shell { pty, .. } => pty.close(),
             Content::Component(c) => thread::spawn(move || drop(c)),
         }
+    }
+}
+
+fn grid_size(width: u16, height: u16, scale: f32) -> (u16, u16) {
+    let cells = |n| (f32::from(n) / scale).round().max(1.0) as u16;
+    (cells(width), cells(height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pane_grid_fits_its_allocation_and_never_becomes_empty() {
+        assert_eq!(grid_size(80, 24, 1.0), (80, 24));
+        assert_eq!(grid_size(80, 24, 1.25), (64, 19));
+        assert_eq!(grid_size(80, 24, 0.5), (160, 48));
+        assert_eq!(grid_size(1, 0, 3.0), (1, 1));
     }
 }

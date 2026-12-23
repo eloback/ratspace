@@ -128,6 +128,8 @@ pub(in crate::compositor) struct Space {
     saved_camera: Option<((f64, f64), f32)>,
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,
+    /// The world grid stays fixed even when changing all fonts in Space.
+    entry_font_size: f32,
     pub(in crate::compositor) exit_focus: Option<Target>,
     pub(in crate::compositor) layout_size: (u16, u16),
     pub(in crate::compositor) x: f64,
@@ -148,6 +150,14 @@ pub(in crate::compositor) struct Space {
 }
 
 impl Space {
+    pub(in crate::compositor) fn text_scale(&self) -> f32 {
+        if self.visible && self.entry_font_size > 0.0 {
+            self.mux_font_size / self.entry_font_size
+        } else {
+            1.0
+        }
+    }
+
     pub(super) fn resizing_app(&self) -> Option<&WlSurface> {
         match &self.drag {
             Some(Drag::Resize {

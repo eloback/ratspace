@@ -9,7 +9,6 @@ use crate::{
     terminal::pty::OutputPoll,
 };
 
-use super::super::renderer::FONT_SIZE_STEP;
 use super::State;
 
 impl State {
@@ -61,16 +60,57 @@ impl State {
 
     /// Applies a configured terminal font-size action and resizes pane contents.
     pub(super) fn change_font_size(&mut self, action: MultiplexerAction) -> Result<()> {
+        let focused = self.focused_pane_id();
         let renderer = self
             .terminal_renderer
             .as_mut()
             .context("terminal renderer not initialized")?;
-        let changed = match action {
-            MultiplexerAction::IncreaseFontSize => renderer.adjust_font_size(FONT_SIZE_STEP)?,
-            MultiplexerAction::DecreaseFontSize => renderer.adjust_font_size(-FONT_SIZE_STEP)?,
-            MultiplexerAction::ResetFontSize => renderer.reset_font_size()?,
-            _ => return Ok(()),
+        let base = if self.space.visible {
+            self.space.mux_font_size
+        } else {
+            renderer.font_size()
         };
+        let Some(mux) = self.multiplexer.as_mut() else {
+            return Ok(());
+        };
+        let local = matches!(
+            action,
+            MultiplexerAction::IncreasePaneFontSize
+                | MultiplexerAction::DecreasePaneFontSize
+                | MultiplexerAction::ResetPaneFontSize
+        );
+        let next = if local {
+            base
+        } else {
+            renderer.next_font_size(base, action)
+        };
+        let adjust = |pane: &mut Pane| {
+            let size = renderer.next_font_size(base * pane.font_scale, action);
+            let scale =
+                if action == MultiplexerAction::ResetPaneFontSize || (size - next).abs() < 0.001 {
+                    1.0
+                } else {
+                    size / next
+                };
+            let changed = pane.font_scale != scale;
+            pane.font_scale = scale;
+            changed
+        };
+        let mut changed = next != base;
+        if local {
+            if let Some(pane) = focused.and_then(|id| mux.pane_mut(id)) {
+                changed = adjust(pane);
+            }
+        } else {
+            for pane in mux.panes_mut() {
+                changed |= adjust(pane);
+            }
+            if self.space.visible {
+                self.space.mux_font_size = next;
+            } else {
+                renderer.set_font_size(next)?;
+            }
+        }
         if changed {
             self.resize_terminal()?;
             self.request_redraw();
@@ -365,7 +405,7 @@ impl State {
                 .as_mut()
                 .and_then(|multiplexer| multiplexer.pane_mut(pane_id))
             {
-                pane.resize(content_area.width, content_area.height)?;
+                pane.fit(content_area.width, content_area.height, 1.0)?;
             }
         }
         self.update_window_placements();

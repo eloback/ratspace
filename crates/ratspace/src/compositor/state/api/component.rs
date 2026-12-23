@@ -164,6 +164,7 @@ impl State {
                 source,
             )?;
             next.sources.clone_from(&pane.sources);
+            next.font_scale = pane.font_scale;
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
             let current = self

@@ -99,6 +99,7 @@ impl State {
                 .context("renderer unavailable")?
                 .font_size();
             self.space.mux_font_size = font;
+            self.space.entry_font_size = font;
             let view_bounds = active_bounds.unwrap_or(bounds);
             let (mut center, size) = if fit_tab {
                 (

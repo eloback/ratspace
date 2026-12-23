@@ -388,6 +388,12 @@ impl WinitOutput {
                     Relocate::Relative,
                 ))
             }));
+            elements.extend(
+                state
+                    .render_font_layers(renderer, incoming_offset, false)?
+                    .into_iter()
+                    .map(OutputElement::Terminal),
+            );
             elements.extend(terminal_element);
             if let Some((pixels, source_size, offset, _)) = transition {
                 let logical_size = state
@@ -420,6 +426,12 @@ impl WinitOutput {
                         ))
                     });
                 elements.extend(old_windows);
+                elements.extend(
+                    state
+                        .render_font_layers(renderer, offset, true)?
+                        .into_iter()
+                        .map(OutputElement::Terminal),
+                );
                 elements.push(old_terminal);
             }
             elements.extend(

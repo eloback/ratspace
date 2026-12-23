@@ -49,51 +49,62 @@ impl State {
             let (inset_x, inset_y, content_width, content_height) =
                 self.pane_style.space_content(width, height);
             let (px, py) = self.space_point(location);
-            let col = px.floor() - x.floor() - f64::from(inset_x);
-            let row = py.floor() - y.floor() - f64::from(inset_y);
-            if self.selecting.is_some() {
-                return Some((
-                    id,
-                    (row as u16).min(content_height.saturating_sub(1)),
-                    (col as u16).min(content_width.saturating_sub(1)),
-                ));
-            }
-            if col < 0.0
-                || row < 0.0
-                || col >= f64::from(content_width)
-                || row >= f64::from(content_height)
-            {
-                return None;
-            }
-            return Some((id, row as u16, col as u16));
+            return self.pane_cell(
+                id,
+                (
+                    px - x.floor() - f64::from(inset_x),
+                    py - y.floor() - f64::from(inset_y),
+                ),
+                (content_width, content_height),
+            );
         }
-        let output = self.output.as_ref()?;
-        let size = self.desktop.output_geometry(output)?.size;
+        let size = self.desktop.output_geometry(self.output.as_ref()?)?.size;
         if size.w <= 0 || size.h <= 0 {
             return None;
         }
         let (cols, rows) = self.terminal_size();
-        let col = (location.0 / f64::from(size.w) * f64::from(cols)).floor() as u16;
-        let row = (location.1 / f64::from(size.h) * f64::from(rows)).floor() as u16;
+        let col = location.0 / f64::from(size.w) * f64::from(cols);
+        let row = location.1 / f64::from(size.h) * f64::from(rows);
         self.pane_arrangement()
             .into_iter()
             .rev()
             .find_map(|(id, area)| {
                 let area = self.pane_style.inner_area(area);
-                if let Some(drag) = self.selecting {
-                    return (drag.id == id).then(|| {
-                        (
-                            id,
-                            row.saturating_sub(area.y)
-                                .min(area.height.saturating_sub(1)),
-                            col.saturating_sub(area.x).min(area.width.saturating_sub(1)),
-                        )
-                    });
-                }
-                (col >= area.x && row >= area.y && col < area.right() && row < area.bottom())
-                    .then_some((id, row.saturating_sub(area.y), col.saturating_sub(area.x)))
+                self.pane_cell(
+                    id,
+                    (col - f64::from(area.x), row - f64::from(area.y)),
+                    (area.width, area.height),
+                )
             })
     }
+
+    fn pane_cell(
+        &self,
+        id: PaneId,
+        (x, y): (f64, f64),
+        (width, height): (u16, u16),
+    ) -> Option<(PaneId, u16, u16)> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        if let Some(drag) = self.selecting {
+            if drag.id != id {
+                return None;
+            }
+        } else if x < 0.0 || y < 0.0 || x >= f64::from(width) || y >= f64::from(height) {
+            return None;
+        }
+        let pane = self.multiplexer.as_ref()?.pane(id)?;
+        let (cols, rows) = if pane.font_scale * self.space.text_scale() == 1.0 {
+            (width, height)
+        } else {
+            pane.size()
+        };
+        let col = local_cell(x, width, cols);
+        let row = local_cell(y, height, rows);
+        Some((id, row, col))
+    }
+
     fn terminal_mouse_event(
         &mut self,
         id: PaneId,
@@ -263,5 +274,23 @@ impl State {
             self.request_redraw();
         }
         true
+    }
+}
+
+/// Keep the fractional position until after mapping to the pane's text grid.
+fn local_cell(position: f64, extent: u16, cells: u16) -> u16 {
+    ((position * f64::from(cells) / f64::from(extent)) as u16).min(cells.saturating_sub(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_tracks_local_text_and_clamps_selection_at_both_edges() {
+        assert_eq!(local_cell(0.75, 40, 80), 1);
+        assert_eq!(local_cell(20.5, 40, 20), 10);
+        assert_eq!(local_cell(-1.0, 40, 20), 0);
+        assert_eq!(local_cell(41.0, 40, 20), 19);
     }
 }
