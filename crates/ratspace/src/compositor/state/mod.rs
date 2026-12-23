@@ -252,6 +252,7 @@ struct TabTransition {
 }
 
 struct Splash {
+    idle: bool,
     started: Instant,
     last_frame: Instant,
     logo_step: u8,
@@ -518,7 +519,7 @@ impl State {
             renderer.resize(self.output_size.0, self.output_size.1);
             if let Some(splash) = &self.splash {
                 renderer.start_splash(self.output_size.0, self.output_size.1)?;
-                renderer.draw_splash(splash.logo_step, splash.star_tick)?;
+                renderer.draw_splash(splash.logo_step, splash.star_tick, splash.idle)?;
             }
             self.resize_terminal()?;
         }
@@ -649,6 +650,10 @@ impl State {
             .start_splash(self.output_size.0, self.output_size.1)?;
         let now = Instant::now();
         self.splash = Some(Splash {
+            idle: self
+                .multiplexer
+                .as_ref()
+                .is_some_and(Multiplexer::all_panes_closed),
             started: now,
             last_frame: now,
             logo_step: 0,
@@ -656,6 +661,31 @@ impl State {
         });
         self.request_redraw();
         Ok(())
+    }
+
+    fn idle(&self) -> bool {
+        self.splash.as_ref().is_some_and(|s| s.idle)
+    }
+
+    fn return_to_splash(&mut self) -> Result<()> {
+        self.set_app_focus(None);
+        self.shell_key_repeat = None;
+        self.resize_mode = false;
+        self.notice = None;
+        self.leader_pressed_at = None;
+        self.bar_key = None;
+        self.resize_repeat = None;
+        self.tab_transition = None;
+        self.pane_animations.clear();
+        self.pending_pane_geometry = None;
+        self.window_fade = None;
+        if self.space.visible
+            && let Some(renderer) = self.terminal_renderer.as_mut()
+        {
+            renderer.set_font_size(self.space.mux_font_size)?;
+        }
+        self.space = Default::default();
+        self.start_splash()
     }
 
     pub(super) fn dismiss_splash(&mut self) {
@@ -673,7 +703,7 @@ impl State {
         };
         let now = Instant::now();
         let elapsed = now.duration_since(splash.started);
-        if elapsed >= SPLASH_DURATION {
+        if !splash.idle && elapsed >= SPLASH_DURATION {
             self.dismiss_splash();
             return Ok(());
         }
@@ -687,10 +717,11 @@ impl State {
             self.terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_splash(step, star_tick)?;
+                .draw_splash(step, star_tick, splash.idle)?;
             splash.last_frame = now;
             self.request_redraw();
-        } else if elapsed >= SPLASH_DURATION - SPLASH_FADE_DURATION
+        } else if !splash.idle
+            && elapsed >= SPLASH_DURATION - SPLASH_FADE_DURATION
             && now.duration_since(splash.last_frame) >= Duration::from_millis(16)
         {
             splash.last_frame = now;
@@ -701,9 +732,13 @@ impl State {
 
     pub(crate) fn splash_overlay(&self) -> Option<(&MemoryRenderBuffer, (f64, f64), f32)> {
         let elapsed = self.splash.as_ref()?.started.elapsed();
-        let opacity = (SPLASH_DURATION.saturating_sub(elapsed).as_secs_f32()
-            / SPLASH_FADE_DURATION.as_secs_f32())
-        .clamp(0.0, 1.0);
+        let opacity = if self.idle() {
+            1.0
+        } else {
+            (SPLASH_DURATION.saturating_sub(elapsed).as_secs_f32()
+                / SPLASH_FADE_DURATION.as_secs_f32())
+            .clamp(0.0, 1.0)
+        };
         let pixels = self.terminal_renderer.as_ref()?.splash_pixels()?;
         Some((
             pixels,

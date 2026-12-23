@@ -81,6 +81,9 @@ impl State {
     /// Drains available shell output, parses it, and redraws changed cells.
     pub(in crate::compositor) fn poll_shell(&mut self) -> Result<()> {
         self.pty_reapers.retain(|reaper| !reaper.is_finished());
+        if self.idle() {
+            return Ok(());
+        }
         let now = std::time::Instant::now();
         let resize = self.resize_repeat.as_mut().and_then(|(_, action, next)| {
             if now >= *next {
@@ -264,8 +267,7 @@ impl State {
             .as_ref()
             .is_some_and(Multiplexer::all_panes_closed)
         {
-            self.shell_closed = true;
-            self.loop_signal.stop();
+            self.return_to_splash()?;
         }
         Ok(())
     }
@@ -607,8 +609,13 @@ impl State {
                 .next_pane_id(),
             spec,
         )?;
-        self.begin_pane_animation();
-        self.capture_tab_transition();
+        let idle = self.idle();
+        if idle {
+            self.dismiss_splash();
+        } else {
+            self.begin_pane_animation();
+            self.capture_tab_transition();
+        }
         let mux = self
             .multiplexer
             .as_mut()

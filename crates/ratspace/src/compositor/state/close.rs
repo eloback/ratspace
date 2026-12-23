@@ -168,9 +168,7 @@ impl State {
             .as_ref()
             .is_some_and(Multiplexer::all_panes_closed)
         {
-            self.shell_closed = true;
-            self.loop_signal.stop();
-            return Ok(());
+            return self.return_to_splash();
         }
         self.finish_pane_animation();
         self.focus_after_close(previous);

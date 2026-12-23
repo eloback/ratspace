@@ -434,6 +434,9 @@ impl Multiplexer {
 
     /// Creates a tab containing a newly allocated pane and selects it.
     pub(crate) fn add_tab(&mut self, pane: Pane) -> PaneId {
+        if self.tabs.len() == 1 && self.active_pane().is_none() {
+            self.tabs.clear();
+        }
         let number = (1..)
             .find(|number| !self.tabs.iter().any(|tab| tab.name == number.to_string()))
             .unwrap();

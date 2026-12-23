@@ -204,8 +204,12 @@ impl State {
         };
         use smithay::input::keyboard::FilterResult;
 
-        if matches!(&event, InputEvent::Keyboard { event, .. } if event.state() == KeyState::Pressed)
-            || matches!(&event, InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed)
+        if self.idle() && !matches!(&event, InputEvent::Keyboard { .. }) {
+            return None;
+        }
+        if !self.idle()
+            && (matches!(&event, InputEvent::Keyboard { event, .. } if event.state() == KeyState::Pressed)
+                || matches!(&event, InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed))
         {
             self.dismiss_splash();
         }
@@ -237,6 +241,7 @@ impl State {
         let mut component = None;
         let mut binding_action = None;
         let mut vt_switch = None;
+        let mut idle_key = None;
         keyboard.input::<(), _>(
             self,
             key_code,
@@ -320,6 +325,15 @@ impl State {
                 {
                     state.suppressed_keys.insert(key_code);
                     vt_switch = Some(vt);
+                    return FilterResult::Intercept(());
+                }
+                if state.idle() {
+                    if key_state == KeyState::Pressed {
+                        idle_key = sym
+                            .raw_latin_sym_or_raw_current_sym()
+                            .and_then(compositor_input::crossterm_key);
+                        state.suppressed_keys.insert(key_code);
+                    }
                     return FilterResult::Intercept(());
                 }
                 if state.exclusive_layer().is_some() {
@@ -434,6 +448,22 @@ impl State {
             },
         );
 
+        if self.idle() {
+            use crossterm::event::KeyCode;
+            match idle_key {
+                Some(KeyCode::Enter) => {
+                    if let Err(error) = self.create_tab() {
+                        self.stop_with_error(error);
+                    }
+                }
+                Some(KeyCode::Char('q')) => {
+                    self.shell_closed = true;
+                    self.loop_signal.stop();
+                }
+                _ => {}
+            }
+            return vt_switch;
+        }
         let mut numbered_tab_changed = false;
         let refresh_space = self.space.visible
             && matches!(

@@ -13,7 +13,7 @@ impl State {
             .context("multiplexer unavailable")?;
         let active_tab = mux.active_tab_index();
         let active_pane = mux.active_pane_id();
-        let info: Vec<_> = mux.tab_info().collect();
+        let info: Vec<_> = mux.tab_info().filter(|tab| !tab.panes.is_empty()).collect();
         let (cols, rows) = if self.space.visible {
             self.space.layout_size
         } else {
@@ -152,7 +152,9 @@ impl State {
             })
             .collect();
         apps.sort_by_key(|(id, _)| *id);
-        let mode = if self.space.visible {
+        let mode = if self.idle() {
+            "splash"
+        } else if self.space.visible {
             "space"
         } else {
             "multiplexer"

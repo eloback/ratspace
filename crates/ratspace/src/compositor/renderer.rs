@@ -408,11 +408,11 @@ impl TerminalRenderer {
         )?;
         renderer.set_bottom_margin_color(self.ui.space_background);
         self.splash_renderer = Some(renderer);
-        self.draw_splash(0, 0)
+        self.draw_splash(0, 0, false)
     }
 
     /// Fade the wordmark into the same starfield used by Space.
-    pub(super) fn draw_splash(&mut self, step: u8, star_tick: u8) -> Result<()> {
+    pub(super) fn draw_splash(&mut self, step: u8, star_tick: u8, idle: bool) -> Result<()> {
         const LOGO: [&str; 6] = [
             r"               __",
             r"   _________ _/ /__________  ____ _________",
@@ -470,6 +470,16 @@ impl TerminalRenderer {
             let width = usize::from(area.width).min(text.len());
             let x = (area.width - width as u16) / 2;
             cells.set_stringn(x, area.height / 2, text, width, style);
+        }
+        if idle && area.height >= 3 {
+            let prompt = if area.width >= 40 {
+                "Enter  Launch a terminal      q  Quit"
+            } else {
+                "Enter  Start   q  Quit"
+            };
+            let x = area.width.saturating_sub(prompt.len() as u16) / 2;
+            let y = (area.height / 2 + 5).min(area.height - 1);
+            cells.set_stringn(x, y, prompt, area.width as usize, style);
         }
         let rows: Vec<_> = (0..area.height).collect();
         renderer.draw(&cells, &rows, None)

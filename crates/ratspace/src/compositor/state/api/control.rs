@@ -106,6 +106,9 @@ impl State {
                 Some(Value::Bool(true)) if space => true,
                 _ => return Err(RpcError::invalid("fit requires Space mode and a boolean")),
             };
+            if space && self.idle() {
+                return Err(RpcError::invalid("launch a terminal first"));
+            }
             if self.space.visible != space {
                 self.toggle_space(fit)?;
             } else if fit {
