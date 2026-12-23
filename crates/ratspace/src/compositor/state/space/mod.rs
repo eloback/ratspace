@@ -175,11 +175,19 @@ impl Space {
     }
 
     pub(in crate::compositor) fn geometry(&self, item: &SpaceItem) -> (f64, f64, u16, u16) {
+        self.geometry_at(item, Instant::now())
+    }
+
+    pub(in crate::compositor) fn geometry_at(
+        &self,
+        item: &SpaceItem,
+        now: Instant,
+    ) -> (f64, f64, u16, u16) {
         let Some((start, _)) = self.transition else {
             if let Target::Terminal(id) = item.target
                 && let Some(start) = self.terminal_entrances.get(&id)
             {
-                let progress = (start.elapsed().as_secs_f64()
+                let progress = (now.duration_since(*start).as_secs_f64()
                     / TERMINAL_ENTRANCE_DURATION.as_secs_f64())
                 .clamp(0.0, 1.0);
                 let eased = 1.0 - (1.0 - progress).powi(3);
@@ -190,7 +198,7 @@ impl Space {
             }
             return (item.x, item.y, item.width, item.height);
         };
-        let t = (start.elapsed().as_secs_f64() / 0.26).clamp(0.0, 1.0);
+        let t = (now.duration_since(start).as_secs_f64() / 0.26).clamp(0.0, 1.0);
         let t = t * t * (3.0 - 2.0 * t);
         let lerp = |a: f64, b: f64| a + (b - a) * t;
         (

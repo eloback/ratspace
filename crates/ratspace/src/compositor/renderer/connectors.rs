@@ -1,0 +1,317 @@
+//! Draw component links below panes, then join them to each pane's own frame.
+
+use ratatui::{buffer::Buffer, layout::Rect, style::Color, symbols::merge::MergeStrategy};
+use std::time::Instant;
+
+use super::{Multiplexer, Pane, PaneId, PaneStyle, Space, UiPalette};
+use crate::compositor::state::space::{SpaceItem, Target};
+
+/// Inclusive cell bounds. Keep off-screen endpoints signed until rasterization.
+#[derive(Clone, Copy)]
+struct Bounds {
+    left: i64,
+    top: i64,
+    right: i64,
+    bottom: i64,
+}
+
+impl Bounds {
+    fn new(left: i64, top: i64, width: u16, height: u16) -> Self {
+        Self {
+            left,
+            top,
+            right: left + i64::from(width) - 1,
+            bottom: top + i64::from(height) - 1,
+        }
+    }
+
+    fn transpose(self) -> Self {
+        Self {
+            left: self.top,
+            top: self.left,
+            right: self.bottom,
+            bottom: self.right,
+        }
+    }
+}
+
+impl From<Rect> for Bounds {
+    fn from(rect: Rect) -> Self {
+        Self::new(rect.x.into(), rect.y.into(), rect.width, rect.height)
+    }
+}
+
+struct Port {
+    x: i64,
+    y: i64,
+    stroke: &'static str,
+}
+
+impl Port {
+    fn join(&self, cells: &mut Buffer) {
+        if let (Ok(x), Ok(y)) = (u16::try_from(self.x), u16::try_from(self.y))
+            && let Some(cell) = cells.cell_mut((x, y))
+        {
+            cell.merge_symbol(self.stroke, MergeStrategy::Fuzzy);
+        }
+    }
+}
+
+// Round toward the leading edge even when a pane moves through the viewport origin.
+fn middle(start: i64, end: i64) -> i64 {
+    start + (end - start) / 2
+}
+
+/// Route along the larger gap, accounting for tall terminal cells. Transpose
+/// vertical links so both orientations share one left-to-right routing rule.
+fn route(mut a: Bounds, mut b: Bounds, canvas: Option<(&mut Buffer, Color)>) -> Option<[Port; 2]> {
+    let dx = (a.left - b.right).max(b.left - a.right);
+    let dy = (a.top - b.bottom).max(b.top - a.bottom);
+    if dx <= 0 && dy <= 0 {
+        return None;
+    }
+    let vertical = dy > 0 && (dx <= 0 || (dy - 1) * 2 > dx - 1);
+    if vertical {
+        a = a.transpose();
+        b = b.transpose();
+    }
+    let reversed = a.left > b.left;
+    if reversed {
+        std::mem::swap(&mut a, &mut b);
+    }
+    let (start, end) = (a.right, b.left);
+    let (y1, y2) = if end == start + 1 {
+        // Touching frames only have room for a shared join, away from corners.
+        let top = a.top.max(b.top) + 1;
+        let bottom = a.bottom.min(b.bottom) - 1;
+        if top > bottom {
+            return None;
+        }
+        let y = middle(top, bottom);
+        (y, y)
+    } else {
+        let (cells, color) = canvas?;
+        let y1 = middle(a.top, a.bottom);
+        let y2 = middle(b.top, b.bottom);
+        draw_step(cells, color, vertical, (start, y1), (end, y2));
+        (y1, y2)
+    };
+    let port = |u, v, horizontal, transposed| {
+        let (x, y, stroke) = if vertical {
+            (v, u, transposed)
+        } else {
+            (u, v, horizontal)
+        };
+        Port { x, y, stroke }
+    };
+    let mut ports = [port(start, y1, "╶", "╷"), port(end, y2, "╴", "╵")];
+    if reversed {
+        ports.reverse();
+    }
+    Some(ports)
+}
+
+/// Clip each leg before iterating. Both panes can be far outside the viewport.
+fn draw_step(
+    cells: &mut Buffer,
+    color: Color,
+    vertical: bool,
+    (start, y1): (i64, i64),
+    (end, y2): (i64, i64),
+) {
+    let (width, height) = (i64::from(cells.area.width), i64::from(cells.area.height));
+    let (along, across) = if vertical {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    if end <= 0 || start >= along - 1 || y1.max(y2) < 0 || y1.min(y2) >= across {
+        return;
+    }
+    let mut put = |u, v, horizontal: &str, transposed: &str| {
+        if (0..along).contains(&u) && (0..across).contains(&v) {
+            let (x, y, glyph) = if vertical {
+                (v, u, transposed)
+            } else {
+                (u, v, horizontal)
+            };
+            let cell = &mut cells[(x as u16, y as u16)];
+            // Ratatui's merge preserves non-border symbols, including stars.
+            if matches!(cell.symbol().chars().next(), Some('─'..='╿')) {
+                cell.merge_symbol(glyph, MergeStrategy::Fuzzy);
+            } else {
+                cell.set_symbol(glyph);
+            }
+            cell.set_fg(color);
+        }
+    };
+    let mid = middle(start, end);
+    for u in (start + 1).max(0)..end.min(along) {
+        if y1 == y2 || u != mid {
+            put(u, if u < mid { y1 } else { y2 }, "─", "│");
+        }
+    }
+    if y1 == y2 {
+        return;
+    }
+    for v in (y1.min(y2) + 1).max(0)..y1.max(y2).min(across) {
+        put(mid, v, "│", "─");
+    }
+    if y1 < y2 {
+        put(mid, y1, "╮", "╰");
+        put(mid, y2, "╰", "╮");
+    } else {
+        put(mid, y1, "╯", "╯");
+        put(mid, y2, "╭", "╭");
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Ports(Vec<(PaneId, Port)>);
+
+impl Ports {
+    pub(super) fn join(&self, id: PaneId, cells: &mut Buffer) {
+        for (pane, port) in &self.0 {
+            if *pane == id {
+                port.join(cells);
+            }
+        }
+    }
+}
+
+pub(super) fn draw_space(
+    cells: &mut Buffer,
+    space: &Space,
+    mux: &Multiplexer,
+    hidden: &[PaneId],
+    ui: &UiPalette,
+    now: Instant,
+) -> Ports {
+    let bounds = |item: &SpaceItem| {
+        let (x, y, w, h) = space.geometry_at(item, now);
+        Bounds::new(
+            x.floor() as i64 - space.x.floor() as i64,
+            y.floor() as i64 - space.y.floor() as i64,
+            w,
+            h,
+        )
+    };
+    let mut ports = Ports::default();
+    for item in &space.items {
+        let Target::Terminal(id) = item.target else {
+            continue;
+        };
+        let Some(source) = mux.pane(id).and_then(Pane::source) else {
+            continue;
+        };
+        if hidden.contains(&id) || hidden.contains(&source) || mux.pane(source).is_none() {
+            continue;
+        }
+        let Some(parent) = space.item(&Target::Terminal(source)) else {
+            continue;
+        };
+        let focused = space.focus.as_ref().or(space.selected.as_ref());
+        let color = if focused == Some(&item.target) || focused == Some(&parent.target) {
+            ui.muted
+        } else {
+            let [r, g, b] = ui.star_medium;
+            Color::Rgb(r, g, b)
+        };
+        if let Some([a, b]) = route(bounds(parent), bounds(item), Some((cells, color))) {
+            ports.0.extend([(source, a), (id, b)]);
+        }
+    }
+    ports
+}
+
+pub(super) fn join_tiled(
+    cells: &mut Buffer,
+    panes: &[(PaneId, &Pane, Rect)],
+    style: PaneStyle,
+    floating: &[PaneId],
+    hidden: &[PaneId],
+) {
+    let framed =
+        |id, area| style.has_border(area) && !floating.contains(&id) && !hidden.contains(&id);
+    for &(id, pane, area) in panes {
+        let Some(source) = pane.source() else {
+            continue;
+        };
+        if framed(id, area)
+            && let Some(&(_, _, parent)) = panes.iter().find(|(other, _, _)| *other == source)
+            && framed(source, parent)
+            && let Some(ports) = route(parent.into(), area.into(), None)
+        {
+            for port in ports {
+                port.join(cells);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn touching_frames_join_only_along_the_shared_edge() {
+        let mut cells = Buffer::with_lines(["┌──┐   ", "│  │┌─┐", "│  ││ │", "│  │└─┘", "└──┘   "]);
+        let a = Bounds::new(0, 0, 4, 5);
+        let b = Bounds::new(4, 1, 3, 3);
+        let [right, left] = route(b, a, None).unwrap();
+        assert_eq!((right.x, left.x), (4, 3));
+        right.join(&mut cells);
+        left.join(&mut cells);
+        assert_eq!(cells[(3, 2)].symbol(), "├");
+        assert_eq!(cells[(4, 2)].symbol(), "┤");
+        assert!(route(a, Bounds::new(4, 3, 3, 3), None).is_none());
+        assert!(route(a, Bounds::new(5, 0, 3, 3), None).is_none());
+    }
+
+    #[test]
+    fn step_tracks_pane_centers_in_both_orientations() {
+        let mut cells = Buffer::empty(Rect::new(0, 0, 9, 9));
+        let a = Bounds::new(0, 0, 3, 3);
+        let b = Bounds::new(6, 2, 3, 3);
+        route(a, b, Some((&mut cells, Color::Reset))).unwrap();
+        assert_eq!(cells[(3, 1)].symbol(), "─");
+        assert_eq!(cells[(4, 1)].symbol(), "╮");
+        assert_eq!(cells[(4, 2)].symbol(), "│");
+        assert_eq!(cells[(4, 3)].symbol(), "╰");
+        assert_eq!(cells[(5, 3)].symbol(), "─");
+        cells.reset();
+        route(b.transpose(), a, Some((&mut cells, Color::Reset))).unwrap();
+        assert_eq!(cells[(1, 3)].symbol(), "│");
+        assert_eq!(cells[(1, 4)].symbol(), "╰");
+        assert_eq!(cells[(2, 4)].symbol(), "─");
+        assert_eq!(cells[(3, 4)].symbol(), "╮");
+        assert_eq!(cells[(3, 5)].symbol(), "│");
+    }
+
+    #[test]
+    fn offscreen_links_cross_and_merge_over_stars() {
+        let mut cells = Buffer::with_lines(["   ", " ✦ ", "   "]);
+        let a = Bounds::new(-1_000_000_000, 0, 3, 3);
+        let b = Bounds::new(1_000_000_000, 0, 3, 3);
+        route(a, b, Some((&mut cells, Color::Gray))).unwrap();
+        route(
+            a.transpose(),
+            b.transpose(),
+            Some((&mut cells, Color::Gray)),
+        )
+        .unwrap();
+        assert_eq!(cells[(0, 1)].symbol(), "─");
+        assert_eq!(cells[(1, 1)].symbol(), "┼");
+        assert_eq!(cells[(1, 2)].symbol(), "│");
+        assert_eq!(cells[(1, 1)].fg, Color::Gray);
+    }
+
+    #[test]
+    fn overlapping_panes_have_no_link() {
+        let mut cells = Buffer::empty(Rect::new(0, 0, 8, 8));
+        let a = Bounds::new(1, 1, 4, 4);
+        let b = Bounds::new(3, 2, 3, 3);
+        assert!(route(a, b, Some((&mut cells, Color::Gray))).is_none());
+        assert_eq!(cells, Buffer::empty(cells.area));
+    }
+}

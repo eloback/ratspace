@@ -1,3 +1,5 @@
+mod connectors;
+
 use anyhow::{Context, Result, bail};
 use fux_vt::{Mode, Screen};
 use ratatui::style::{Color, Modifier, Style};
@@ -466,6 +468,8 @@ impl TerminalRenderer {
             &self.ui,
             self.ui.twinkle_strength,
         );
+        let now = std::time::Instant::now();
+        let ports = connectors::draw_space(&mut self.cells, space, mux, hidden, &self.ui, now);
         let mut cursor = None;
         for item in &space.items {
             let Target::Terminal(id) = &item.target else {
@@ -474,7 +478,7 @@ impl TerminalRenderer {
             if hidden.contains(id) {
                 continue;
             }
-            let (ix, iy, width, height) = space.geometry(item);
+            let (ix, iy, width, height) = space.geometry_at(item, now);
             let x = ix.floor() as i32 - world_x;
             let y = iy.floor() as i32 - world_y;
             if x >= i32::from(area.width)
@@ -519,6 +523,9 @@ impl TerminalRenderer {
                     symbols,
                     border,
                 );
+                if width >= 3 && height >= 3 {
+                    ports.join(*id, &mut self.cells);
+                }
             }
             if y >= 0 && y < i32::from(area.height) && x >= 0 && x < i32::from(area.width) {
                 self.cells.set_stringn(
@@ -735,6 +742,13 @@ impl TerminalRenderer {
                 .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
                 .render(*pane_area, &mut self.cells);
         }
+        connectors::join_tiled(
+            &mut self.cells,
+            panes,
+            self.pane_style,
+            floating_panes,
+            hidden_panes,
+        );
         for (pane_id, screen, pane_area) in panes
             .iter()
             .filter(|(pane_id, _, _)| floating_panes.contains(pane_id))

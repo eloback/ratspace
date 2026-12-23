@@ -5,6 +5,10 @@ again to close the explorer in this tab. The source program keeps running.
 Components support the same focus, resize, move and close actions as shell
 panes in both the multiplexer and Space.
 
+In Space, a line connects each component to the pane that launched it. Move
+either pane and the line follows. In the multiplexer, look for a short join
+where their borders touch. Closing the source removes the line.
+
 ## Explore a project
 
 Ratspace starts the explorer in the foreground job's working directory, falling
