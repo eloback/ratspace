@@ -9,7 +9,11 @@ body { min-height: 100svh; display: grid; grid-template-columns: minmax(0, 1fr);
 .cue button:hover { border-color: var(--gold) }
 .controls { height: 50px; gap: 1em; padding-inline: 5px; font-size: clamp(13px, 2.4cqw, 16px) }
 .controls button { height: 40px; outline-offset: 0 }
-.playback { width: 36px; font: 20px var(--mono); color: var(--gold) }
+.playback { width: 40px; display: grid; place-items: center; color: var(--gold); fill: var(--bg) }
+.playback:hover { color: #ffda9d }
+.playback:not([data-icon=pause]) .pause,
+.playback:not([data-icon=play]) .play,
+.playback:not([data-icon=replay]) .replay { display: none }
 .chapters { flex: 1; gap: .5em }
 .chapters button { flex: 1; color: var(--dim); border-bottom: 2px solid var(--line) }
 .chapters button:hover, .chapters button[aria-pressed=true] { border-color: var(--gold); color: var(--gold) }

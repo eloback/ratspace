@@ -123,8 +123,9 @@
     clearTimeout(timer)
     const running = playing && visible && !document.hidden
     document.querySelector('.demo').toggleAttribute('data-paused', !running)
-    playback.textContent = playing ? 'Ⅱ' : remaining ? '▶' : '↻'
-    playback.title = playing ? 'Pause walkthrough' : remaining ? 'Play walkthrough' : 'Replay walkthrough'
+    const action = playing ? 'Pause' : remaining ? 'Play' : 'Replay'
+    playback.dataset.icon = action.toLowerCase()
+    playback.title = action + ' walkthrough'
     playback.setAttribute('aria-label', playback.title)
     if (running) {
       started = performance.now()

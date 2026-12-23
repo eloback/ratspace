@@ -77,7 +77,18 @@
       <div class="deck-bar"><span>1</span><span class="view-name"></span><span>~/ratspace</span></div>
     </div>
     <div class="controls">
-      <button type="button" class="playback" aria-label="Pause"></button>
+      <button type="button" class="playback" aria-label="Pause walkthrough">
+        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+          <circle cx="14" cy="14" r="13" fill="currentColor"/>
+          <g class="pause">
+            <rect x="8.5" y="8" width="4" height="12" rx="1.2"/>
+            <rect x="15.5" y="8" width="4" height="12" rx="1.2"/>
+          </g>
+          <path class="play" d="M10 7.5 21 14 10 20.5Z"/>
+          <path class="replay" d="M8 13a6.3 6.3 0 1 1 1.4 5M8 8v5h5"
+                fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
       <div class="chapters" role="group" aria-label="Replay a step">
         <button type="button">Firefox</button>
         <button type="button">Split</button>
