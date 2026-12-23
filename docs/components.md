@@ -30,7 +30,7 @@ use **↑/↓** and **Enter** or click a result. The selected component replaces
 the picker. **Esc** cancels. Customize the shortcut under
 `[bindings.multiplexer]` with `action = "ToggleComponent", component = "picker"`.
 
-[Browse the screenshot album](component-gallery/README.md) or
+[Open the component gallery](../website/index.html#components) or
 [try the launch demo](../examples/launch-demo.md).
 
 ```sh

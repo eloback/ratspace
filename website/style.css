@@ -1,0 +1,209 @@
+@font-face {
+  font-family: Space Grotesk;
+  src: url(assets/space-grotesk.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #101727;
+  --text: #edf3fa;
+  --dim: #acbcd0;
+  --gold: #ffca76;
+  --line: #334159;
+  --mono: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font: 18px/1.6 "Space Grotesk", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  scroll-behavior: smooth;
+}
+* { box-sizing: border-box }
+body, h1, h2, p, figure, pre { margin: 0 }
+a { color: inherit; text-decoration: none }
+button { font: inherit; border: 0; padding: 0; color: inherit; background: none; cursor: pointer }
+a:hover, button:hover { color: var(--gold) }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 5px }
+p { color: var(--dim); text-wrap: pretty }
+.wrap { width: min(89%, 1320px); margin-inline: auto }
+#stars { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1 }
+.splash {
+  position: fixed; inset: 0; pointer-events: none; display: grid; place-items: center;
+  font: clamp(9px, 3.25vw, 26px)/1.18 var(--mono); color: #cbd5e1;
+  animation: splash 1.65s both;
+}
+.splash pre { font: inherit }
+header, main, footer { animation: reveal .45s 1.5s backwards }
+@keyframes splash {
+  0%, 100% { opacity: 0; visibility: hidden }
+  26%, 78% { opacity: 1; visibility: visible }
+}
+@keyframes reveal { from { opacity: 0 } }
+body:has(:target) > .splash, body:target .splash { display: none }
+body:has(:target) > *, body:target > * { animation-delay: 0s }
+header, nav, .brand, .links, .button, .powered, .powered a, footer, figcaption, dialog div {
+  display: flex;
+  align-items: center;
+}
+header, footer { justify-content: space-between; padding-block: 30px }
+.brand { font: bold 24px var(--mono); letter-spacing: -1.6px; gap: 7px }
+nav, .links { gap: clamp(20px, 3vw, 42px); font-size: 16px; font-weight: 600 }
+nav { color: #c7d4e4 }
+.sponsor-link span { font-size: 1.35em; color: #ff9fb2; vertical-align: -.07em }
+.hero {
+  display: grid;
+  grid-template-columns: 48% 52%;
+  align-items: center;
+  padding-block: clamp(68px, 10vh, 135px) clamp(72px, 12vh, 154px);
+}
+.eyebrow { color: #9dcafb; font: 13px/1.6 var(--mono); letter-spacing: .045em }
+.spark { color: var(--gold); font-size: 1.3em; margin-right: .4em }
+h1, h2 { font-weight: 650; letter-spacing: -.062em; text-wrap: balance; line-height: 1.045 }
+h1 { margin-block: 24px; font-size: clamp(45px, 4.77vw, 71px) }
+em { color: var(--gold); font-style: normal }
+h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
+.lede { max-width: 25em; font-size: clamp(17px, 1.4vw, 20px) }
+kbd {
+  border: 1px solid #485b73;
+  border-bottom-width: 2px;
+  padding: .08em .32em;
+  color: #e2eafa;
+  background: #192437;
+  border-radius: 4px;
+  font: .81em var(--mono);
+  white-space: nowrap;
+}
+.links { margin-top: 37px; gap: 26px }
+.button {
+  gap: 11px;
+  width: fit-content;
+  border-radius: 7px;
+  padding: 14px 22px;
+  background: var(--gold);
+  color: #201b18;
+  font-size: 16px;
+  font-weight: 700;
+}
+.button:hover { color: #16120d; background: #ffda9d }
+.links a span { padding-left: 4px }
+.scene {
+  position: relative; aspect-ratio: 600 / 480; width: 100%; container-type: inline-size;
+  font-family: var(--mono);
+}
+.paths { position: absolute; inset: 0; fill: none; width: 100%; overflow: visible }
+.paths circle { fill: #accdf3 }
+.astronaut {
+  position: absolute; width: 21%; right: 12%; top: -1%;
+  transform: rotate(12deg);
+  animation: drift 7s ease-in-out infinite;
+}
+@keyframes drift { 50% { transform: translate(-4px, 8px) rotate(4deg) } }
+.pane {
+  position: absolute;
+  color: #d3dfea;
+  background: #162031;
+  border: 1px solid #5b7189;
+  border-radius: 5px;
+  font-size: 2.45cqw;
+  line-height: 1.6;
+  box-shadow: 0 15px 48px #03091850;
+}
+.strip {
+  background: #233348; color: #9cadc3;
+  font-size: .88em;
+  padding: .27em .72em;
+  border-radius: 4px 4px 0 0;
+}
+.strip span { margin-left: .72em; color: #c3d1e4 }
+.body { padding: .95em 1.08em }
+.terminal { left: 3%; top: 5%; width: 47.5%; height: 39.5%; background: #0e1624; border-color: #8ca3bd }
+.terminal .strip { background: #2b3d56 }
+.checks { margin-block: .76em }
+.pane b, .ready .pane b, .ready .last-check { color: #9fdbb1 }
+.terminal strong b, .preview strong { color: #91caff }
+#approve { color: var(--gold); text-align: left; line-height: 1.5 }
+#approve span { border-bottom: 1px dashed }
+#approve:hover { color: white }
+#approve i { display: inline-block; height: 1em; width: .58em; background: currentColor; vertical-align: -.1em; animation: blink 1.2s steps(2) infinite }
+@keyframes blink { 50% { opacity: .2 } }
+.activity { top: 42.5%; left: 53.5%; width: 46%; min-height: 48% }
+.activity b { float: right; font-weight: 500 }
+.activity .launch-state { color: var(--gold) }
+.activity .build-state { color: #99c9fc }
+.activity small { display: block; color: #97a8be; font-size: .94em; margin-bottom: .95em }
+.activity small:last-child { margin: 0 }
+.progress { height: .55em; background: #34445a; margin: .45em 0 1.1em }
+.progress::before { content: ""; display: block; height: 100%; width: 75%; background: #99c9fc; transition: width .45s }
+.ready .progress::before { width: 100%; background: #9fdbb1 }
+.preview { top: 62%; left: 6%; width: 41.5%; min-height: 36.5% }
+.preview strong { display: inline-block; margin-bottom: .44em }
+.powered {
+  justify-content: center; gap: clamp(26px, 4vw, 64px);
+  border-block: 1px solid var(--line); padding-block: 37px;
+  font: 15px var(--mono); color: var(--dim);
+}
+.powered a { font: 600 25px "Space Grotesk", sans-serif; color: var(--text); gap: 10px; letter-spacing: -.04em }
+.powered a:hover { opacity: .8 }
+.gallery {
+  padding-block: clamp(78px, 9vw, 148px); display: grid; align-items: center;
+  grid-template-columns: 40% 54%; gap: 6%;
+}
+.choices { display: flex; flex-wrap: wrap; gap: 9px; margin-block: 28px }
+.choices a, figcaption button, dialog button {
+  padding: .55em .85em; font: 14px var(--mono); color: #c5d5e6;
+  background: #172235; border: 1px solid #394962; border-radius: 5px;
+}
+.choices a[aria-current], .choices a:hover, figcaption button:hover, dialog button:hover { color: var(--gold); border-color: var(--gold) }
+.more { color: #9dcafb; font-weight: 600; font-size: 16px }
+#zoom {
+  display: grid; place-items: center; height: clamp(340px, 36vw, 520px); cursor: zoom-in;
+}
+#shot { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain }
+figcaption, dialog div { gap: 1em; justify-content: space-between; margin-top: 1.4em; text-align: center; color: var(--dim); font-size: .9rem }
+figcaption button, dialog button { font-size: 20px; padding: .22em .55em }
+#sponsor { border-top: 1px solid var(--line); text-align: center; padding-block: clamp(78px, 9vw, 136px) }
+#sponsor svg { color: #ff9fb2 }
+#sponsor .button { margin: 32px auto 0; background: #ffb1c1 }
+#sponsor .button:hover { background: #ffcddb }
+footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(--dim) }
+dialog { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; width: fit-content; max-width: 96vw; padding: 16px }
+dialog img { display: block; max-width: 100%; max-height: 76dvh; margin-inline: auto }
+dialog::backdrop { background: #060d19eb }
+dialog form { position: absolute; top: 10px; right: 10px }
+@media (max-width: 1030px) {
+  .hero { grid-template-columns: 1fr; gap: 64px; padding-top: 46px }
+  .intro { text-align: center }
+  h1 { font-size: clamp(36px, 8.6vw, 70px) }
+  .links { justify-content: center }
+  .lede { max-width: 32em; margin: auto }
+  .scene { max-width: 630px; margin-inline: auto }
+  .gallery { grid-template-columns: 1fr; gap: 46px; max-width: 690px }
+  #zoom { height: min(76vw, 525px) }
+}
+@media (max-width: 630px) {
+  .wrap { width: 91% }
+  header { padding-block: 20px }
+  .brand { font-size: 18px; gap: 4px }
+  .brand img { width: 37px; height: auto }
+  nav { font-size: 13px; gap: 14px }
+  nav a:nth-child(2) { display: none }
+  .eyebrow { font-size: 11px }
+  .links { gap: 16px; flex-wrap: wrap }
+  .button, .links { font-size: 14px }
+  .button { padding: 12px 14px; gap: 7px }
+  .powered { gap: 22px; flex-wrap: wrap; padding-block: 28px }
+  .powered span { text-align: center; width: 100%; font-size: 13px }
+  .powered a { font-size: 21px }
+  .powered a img { width: 120px; height: auto }
+  .powered a:first-of-type img { width: 29px }
+  .gallery, #sponsor { font-size: 16px }
+  .choices { gap: 7px }
+  .choices a { font-size: 13px; padding: .55em .68em }
+  .paths { overflow: hidden }
+  figcaption { font-size: 14px }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto }
+  * { animation: none !important; transition: none !important }
+  .splash { display: none }
+}

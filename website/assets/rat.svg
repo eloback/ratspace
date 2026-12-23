@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 48" shape-rendering="crispEdges">
+  <title>Ratspace</title>
+  <!-- Cable and backpack -->
+  <path fill="none" stroke="#f59bad" stroke-width="2" d="M22 33h-6v-5H8v2H5v5h3v3h5v5H9"/>
+  <path fill="#7898c2" d="M13 21h10v13H13z"/>
+  <path fill="#bed9f9" d="M13 22h3v10h-3z"/>
+  <path fill="#eefaff" d="M19 24h18v12h-3v5h-6v-5h-5v4h-7v-4h3zm17 4h6v-3h4v6h-3v2h-7z"/>
+  <path fill="#7494b9" d="M16 39h7v3h-7zm12 1h7v3h-7zm-9-8h16v3H19zm2-6h13v2H21z"/>
+  <path fill="#fcb75e" d="M24 28h6v4h-6z"/>
+  <path fill="#f17579" d="M31 29h2v2h-2z"/>
+  <path fill="#c1ddfa" d="M22 3h16v2h4v3h3v4h2v9h-3v4h-4v2H22v-2h-4v-4h-2V10h2V7h4z"/>
+  <path fill="#f6fbff" d="M23 3h14v2H23zm-4 5h4V5h-2V7h-3v4h-2v8h2v-7h1z"/>
+  <path fill="#243858" d="M23 6h15v2h3v2h2v3h2v7h-3v3h-4v2H24v-2h-4v-4h-1v-8h2V9h2z"/>
+  <path fill="#415f85" d="M23 7h15v2H24v2h-2v4h-2v-4h1V9h2z"/>
+  <!-- Ears, snout and whiskers -->
+  <path fill="#c1bbc9" d="M24 11h6v2h6v2h3v3h4v3h-4v2H25v-2h-2v-4h-2v-4h3z"/>
+  <path fill="#fff5ec" d="M30 19h8v-1h4v3h-4v2h-9z"/>
+  <path fill="#ffa8b3" d="M24 13h4v4h-4zm17 5h3v2h-3z"/>
+  <path fill="#0d162a" d="M34 15h2v3h-2z"/>
+  <path fill="#bfebff" d="M36 9h3v2h-3zm3 2h2v2h-2z"/>
+  <path fill="#edf8ff" d="M17 15h3v6h-3z"/>
+</svg>

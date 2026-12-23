@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101727">
+  <title>Ratspace — Your terminals and apps, together in one space</title>
+  <meta name="description" content="A terminal-first Wayland desktop for Linux. Tile your terminals and graphical apps, zoom out into Space and connect live Ratatui components.">
+  <link rel="icon" href="assets/rat.svg">
+  <link rel="preload" href="assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <div class="splash" aria-hidden="true"><pre>               __
+   _________ _/ /__________  ____ _________
+  / ___/ __ `/ __/ ___/ __ \/ __ `/ ___/ _ \
+ / /  / /_/ / /_(__  ) /_/ / /_/ / /__/  __/
+/_/   \__,_/\__/____/ .___/\__,_/\___/\___/
+                   /_/</pre></div>
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="assets/rat.svg" alt="" width="50" height="43">ratspace</a>
+    <nav aria-label="Main">
+      <a href="#components">Components</a>
+      <a href="https://github.com/orhun/ratspace#try-it-out">Docs</a>
+      <a class="sponsor-link" href="#sponsor"><span aria-hidden="true">♡</span> Sponsor</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <div class="intro">
+        <p class="eyebrow"><span class="spark">✦</span> A terminal-first desktop for Linux</p>
+        <h1>Your terminals<br>and apps, together<br>in <em>one space.</em></h1>
+        <p class="lede">Run graphical apps right inside your terminal multiplexer. Press <kbd>Alt</kbd> + <kbd>Space</kbd> to zoom out and arrange everything on an endless canvas.</p>
+        <div class="links">
+          <a class="button" href="https://github.com/orhun/ratspace">
+            <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.54-.17.54-.39v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.6 7.6 0 0 1 8 3.86a7.6 7.6 0 0 1 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.07-1.88 3.75-3.66 3.95.29.25.54.73.54 1.48v2.19c0 .22.14.47.55.39A8 8 0 0 0 8 0Z"/></svg>
+            View on GitHub
+          </a>
+          <a href="#components">Explore components <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <div class="scene" aria-label="Interactive example of a connected Ratspace workspace">
+        <svg class="paths" viewBox="0 0 600 480" aria-hidden="true">
+          <ellipse cx="314" cy="251" rx="340" ry="155" transform="rotate(-32 314 251)" stroke="#567699" stroke-opacity=".35" stroke-dasharray="3 7"/>
+          <path d="M302 142H458V204 M145 212V298" stroke="#7ca1c8" stroke-width="1.5"/>
+          <path d="M453 196l5 8 5-8M140 290l5 8 5-8" fill="#accdf3"/>
+          <circle cx="302" cy="142" r="4"/><circle cx="145" cy="212" r="4"/>
+        </svg>
+        <img class="astronaut" src="assets/rat.svg" alt="">
+        <div class="pane terminal">
+          <div class="strip">⠿<span>~/flight-deck</span></div>
+          <div class="body">
+            <strong><b>❯</b> ./launch.sh</strong>
+            <div class="checks"><b>✓</b> Telemetry online<br><b>✓</b> Flight plan compiled</div>
+            <button type="button" id="approve">Approve launch? <span>[Y/n]</span> <i></i></button>
+          </div>
+        </div>
+        <div class="pane activity">
+          <div class="strip">⠿<span>Activity</span></div>
+          <div class="body" aria-live="polite">
+            <div>Launch <b class="launch-state">Blocked</b></div>
+            <small class="launch-detail">Waiting for approval</small>
+            <div>Build <b class="build-state">75%</b></div>
+            <div class="progress"></div>
+            <div>Tests <b>Done</b></div>
+            <small>12 checks passed</small>
+          </div>
+        </div>
+        <div class="pane preview">
+          <div class="strip">⠿<span>Preview · README.md</span></div>
+          <div class="body"><strong>Flight plan</strong><br><b>✓</b> Check telemetry<br><b>✓</b> Compile flight plan<br><span class="last-check">○</span> Approve launch</div>
+        </div>
+      </div>
+    </section>
+    <div class="powered wrap">
+      <span>Powered by</span>
+      <a href="https://wayland.freedesktop.org/"><img src="assets/wayland.svg" alt="" width="38" height="38">Wayland</a>
+      <a href="https://ratatui.rs/"><img src="assets/ratatui.png" width="160" height="20" alt="Ratatui"></a>
+    </div>
+
+    <section class="gallery wrap" id="components">
+      <div>
+        <p class="eyebrow"><span class="spark">✦</span> Native Ratatui components</p>
+        <h2>See what’s running.</h2>
+        <p>Press <kbd>Alt</kbd> + <kbd>C</kbd> to open a component. Connect it to one pane or several. Follow a file as you move through Explorer, or watch your builds finish in Activity.</p>
+        <div class="choices" aria-label="Component screenshots">
+          <a href="components/flight-deck.png" aria-current="true" data-caption="A terminal connected to Activity and Preview in Space.">Space</a>
+          <a href="components/picker.png" data-caption="Find a component by name and open it beside the current pane.">Picker</a>
+          <a href="components/explorer.png" data-caption="Browse project files and inspect Git changes.">Explorer</a>
+          <a href="components/preview.png" data-caption="Follow a selected file and see Markdown updates as you edit.">Preview</a>
+          <a href="components/activity.png" data-caption="Track progress, errors and requests for approval.">Activity</a>
+          <a href="components/processes.png" data-caption="Check which processes a pane started and how much memory they use.">Processes</a>
+          <a href="components/ports.png" data-caption="Inspect listening ports and active connections.">Ports</a>
+          <a href="components/costs.png" data-caption="Compare estimated agent usage and reported session costs.">Costs</a>
+          <a href="components/artifacts.png" data-caption="Find recent changes and open generated files in Preview.">Artifacts</a>
+          <a href="components/worktrees.png" data-caption="Open a shell in another Git worktree.">Worktrees</a>
+        </div>
+        <a class="more" href="https://github.com/orhun/ratspace/blob/main/docs/components.md">Build your own component ↗</a>
+      </div>
+      <figure>
+        <a id="zoom" href="components/flight-deck.png" aria-label="Enlarge screenshot">
+          <img id="shot" src="components/flight-deck.png" alt="A terminal connected to Activity and Preview in Space." loading="lazy">
+        </a>
+        <figcaption><button type="button" data-step="-1" aria-label="Previous screenshot">←</button>
+          <span id="caption" aria-live="polite">A terminal connected to Activity and Preview in Space.</span>
+          <button type="button" data-step="1" aria-label="Next screenshot">→</button></figcaption>
+      </figure>
+    </section>
+    <section id="sponsor" class="wrap">
+      <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true"><path d="M1 1h1V0h3v1h1v1h1V1h1V0h3v1h1v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z"/><path fill="#fff2f8" d="M2 2h2v1H3v1H2z"/></svg>
+      <h2>Sponsor the development.</h2>
+      <p>Help keep Ratspace open source and give me more time to work on it.</p>
+      <a class="button" href="https://github.com/sponsors/orhun">Sponsor on GitHub ↗</a>
+    </section>
+  </main>
+  <footer class="wrap"><a href="#top">↑ ratspace</a><a href="https://github.com/orhun">Made by @orhun</a></footer>
+  <dialog aria-label="Component gallery"><form method="dialog"><button aria-label="Close screenshot">×</button></form>
+    <img alt=""><div><button data-step="-1" aria-label="Previous screenshot">←</button><a download>Download PNG</a><button data-step="1" aria-label="Next screenshot">→</button></div>
+  </dialog>
+</body>
+</html>
