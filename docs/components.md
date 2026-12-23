@@ -1,15 +1,36 @@
 # Native Ratspace components
 
-Press **Alt+E** to open the project explorer beside the focused pane. Press it
-again to close the explorer in this tab. The source program keeps running.
-Components support the same focus, resize, move and close actions as shell
-panes in both the multiplexer and Space.
+A native component is a program that draws an interactive interface directly
+in a Ratspace pane. You can use one to review a diff beside an editor, monitor
+a build, or keep a dashboard open while you work.
+
+Each component runs in its own process without a shell or pseudoterminal
+(PTY). Ratspace sends it input and resize events and displays the cells it
+draws. The [component SDK](#implement-a-component) lets you combine Ratatui
+widgets and ratcn controls in the same pane.
+
+When you launch a component, it opens beside its source pane. The original
+program keeps running. You can focus, resize, move and close either pane
+independently in the multiplexer and Space.
 
 In Space, a line connects each component to the pane that launched it. Move
 either pane and the line follows. In the multiplexer, look for a short join
 where their borders touch. Closing the source removes the line.
 
-## Explore a project
+## Built-in components
+
+The [project explorer](../crates/ratspace/src/components/explorer) ships with
+Ratspace. It uses the same SDK as components you [build yourself](#create-a-component).
+
+### Explore a project
+
+Press **Alt+E** to browse files and review Git diffs beside the focused pane.
+Press it again to close the explorer in this tab. You can also launch it from
+a Ratspace shell, where `RATSPACE_BIN` points to the running build's CLI.
+
+```sh
+"$RATSPACE_BIN" component run explorer
+```
 
 Ratspace starts the explorer in the foreground job's working directory, falling
 back to the shell's directory. It opens the local Git repository root when
@@ -35,23 +56,27 @@ read-only and limited to 512 KiB. No editor or shell is started.
 
 ## Create a component
 
-Run these commands in a Ratspace shell. `RATSPACE_BIN` points to the running
-build's CLI, including when you started the desktop with `cargo run`.
+### Counter starter template
+
+The [counter template](../crates/ratspace-component/examples/counter.rs)
+shows how to update a Ratatui label with an interactive ratcn button. Run
+these commands in a Ratspace shell to create and open your own copy.
 
 ```sh
 "$RATSPACE_BIN" component new my-panel
 "$RATSPACE_BIN" component run my-panel
 ```
 
-The first command creates a standalone Cargo project from the
-[counter example](../crates/ratspace-component/examples/counter.rs). It refuses
-to overwrite an existing directory. The second builds the project and opens a
-native pane. Click or press **Enter** to increment the counter.
+`component new` creates a standalone Cargo project and refuses to overwrite an
+existing directory. `component run` builds the project and opens a native pane.
+Click the button or press **Enter** to increment the counter.
 
 Edit `my-panel/src/main.rs` and repeat the run command. Ratspace replaces the
 process in the same pane, preserving its ID and layout while resetting the
 component's in-memory state. A failed build leaves the current pane running.
 **Alt+Q** closes the focused pane.
+
+### Launch and preview options
 
 - Inside the project, `ratspace component run` defaults to the current directory.
   A manifest path or a prebuilt executable works too. Use `--bin NAME` for a
@@ -113,37 +138,44 @@ without shell expansion or arguments.
 
 ## Implement a component
 
-Replace the counter in `src/main.rs` with any Ratatui widgets. A minimal
-read-only component only needs `render`.
+The generated project only depends on `ratspace-component`. A single import
+brings in Ratatui's layout and styling tools, ratcn widgets, and Crossterm
+input events. You can mix widgets in the same buffer.
 
 ```rust
-use ratspace_component::{
-    Component,
-    ratatui::{buffer::Buffer, widgets::{Paragraph, Widget}},
-};
+use ratspace_component::prelude::*;
 
-struct Hello;
+struct Build;
 
-impl Component for Hello {
+impl Component for Build {
     fn render(&mut self, buffer: &mut Buffer) {
-        Paragraph::new("Hello from a native pane").render(buffer.area, buffer);
+        let [title, bar] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(buffer.area);
+        Paragraph::new("Building Ratspace").bold().render(title, buffer);
+        ProgressWidget::new(0.75).render(bar, buffer);
     }
 }
 
 fn main() -> std::io::Result<()> {
-    ratspace_component::run(Hello)
+    run(Build)
 }
 ```
 
+- Use `Paragraph`, `Block` or `widgets::List` for standard Ratatui widgets.
+  ratcn's display widgets such as `ProgressWidget` and `ButtonWidget` also
+  implement `Widget`. They need no event handling.
+- For interactive controls such as `ratcn::Button` or `ratcn::List`, keep a
+  `Ratcn` on your component. Register controls with `render_into` and pass
+  input to `handle_event`. See the [counter](../crates/ratspace-component/examples/counter.rs)
+  and [explorer](../crates/ratspace/src/components/explorer/mod.rs).
+- The full crates are available as `ratspace_component::ratatui`,
+  `ratspace_component::ratcn` and `ratspace_component::crossterm`.
 - Implement `event` for Crossterm keyboard, pointer, paste, focus and resize
   events. The compositor handles its own shortcuts first. Coordinates are
   zero-based cells relative to the pane's content, even after panning in Space.
 - Return `true` from `event` or `tick` to redraw. A resize always redraws.
   Use `tick` for occasional updates. Keep input handling short and do expensive
   work in a worker if the component needs to stay interactive during it.
-- `render` receives a cleared Ratatui buffer. Use ordinary Ratatui widgets or
-  ratcn's `render_into` and `handle_event`. The SDK re-exports Ratatui and
-  Crossterm. The [explorer](../crates/ratspace/src/components/explorer/mod.rs) uses ratcn.
 - The [workspace API](workspace-api.md) is available through
   `RATSPACE_SOCKET`. `RATSPACE_PANE` identifies this component and
   `RATSPACE_SOURCE_PANE` identifies the launching pane, which may have since
