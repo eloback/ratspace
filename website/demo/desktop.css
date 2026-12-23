@@ -1,6 +1,9 @@
 .demo {
   position: relative; width: 100%; min-width: 0; container-type: inline-size;
-  isolation: isolate;
+  isolation: isolate; transition: opacity .32s;
+}
+@media (scripting: enabled) {
+  .demo:has(.desktop[data-stage=waiting]) { opacity: 0; visibility: hidden }
 }
 .desktop {
   position: relative; aspect-ratio: 1.52; border: 1px solid #546d89; border-radius: 9px;

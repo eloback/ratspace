@@ -279,11 +279,8 @@
   }).observe(demo)
   document.addEventListener('visibilitychange', visibility)
   reduced.addEventListener('change', () => { if (reduced.matches && step < end) advance(end) })
-  // Wait for the landing page splash before starting the first command.
-  const splash = document.querySelector('.splash').getAnimations()[0]
   function start() {
     if (step === -1) advance(reduced.matches ? end : 0)
   }
-  if (splash) splash.finished.then(start, start)
-  else start()
+  introduceDesktop().then(start, start)
 })()

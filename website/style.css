@@ -35,26 +35,18 @@ p { color: var(--dim); text-wrap: pretty }
   from { transform: translate(-8px, 11px) rotate(-5deg) }
   to { transform: translate(8px, -11px) rotate(5deg) }
 }
-.splash {
-  position: fixed; inset: 0; pointer-events: none; display: grid; place-items: center;
-  font: clamp(9px, 3.25vw, 26px)/1.18 var(--mono); color: #cbd5e1;
-  animation: splash 1.65s both;
-}
-.splash pre { font: inherit }
-header, main, footer { animation: reveal .45s 1.5s backwards }
-@keyframes splash {
-  0%, 100% { opacity: 0; visibility: hidden }
-  26%, 78% { opacity: 1; visibility: visible }
-}
 @keyframes reveal { from { opacity: 0 } }
-body:has(:target) > .splash, body:target .splash { display: none }
-body:has(:target) > *, body:target > * { animation-delay: 0s }
+/* Prevent a flash before the entrance script runs, with a timed fallback. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .opening > :not(#stars) { animation: reveal .3s 3s backwards }
+}
 header, nav, .links, .button, .powered, .powered a, footer {
   display: flex;
   align-items: center;
 }
 header, footer { justify-content: space-between; padding-block: 22px }
-.brand { color: var(--gold); font: bold 24px var(--mono); letter-spacing: -1.6px }
+.brand { color: var(--gold); z-index: 1 }
+.brand pre { font: bold clamp(4px, 1.4vw, 8px)/1.08 var(--mono); -webkit-text-stroke: .04em }
 nav, .links { gap: clamp(20px, 3vw, 42px); font-size: 16px; font-weight: 600 }
 nav { color: #c7d4e4 }
 .sponsor-link span { font-size: 1.35em; color: #ff9fb2; vertical-align: -.07em }
@@ -68,6 +60,13 @@ nav { color: #c7d4e4 }
 .spark { color: var(--gold); font-size: 1.3em; margin-right: .4em }
 h1, h2 { font-weight: 650; letter-spacing: -.062em; text-wrap: balance; line-height: 1.045 }
 h1 { margin-block: 24px; font-size: clamp(45px, 4.77vw, 71px) }
+h1::after {
+  content: ""; display: inline-block; vertical-align: -.05em;
+  width: .12em; height: .8em; margin-left: .1em; background: var(--gold);
+  animation: blink 1.1s step-end infinite;
+}
+h1.typing::after { visibility: hidden; animation: none }
+@keyframes blink { 50% { opacity: 0 } }
 em { color: var(--gold); font-style: normal }
 h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .lede { font-size: clamp(14px, 1.4vw, 20px); text-wrap: balance }
@@ -172,7 +171,7 @@ footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(-
 @media (max-width: 980px) {
   .hero { grid-template-columns: 1fr; gap: 32px; padding-top: 26px }
   .intro { text-align: center }
-  h1 { font-size: clamp(36px, 8.6vw, 70px) }
+  h1 { font-size: clamp(30px, 8.6vw, 70px) }
   .links { justify-content: center }
   .lede { font-size: clamp(16px, 2.3vw, 19px); margin: auto }
   .demo { max-width: 660px; margin-inline: auto }
@@ -184,7 +183,6 @@ footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(-
 @media (max-width: 630px) {
   .wrap { width: 91% }
   header { padding-block: 16px }
-  .brand { font-size: 18px }
   nav { font-size: 13px; gap: 14px }
   .eyebrow { font-size: 11px }
   .links { gap: 16px; flex-wrap: wrap }
@@ -218,5 +216,4 @@ footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(-
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
   * { animation: none !important; transition: none !important }
-  .splash { display: none }
 }

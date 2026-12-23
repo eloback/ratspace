@@ -12,22 +12,22 @@
   <link rel="stylesheet" href="architecture/layers.css">
   <link rel="stylesheet" href="demo/desktop.css">
   <script defer src="site.js"></script>
+  <script defer src="demo/intro.js"></script>
   <script defer src="demo/desktop.js"></script>
   <script defer src="demo/astronaut.js"></script>
   <script defer src="architecture/layers.js"></script>
   <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
 </head>
-<body id="top">
-  <div class="splash" aria-hidden="true"><pre>               __
+<body id="top" class="opening">
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <img class="astronaut" src="assets/rat.svg" alt="" width="112" height="96" hidden>
+  <header class="wrap">
+    <a class="brand" href="#top" aria-label="Ratspace"><pre aria-hidden="true">               __
    _________ _/ /__________  ____ _________
   / ___/ __ `/ __/ ___/ __ \/ __ `/ ___/ _ \
  / /  / /_/ / /_(__  ) /_/ / /_/ / /__/  __/
 /_/   \__,_/\__/____/ .___/\__,_/\___/\___/
-                   /_/</pre></div>
-  <canvas id="stars" aria-hidden="true"></canvas>
-  <img class="astronaut" src="assets/rat.svg" alt="" width="112" height="96" hidden>
-  <header class="wrap">
-    <a class="brand" href="#top">ratspace</a>
+                   /_/</pre></a>
     <nav aria-label="Main">
       <a href="https://github.com/orhun/ratspace">GitHub</a>
       <a href="docs/">Docs</a>
@@ -38,7 +38,7 @@
     <section class="hero wrap">
       <div class="intro">
         <p class="eyebrow"><span class="spark">✦</span> A terminal-first desktop for Linux</p>
-        <h1>Your terminals<br>and apps, together<br>in <em>one space.</em></h1>
+        <h1><span>Your terminals</span><br><span>and apps, together</span><br><span>in </span><em>one space</em></h1>
         <p class="lede">
           <span>Run graphical apps right inside your terminal multiplexer.</span>
           <span>Arrange everything for your workflow on an endless space.</span>
