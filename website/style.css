@@ -45,7 +45,7 @@ header, nav, .brand, .links, .button, .powered, .powered a, footer, figcaption, 
   display: flex;
   align-items: center;
 }
-header, footer { justify-content: space-between; padding-block: 30px }
+header, footer { justify-content: space-between; padding-block: 22px }
 .brand { font: bold 24px var(--mono); letter-spacing: -1.6px; gap: 7px }
 nav, .links { gap: clamp(20px, 3vw, 42px); font-size: 16px; font-weight: 600 }
 nav { color: #c7d4e4 }
@@ -54,7 +54,7 @@ nav { color: #c7d4e4 }
   display: grid;
   grid-template-columns: 48% 52%;
   align-items: center;
-  padding-block: clamp(68px, 10vh, 135px) clamp(72px, 12vh, 154px);
+  padding-block: clamp(24px, 4vw, 56px) clamp(32px, 4.5vw, 64px);
 }
 .eyebrow { color: #9dcafb; font: 13px/1.6 var(--mono); letter-spacing: .045em }
 .spark { color: var(--gold); font-size: 1.3em; margin-right: .4em }
@@ -63,17 +63,7 @@ h1 { margin-block: 24px; font-size: clamp(45px, 4.77vw, 71px) }
 em { color: var(--gold); font-style: normal }
 h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .lede { max-width: 25em; font-size: clamp(17px, 1.4vw, 20px) }
-kbd {
-  border: 1px solid #485b73;
-  border-bottom-width: 2px;
-  padding: .08em .32em;
-  color: #e2eafa;
-  background: #192437;
-  border-radius: 4px;
-  font: .81em var(--mono);
-  white-space: nowrap;
-}
-.links { margin-top: 37px; gap: 26px }
+.links { margin-top: 28px; gap: 26px }
 .button {
   gap: 11px;
   width: fit-content;
@@ -139,68 +129,130 @@ kbd {
 .preview strong { display: inline-block; margin-bottom: .44em }
 .powered {
   justify-content: center; gap: clamp(26px, 4vw, 64px);
-  border-block: 1px solid var(--line); padding-block: 37px;
+  border-block: 1px solid var(--line); padding-block: 22px;
   font: 15px var(--mono); color: var(--dim);
 }
 .powered a { font: 600 25px "Space Grotesk", sans-serif; color: var(--text); gap: 10px; letter-spacing: -.04em }
 .powered a:hover { opacity: .8 }
-.gallery {
-  padding-block: clamp(78px, 9vw, 148px); display: grid; align-items: center;
-  grid-template-columns: 40% 54%; gap: 6%;
+.ratatui-logo { filter: brightness(1.3) }
+.rust-logo { filter: invert(1) }
+.workflows {
+  padding-block: clamp(38px, 5vw, 70px); display: grid; align-items: center;
+  grid-template-columns: 39% 56%; column-gap: 5%; row-gap: 22px;
 }
-.choices { display: flex; flex-wrap: wrap; gap: 9px; margin-block: 28px }
-.choices a, figcaption button, dialog button {
-  padding: .55em .85em; font: 14px var(--mono); color: #c5d5e6;
+.workflows figure { grid-area: 1 / 2 / 3 / 3 }
+.examples { margin-top: 22px; display: grid }
+.examples button {
+  text-align: left; font-weight: 600; line-height: 1.35;
+  border-left: 2px solid var(--line); padding: 9px 18px;
+}
+.examples button[aria-pressed=true] {
+  border-color: var(--gold); color: var(--gold);
+  background: linear-gradient(90deg, #ffca7614, transparent);
+}
+.examples small { display: block; font: 13px/1.6 var(--mono); color: var(--dim); margin-top: 2px }
+.more { width: fit-content; color: #9dcafb; font-weight: 600; font-size: 16px }
+
+.workflow { position: relative; aspect-ratio: 640 / 400; container-type: inline-size; font-family: var(--mono) }
+.workflow svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none }
+.signals use { opacity: 0; stroke: var(--gold); stroke-width: 7; stroke-linecap: round; stroke-dasharray: .001 1 }
+.workflow .pane { font-size: 2.45cqw; line-height: 1.5; width: 45.9375%; top: 43%; height: 55% }
+.workflow .command { left: 20.3125%; top: 0; width: 59.375%; height: 27%; background: #0e1624 }
+.workflow .body { padding: .8em .9em; white-space: pre }
+.command .body { padding-block: .62em }
+.command .body div { color: var(--dim) }
+.workflow .command b, .workflow strong { color: #91caff }
+.command strong { color: var(--text) }
+.source { left: 0 }
+.result { right: 0 }
+.workflow .row { display: block; padding: .13em .5em; margin-inline: -.5em }
+.workflow button.row { text-align: left; width: calc(100% + 1em) }
+.workflow button.row:hover { text-decoration: underline }
+.workflow .selected, .workflow [aria-pressed=true] { color: var(--gold); background: #2b3d56; border-radius: 2px }
+.workflow .progress { margin: .55em 0; height: .42em }
+.workflow .progress::before { width: var(--value) }
+.workflow .cost {
+  display: flex; align-items: center; gap: .8em; margin: .5em 0 .8em;
+  font-size: 1.25em; font-weight: 700;
+}
+.cost::before {
+  content: ""; height: 2.7em; aspect-ratio: 1; border-radius: 50%;
+  background: conic-gradient(var(--gold) var(--value), #91caff 0);
+  mask: radial-gradient(transparent 46%, black 47%);
+}
+figcaption, dialog div { gap: .8em; justify-content: space-between; margin-top: 1.1em; text-align: center; color: var(--dim); font-size: .88rem }
+.playback { display: flex; gap: 6px }
+figcaption button, #zoom, dialog button {
+  display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0;
+  font: 18px var(--mono); color: #c5d5e6;
   background: #172235; border: 1px solid #394962; border-radius: 5px;
 }
-.choices a[aria-current], .choices a:hover, figcaption button:hover, dialog button:hover { color: var(--gold); border-color: var(--gold) }
-.more { color: #9dcafb; font-weight: 600; font-size: 16px }
-#zoom {
-  display: grid; place-items: center; height: clamp(340px, 36vw, 520px); cursor: zoom-in;
-}
-#shot { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain }
-figcaption, dialog div { gap: 1em; justify-content: space-between; margin-top: 1.4em; text-align: center; color: var(--dim); font-size: .9rem }
-figcaption button, dialog button { font-size: 20px; padding: .22em .55em }
-#sponsor { border-top: 1px solid var(--line); text-align: center; padding-block: clamp(78px, 9vw, 136px) }
+figcaption button:hover, #zoom:hover, dialog button:hover { color: var(--gold); border-color: var(--gold) }
+#zoom { cursor: zoom-in; display: flex; justify-content: center; gap: 7px; width: auto; padding: 0 10px; font-size: 13px }
+noscript img { width: 100% }
+@media (scripting: none) { .workflow, figcaption { display: none } }
+#sponsor { border-top: 1px solid var(--line); text-align: center; padding-block: clamp(40px, 5vw, 68px) }
+#sponsor img { vertical-align: -.1em }
 #sponsor svg { color: #ff9fb2 }
-#sponsor .button { margin: 32px auto 0; background: #ffb1c1 }
+#sponsor .button { margin: 24px auto 0; background: #ffb1c1 }
 #sponsor .button:hover { background: #ffcddb }
 footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(--dim) }
 dialog { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; width: fit-content; max-width: 96vw; padding: 16px }
 dialog img { display: block; max-width: 100%; max-height: 76dvh; margin-inline: auto }
 dialog::backdrop { background: #060d19eb }
 dialog form { position: absolute; top: 10px; right: 10px }
-@media (max-width: 1030px) {
-  .hero { grid-template-columns: 1fr; gap: 64px; padding-top: 46px }
+@media (max-width: 1180px) {
+  #zoom span { display: none }
+}
+@media (max-width: 980px) {
+  .hero { grid-template-columns: 1fr; gap: 32px; padding-top: 26px }
   .intro { text-align: center }
   h1 { font-size: clamp(36px, 8.6vw, 70px) }
   .links { justify-content: center }
   .lede { max-width: 32em; margin: auto }
   .scene { max-width: 630px; margin-inline: auto }
-  .gallery { grid-template-columns: 1fr; gap: 46px; max-width: 690px }
-  #zoom { height: min(76vw, 525px) }
+  .workflows { grid-template-columns: 1fr; gap: 30px; max-width: 690px }
+  .workflows figure { grid-area: auto }
+  .examples { grid-template-columns: 1fr 1fr; gap: 6px 0 }
+  .examples button { padding: 7px 12px }
 }
 @media (max-width: 630px) {
   .wrap { width: 91% }
-  header { padding-block: 20px }
+  header { padding-block: 16px }
   .brand { font-size: 18px; gap: 4px }
   .brand img { width: 37px; height: auto }
   nav { font-size: 13px; gap: 14px }
-  nav a:nth-child(2) { display: none }
   .eyebrow { font-size: 11px }
   .links { gap: 16px; flex-wrap: wrap }
   .button, .links { font-size: 14px }
   .button { padding: 12px 14px; gap: 7px }
-  .powered { gap: 22px; flex-wrap: wrap; padding-block: 28px }
+  .powered { gap: 12px 5vw; flex-wrap: wrap; padding-block: 18px }
   .powered span { text-align: center; width: 100%; font-size: 13px }
-  .powered a { font-size: 21px }
-  .powered a img { width: 120px; height: auto }
-  .powered a:first-of-type img { width: 29px }
-  .gallery, #sponsor { font-size: 16px }
-  .choices { gap: 7px }
-  .choices a { font-size: 13px; padding: .55em .68em }
+  .powered a { font-size: 4.6vw; gap: 1vw }
+  .powered a img { width: 7vw; height: auto }
+  .powered .ratatui-logo { width: 28vw }
+  .workflows, #sponsor { font-size: 16px }
+  .workflows { gap: 20px }
+  .examples { margin-top: 16px }
+  .examples small { font-size: clamp(10px, 2.8vw, 13px) }
+  .examples button { font-size: 15px; padding: 5px 8px }
   .paths { overflow: hidden }
-  figcaption { font-size: 14px }
+  figcaption { font-size: 14px; gap: 8px }
+  footer { flex-wrap: wrap; gap: 14px; font-size: 12px }
+}
+@media (max-width: 520px) {
+  .workflow { aspect-ratio: 640 / 520 }
+  .workflow .pane { font-size: 3cqw }
+  .workflow .command { left: 15%; width: 70% }
+  .workflow .body { padding: .68em .65em }
+  .workflow button.row { min-height: 24px }
+  .workflow .cost { gap: .45em }
+}
+@media (max-width: 380px) {
+  nav { gap: 10px }
+  .sponsor-link span { display: none }
+  .brand img { width: 28px }
+  .links { gap: 10px; font-size: 13px }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
