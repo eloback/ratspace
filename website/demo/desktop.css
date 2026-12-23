@@ -159,4 +159,8 @@
   .desktop .client.show-app .strip { min-height: 19px }
   .demo-controls { gap: 7px; font-size: 13px; margin-top: 7px }
 }
+@media (max-width: 360px) and (prefers-reduced-motion: no-preference) {
+  /* Center the instructions in the space beside the astronaut. */
+  .demo-hint { padding-inline-start: 36px }
+}
 @media (scripting: none) { .desktop, .demo-controls, .demo-hint { display: none } }

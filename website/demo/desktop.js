@@ -29,7 +29,7 @@
     ['tested', 1450, 'Codex runs the tests'],
     ['return', 1650, 'See the moon in Firefox'],
     ['overview', 1400, 'See both tabs in Space'],
-    ['play', 0, 'Drag panes or pick a tab.']
+    ['play', 0, 'Drag panes or pick a tab. Try it now!']
   ]
   const end = steps.length - 1
   const startsAt = name => steps.findIndex(([stage]) => stage === name)
