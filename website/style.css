@@ -60,12 +60,14 @@ nav { color: #c7d4e4 }
 .spark { color: var(--gold); font-size: 1.3em; margin-right: .4em }
 h1, h2 { font-weight: 650; letter-spacing: -.062em; text-wrap: balance; line-height: 1.045 }
 h1 { margin-block: 24px; font-size: clamp(45px, 4.77vw, 71px) }
-h1::after {
+h1::after, .typing-cursor {
   content: ""; display: inline-block; vertical-align: -.05em;
-  width: .12em; height: .8em; margin-left: .1em; background: var(--gold);
-  animation: blink 1.1s step-end infinite;
+  width: .26em; height: .8em; margin-left: .1em; background: var(--gold);
 }
+h1::after { animation: blink 1.1s step-end infinite }
 h1.typing::after { visibility: hidden; animation: none }
+/* The next letter already occupies this space. */
+.typing-cursor { margin-right: -.36em }
 @keyframes blink { 50% { opacity: 0 } }
 em { color: var(--gold); font-style: normal }
 h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
