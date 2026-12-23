@@ -1,0 +1,71 @@
+#architecture { border-top: 1px solid var(--line); padding-block: 36px }
+.arch-stage { display: grid; place-items: center }
+.arch-frame {
+  width: 100%; display: grid; align-items: center;
+  grid-template-columns: 23% 59% 18%;
+}
+.arch-story { z-index: 1; font-size: clamp(16px, 1.3vw, 18px) }
+.arch-story h2 { font-size: clamp(34px, 3.65vw, 54px); margin-block: 16px }
+.layer-count { color: var(--dim); margin-left: .6em; white-space: nowrap }
+.arch-controls { display: none; align-items: center; gap: 12px; margin-top: 24px }
+.arch-controls button {
+  min-width: 40px; min-height: 40px; font: 16px var(--mono);
+  color: var(--gold); border: 1px solid var(--line); border-radius: 5px;
+}
+.arch-controls button:hover { border-color: var(--gold) }
+.arch-controls .arch-next { padding-inline: 12px }
+.arch-story .more:not([hidden]) { display: inline-block; margin-top: 8px }
+.arch-controls [hidden] { display: none }
+.stack {
+  width: 100%; overflow: visible; pointer-events: none;
+  font: 18px var(--mono); fill: #d7e5f4; font-variant-ligatures: none;
+}
+.stack .internal, .stack .detail { opacity: 0 }
+.layer-list {
+  visibility: hidden; display: grid; align-self: stretch;
+  grid-template-rows: repeat(6, 1fr);
+}
+.layer-list button {
+  padding-left: 16px; text-align: left; color: var(--dim);
+  font: 600 clamp(14px, 1.2vw, 18px)/1.5 var(--mono);
+}
+.layer-list small { display: block; font-size: .82em; font-weight: 400; color: #90a3ba }
+.layer-list button:hover, .layer-list button[aria-pressed=true] { color: var(--gold) }
+.layer-list button[aria-pressed=true] small { color: var(--text) }
+#architecture[data-ready] .arch-controls { display: flex }
+#architecture[data-scroll] { padding-block: 0; height: calc(100svh + min(350svh, 2880px)) }
+#architecture[data-scroll] .arch-stage { position: sticky; top: 0; height: 100svh }
+#architecture[data-scroll] .arch-frame { max-width: 186svh }
+
+@media (min-width: 901px) {
+  #architecture[data-layer] .arch-story { min-height: 350px; display: flex; flex-direction: column }
+  #architecture[data-layer] .arch-controls { margin-top: auto; padding-top: 20px }
+  .arch-controls { flex-wrap: wrap }
+}
+@media (min-width: 901px) and (max-width: 1080px) {
+  .arch-story .eyebrow { font-size: 11px; letter-spacing: 0 }
+}
+@media (max-width: 900px) {
+  .arch-frame { grid-template-columns: 1fr; max-width: 600px }
+  #architecture[data-scroll] .arch-frame { max-width: min(600px, calc((100svh - 310px) * 1.18)) }
+  .arch-story { position: relative; font-size: 15px; line-height: 1.5; min-height: 164px }
+  .arch-story h2 { font-size: clamp(26px, 6.7vw, 36px); margin: 15px 0 12px }
+  .arch-controls { position: absolute; right: 0; top: -5px; margin: 0; gap: 6px }
+  .arch-controls button { min-width: 36px; min-height: 36px; font-size: 14px }
+  .arch-controls .arch-next { padding-inline: 8px }
+  .arch-story .more { font-size: 14px }
+  .layer-list {
+    grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr);
+    margin-top: 10px; gap: 3px 4px;
+  }
+  .layer-list button {
+    border-bottom: 1px solid var(--line); text-align: center;
+    font: 600 clamp(12px, 3.3vw, 16px) "Space Grotesk", sans-serif;
+    min-height: 42px; padding: 0;
+  }
+  .layer-list button[aria-pressed=true] { border-color: var(--gold) }
+  .layer-list small, .stack .leaders { display: none }
+}
+@media (max-width: 400px) {
+  .arch-story { min-height: 178px }
+}

@@ -9,7 +9,9 @@
   <link rel="icon" href="assets/rat.svg">
   <link rel="preload" href="assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="architecture/layers.css">
   <script defer src="site.js"></script>
+  <script defer src="architecture/layers.js"></script>
 </head>
 <body id="top">
   <div class="splash" aria-hidden="true"><pre>               __
@@ -136,6 +138,55 @@
         <noscript><img src="components/flight-deck.png" alt="Terminal connected to Activity and Preview in Space."></noscript>
       </figure>
       <a class="more" href="docs/components.html#create-a-component">Build your own component ↗</a>
+    </section>
+    <section id="architecture" class="wrap" aria-label="Ratspace architecture">
+      <div class="arch-stage">
+        <div class="arch-frame">
+          <div class="arch-story">
+            <p class="eyebrow"><span class="spark">✦</span> Architecture <span class="layer-count"></span></p>
+            <div aria-live="polite" aria-atomic="true">
+              <h2>Inside Ratspace.</h2>
+              <p class="layer-copy">A terminal, a browser and two native components share this desktop.</p>
+              <a class="more" href="docs/" hidden>Try Ratspace ↗</a>
+            </div>
+            <div class="arch-controls">
+              <button type="button" class="arch-prev" aria-label="Previous layer">↑</button>
+              <button type="button" class="arch-next">Explore layers ↓</button>
+            </div>
+          </div>
+          <svg class="stack" viewBox="0 0 1000 840" aria-hidden="true">
+            <g transform="translate(50 150)">
+              <g id="display" class="internal"><use href="architecture/desktop.svg#display"/></g>
+              <g id="layout" class="internal"><use href="architecture/desktop.svg#layout"/></g>
+              <g id="shells">
+                <use class="skyline" href="architecture/desktop.svg#skyline"/>
+                <use href="architecture/desktop.svg#shells"/>
+                <use class="detail" href="architecture/desktop.svg#cell-grid"/>
+              </g>
+              <g id="widgets">
+                <use class="detail" href="architecture/desktop.svg#message"/>
+                <use href="architecture/desktop.svg#widgets"/>
+              </g>
+              <g id="browser">
+                <use class="detail" href="architecture/desktop.svg#client"/>
+                <use href="architecture/desktop.svg#browser"/>
+              </g>
+              <g id="overlay">
+                <use class="detail" href="architecture/desktop.svg#bounds"/>
+                <use href="architecture/desktop.svg#overlay"/>
+              </g>
+            </g>
+          </svg>
+          <div class="layer-list" role="group" aria-label="Explore a layer">
+            <button type="button" aria-controls="overlay">Space<small>Desktop overlay</small></button>
+            <button type="button" aria-controls="browser">Graphical apps<small>Wayland surfaces</small></button>
+            <button type="button" aria-controls="widgets">Components<small>Ratatui</small></button>
+            <button type="button" aria-controls="shells">Terminals<small>PTY + fux-vt</small></button>
+            <button type="button" aria-controls="layout">Multiplexer<small>Tabs and panes</small></button>
+            <button type="button" aria-controls="display">Compositor<small>Smithay</small></button>
+          </div>
+        </div>
+      </div>
     </section>
     <section id="sponsor" class="wrap">
       <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true"><path d="M1 1h1V0h3v1h1v1h1V1h1V0h3v1h1v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z"/><path fill="#fff2f8" d="M2 2h2v1H3v1H2z"/></svg>
