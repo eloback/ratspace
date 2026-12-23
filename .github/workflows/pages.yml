@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "crates/ratspace/config/ratspace.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
