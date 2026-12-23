@@ -1,13 +1,12 @@
 use anyhow::{Context, Result, anyhow};
 use ratatui::{
-    buffer::{Buffer, CellDiffOption},
+    buffer::{Buffer, CellDiffOption, CellWidth},
     style::Modifier,
 };
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     utils::Transform,
 };
-use unicode_width::UnicodeWidthStr;
 
 use crate::{
     color::ColorResolver,
@@ -162,7 +161,7 @@ impl RatatuiSmithay {
                     && (previous_cursor == Some((x, y))
                         || cursor == Some((x, y))
                         || (x + 1 < cols
-                            && cell.symbol().width() > 1
+                            && cell.cell_width() > 1
                             && (previous_cursor == Some((x + 1, y))
                                 || cursor == Some((x + 1, y)))));
                 if !full_redraw && !cursor_cell && self.previous_cells[(x, y)] == *cell {
@@ -170,16 +169,12 @@ impl RatatuiSmithay {
                 }
 
                 self.previous_cells[(x, y)] = cell.clone();
-                let wide_continuation = x > 0 && cells[(x - 1, y)].symbol().width() > 1;
+                let wide_continuation = x > 0 && cells[(x - 1, y)].cell_width() > 1;
                 if cell.diff_option == CellDiffOption::Skip || wide_continuation {
                     continue;
                 }
 
-                let columns = match cell.diff_option {
-                    CellDiffOption::ForcedWidth(width) => width.get(),
-                    _ => cell.symbol().width().clamp(1, u16::MAX as usize) as u16,
-                }
-                .min(cols.saturating_sub(x).max(1));
+                let columns = cell.cell_width().clamp(1, cols - x);
                 let (foreground, background) = self.colors.cell_colors(cell);
                 let modifiers = cell.modifier;
                 let blank = cell.symbol() == " "

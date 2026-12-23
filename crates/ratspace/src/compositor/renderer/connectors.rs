@@ -1,7 +1,12 @@
 //! Draw component links below panes, then join them to each pane's own frame.
 
-use ratatui::{buffer::Buffer, layout::Rect, style::Color, symbols::merge::MergeStrategy};
-use std::time::Instant;
+use ratatui::{
+    buffer::{Buffer, CellDiffOption},
+    layout::Rect,
+    style::Color,
+    symbols::merge::MergeStrategy,
+};
+use std::{num::NonZeroU16, time::Instant};
 
 use super::{Multiplexer, Pane, PaneId, PaneStyle, Space, UiPalette};
 use crate::compositor::state::space::{SpaceItem, Target};
@@ -59,7 +64,16 @@ impl Port {
         {
             match self.mark {
                 Mark::Join(stroke) => cell.merge_symbol(stroke, MergeStrategy::Fuzzy),
-                Mark::Arrow(arrow) => cell.set_symbol(arrow),
+                Mark::Arrow(arrow) => {
+                    // Overstrike the line in a single cell, even where routes coincide.
+                    let Some(stroke @ '─'..='╿') = cell.symbol().chars().next() else {
+                        cell.set_symbol(arrow);
+                        return;
+                    };
+                    let symbol = format!("{stroke}{arrow}");
+                    cell.set_symbol(&symbol)
+                        .set_diff_option(CellDiffOption::ForcedWidth(NonZeroU16::MIN))
+                }
             };
         }
     }
@@ -280,6 +294,7 @@ pub(super) fn join_tiled(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::buffer::CellWidth;
 
     #[test]
     fn touching_frames_join_only_along_the_shared_edge() {
@@ -290,7 +305,7 @@ mod tests {
         assert_eq!((right.x, left.x), (4, 3));
         right.join(&mut cells);
         left.join(&mut cells);
-        assert_eq!(cells[(3, 2)].symbol(), "◂");
+        assert_eq!(cells[(3, 2)].symbol(), "│◂");
         assert_eq!(cells[(4, 2)].symbol(), "┤");
         assert!(route(a, Bounds::new(4, 3, 3, 3), None).is_none());
         assert!(route(a, Bounds::new(5, 0, 3, 3), None).is_none());
@@ -300,10 +315,10 @@ mod tests {
     fn arrow_points_into_the_component_on_every_side() {
         let center = Bounds::new(5, 5, 3, 3);
         for (x, y, tip, arrow) in [
-            (10, 5, (9, 6), "▸"),
-            (0, 5, (3, 6), "◂"),
-            (5, 10, (6, 9), "▾"),
-            (5, 0, (6, 3), "▴"),
+            (10, 5, (9, 6), "─▸"),
+            (0, 5, (3, 6), "─◂"),
+            (5, 10, (6, 9), "│▾"),
+            (5, 0, (6, 3), "│▴"),
         ] {
             let mut cells = Buffer::empty(Rect::new(0, 0, 13, 13));
             let ports = route(
@@ -316,6 +331,7 @@ mod tests {
                 port.join(&mut cells);
             }
             assert_eq!(cells[tip].symbol(), arrow);
+            assert_eq!(cells[tip].cell_width(), 1);
             assert_eq!(cells[((x + 1) as u16, (y + 1) as u16)].symbol(), " ");
         }
     }
@@ -330,10 +346,10 @@ mod tests {
         assert_eq!(cells[(4, 1)].symbol(), "╮");
         assert_eq!(cells[(4, 2)].symbol(), "│");
         assert_eq!(cells[(4, 3)].symbol(), "╰");
-        assert_eq!(cells[(5, 3)].symbol(), "▸");
+        assert_eq!(cells[(5, 3)].symbol(), "─▸");
         cells.reset();
         route(b.transpose(), a, Some((&mut cells, Color::Reset))).unwrap();
-        assert_eq!(cells[(1, 3)].symbol(), "▴");
+        assert_eq!(cells[(1, 3)].symbol(), "│▴");
         assert_eq!(cells[(1, 4)].symbol(), "╰");
         assert_eq!(cells[(2, 4)].symbol(), "─");
         assert_eq!(cells[(3, 4)].symbol(), "╮");
