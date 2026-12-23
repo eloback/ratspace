@@ -236,12 +236,7 @@ impl State {
                             });
                         }
                         self.finish_pane_animation();
-                        if previous_active
-                            != self.multiplexer.as_ref().map(Multiplexer::active_pane_id)
-                        {
-                            let focused = self.focused_window_for_active_pane();
-                            self.set_app_focus(focused);
-                        }
+                        self.focus_after_close(previous_active);
                         layout_changed = true;
                         changed = true;
                         break;

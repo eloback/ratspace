@@ -173,6 +173,16 @@ impl State {
             return Ok(());
         }
         self.finish_pane_animation();
+        self.focus_after_close(previous);
+        if self.space.visible {
+            self.sync_space_layout();
+        }
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    pub(super) fn focus_after_close(&mut self, previous: Option<PaneId>) {
         let active = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
         if previous != active || (self.space.visible && self.space.focus.is_none()) {
             let focused = self.focused_window_for_active_pane();
@@ -182,15 +192,15 @@ impl State {
                     .or_else(|| active.map(Target::Terminal));
                 self.space.selected = target.clone();
                 self.space_focus(target);
+                if previous != active
+                    && self.space.transition.is_none()
+                    && active.is_some_and(|id| !self.space_pane_in_view(id))
+                {
+                    self.follow_space_pane();
+                }
             } else {
                 self.set_app_focus(focused);
             }
         }
-        if self.space.visible {
-            self.sync_space_layout();
-        }
-        self.resize_terminal()?;
-        self.request_redraw();
-        Ok(())
     }
 }

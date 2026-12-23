@@ -361,6 +361,10 @@ impl State {
         {
             return false;
         }
+        self.space_pane_in_view(pane)
+    }
+
+    pub(super) fn space_pane_in_view(&self, pane: PaneId) -> bool {
         let Some(item) = self.space.item(&Target::Terminal(pane)) else {
             return false;
         };

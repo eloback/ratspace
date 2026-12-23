@@ -172,17 +172,21 @@ impl State {
         let grid_columns = (tab_count as f64).sqrt().ceil() as usize;
         let stride_x = f64::from(group_width) + 16.0;
         let stride_y = f64::from(group_height) + 8.0;
-        let positions: rustc_hash::FxHashMap<_, _> = self
+        // Keep the stacking order established by space clicks across layout refreshes.
+        let order: rustc_hash::FxHashMap<_, _> = self
             .space
             .items
             .iter()
-            .filter_map(|item| match item.target {
-                Target::Terminal(id) if item.moved => {
-                    Some((id, (item.x, item.y, item.width, item.height)))
-                }
-                _ => None,
-            })
+            .enumerate()
+            .map(|(index, item)| (item.target.clone(), index))
             .collect();
+        // A close must not expand the remaining splits over the outgoing
+        // frames, especially when an entire component tree closes at once.
+        let closing = !self.space.exits.is_empty()
+            && tabs
+                .iter()
+                .flat_map(|(_, panes)| panes)
+                .all(|(id, _)| order.contains_key(&Target::Terminal(*id)));
         let mut items = Vec::new();
         for (tab, panes) in tabs {
             let (base, base_y) =
@@ -218,14 +222,13 @@ impl State {
             }
         }
         for item in &mut items {
-            if let Target::Terminal(id) = item.target
-                && let Some(&(x, y, width, height)) = positions.get(&id)
+            if let Target::Terminal(_) = item.target
+                && let Some(&index) = order.get(&item.target)
+                && (self.space.items[index].moved || closing)
             {
-                item.x = x;
-                item.y = y;
-                item.width = width;
-                item.height = height;
-                item.moved = true;
+                let old = &self.space.items[index];
+                (item.x, item.y, item.width, item.height) = (old.x, old.y, old.width, old.height);
+                item.moved = old.moved;
             }
         }
         for (surface, pane) in &self.window_panes {
@@ -241,14 +244,6 @@ impl State {
                 (app.x, app.y, app.width, app.height) = (x, y, width, height);
             }
         }
-        // Keep the stacking order established by space clicks across layout refreshes.
-        let order: rustc_hash::FxHashMap<_, _> = self
-            .space
-            .items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| (item.target.clone(), index))
-            .collect();
         let now = std::time::Instant::now();
         for item in &items {
             if let Target::Terminal(id) = item.target
