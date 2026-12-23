@@ -21,7 +21,6 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
-# Terminal shortcuts do not require the leader. Shift-drag overrides TUI mouse capture.
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },
@@ -48,7 +47,6 @@ keys = [
   { key = "h", action = "FocusPreviousPane" },
   { key = "l", action = "FocusNextPane" },
   { key = "Enter", action = "ToggleTerminalFocus" },
-  # Adjust the focused pane, or hold Shift to change all panes.
   { key = "=", action = "IncreasePaneFontSize" },
   { key = "-", action = "DecreasePaneFontSize" },
   { key = "0", action = "ResetPaneFontSize" },
