@@ -7,24 +7,7 @@
   const sponsor = document.querySelector('#sponsor')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
-  // Travel down the left margin alongside the demo. On narrow screens the
-  // same route runs across the empty space above the desktop's left corner.
-  const route = {
-    terminal: [.16, -12],
-    split: [.43, 9],
-    space: [.67, 16],
-    browser: [.81, 6],
-    explore: [.57, -14],
-    preview: [.34, -9],
-    arrange: [.20, 2],
-    agent: [.45, 14],
-    costs: [.72, 10],
-    tested: [.58, -8],
-    return: [.32, -14],
-    overview: [.45, 9],
-    play: [.19, -6]
-  }
-
+  // The rat has one resting place per section, independent of demo playback.
   function destination() {
     const box = desktop.getBoundingClientRect()
     const margin = hero.getBoundingClientRect().left
@@ -34,23 +17,18 @@
     const narrow = size < 34
     const x = margin - Math.min(90, margin / 2)
     if (box.bottom > Math.min(height * .32, box.height)) {
-      const [progress, angle] = route[desktop.dataset.stage] ?? route.play
-      if (narrow) {
-        return [box.left + box.width * (.05 + progress * .23), box.top - 13, angle, 34]
-      }
-      return [x, box.top + box.height * progress, angle, size]
+      if (narrow) return [box.left + 21, box.top - 20, -6, 34]
+      return [x, box.top + box.height * .2, -6, size]
     }
 
     const arch = architecture.getBoundingClientRect()
     if (arch.bottom > height * .6) {
       const frame = architecture.querySelector('.arch-frame').getBoundingClientRect()
-      const progress = Math.max(0, Math.min(1, -arch.top / Math.max(1, arch.height - height)))
-      const angle = -12 + progress * 24
       if (narrow) {
         const clearance = Math.max(26, frame.top - 20)
-        return [frame.left + frame.width * (.08 + progress * .22), frame.top - 36, angle, Math.min(44, clearance)]
+        return [frame.left + frame.width * .12, frame.top - 36, -8, Math.min(44, clearance)]
       }
-      return [x, frame.top + frame.height * (.16 + progress * .68), angle, size]
+      return [x, frame.top + frame.height * .3, -8, size]
     }
     const heart = sponsor.getBoundingClientRect()
     if (heart.top < height * .65) {
@@ -61,8 +39,7 @@
     return [x, panes.top + panes.height * .35, 8, size]
   }
 
-  // Retarget a single spring, preserving its position and velocity even on
-  // skip, replay and anchor jumps. CSS handles the drift once it settles.
+  // Keep the spring's velocity across sections. CSS handles the idle drift.
   let position, target, frame, last
   const velocity = [0, 0, 0, 0]
   function fly(now) {
@@ -83,7 +60,7 @@
     frame = moving ? requestAnimationFrame(fly) : 0
   }
   function follow() {
-    if (reduced.matches || desktop.dataset.stage === 'waiting') {
+    if (reduced.matches) {
       rat.hidden = true
       cancelAnimationFrame(frame)
       frame = 0
@@ -98,9 +75,9 @@
       frame = requestAnimationFrame(fly)
     }
   }
-  new MutationObserver(follow).observe(desktop, { attributes: true, attributeFilter: ['data-stage'] })
   addEventListener('scroll', follow, { passive: true })
   addEventListener('resize', follow)
   reduced.addEventListener('change', follow)
   follow()
+  document.fonts.ready.then(follow)
 })()
