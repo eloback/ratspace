@@ -196,13 +196,18 @@ impl State {
                                 .ok_or_else(|| RpcError::invalid("unsupported key"))?,
                         );
                     }
+                    if !pane.has_input_capacity(bytes.len()) {
+                        return Err(RpcError::new(-32000, "terminal input queue full"));
+                    }
                     pane.write_to_shell(&bytes)?;
                 } else {
                     if send.text.is_some() {
                         return Err(RpcError::invalid("use a named key for component input"));
                     }
-                    if let Some(key) = key {
-                        pane.component_event(Event::Key(key));
+                    if let Some(key) = key
+                        && !pane.component_event(Event::Key(key))
+                    {
+                        return Err(RpcError::new(-32000, "component input unavailable"));
                     }
                 }
                 Ok(json!({"id":id.external(),"sent":true}))

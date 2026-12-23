@@ -136,8 +136,8 @@ impl Component {
         self.child.id()
     }
 
-    pub fn send(&self, event: Event) {
-        let _ = self.input.try_send(Request::Input(event));
+    pub fn send(&self, event: Event) -> bool {
+        self.input.try_send(Request::Input(event)).is_ok()
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {

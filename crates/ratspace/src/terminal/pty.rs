@@ -134,10 +134,14 @@ impl PtySession {
         })
     }
 
+    pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
+        self.pending_input.len().saturating_add(len) <= 16 * 1024 * 1024
+    }
+
     /// Sends input or emulator replies to the shell.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         // Preserve the order of keystrokes, paste frames and terminal replies.
-        if self.pending_input.len().saturating_add(bytes.len()) > 16 * 1024 * 1024 {
+        if !self.has_input_capacity(bytes.len()) {
             return Ok(());
         }
         let written = if self.pending_input.is_empty() {

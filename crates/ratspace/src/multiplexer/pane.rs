@@ -154,8 +154,7 @@ impl Pane {
 
     pub(crate) fn component_event(&self, event: Event) -> bool {
         if let Content::Component(c) = &self.content {
-            c.send(event);
-            true
+            c.send(event)
         } else {
             false
         }
@@ -215,6 +214,10 @@ impl Pane {
 
     pub(crate) fn is_open(&self) -> bool {
         self.open
+    }
+
+    pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
+        matches!(&self.content,Content::Shell {pty,..} if pty.has_input_capacity(len))
     }
 
     pub(crate) fn write_to_shell(&mut self, bytes: &[u8]) -> Result<()> {
