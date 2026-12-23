@@ -44,7 +44,12 @@ impl From<Rect> for Bounds {
 struct Port {
     x: i64,
     y: i64,
-    stroke: &'static str,
+    mark: Mark,
+}
+
+enum Mark {
+    Join(&'static str),
+    Arrow(&'static str),
 }
 
 impl Port {
@@ -52,7 +57,10 @@ impl Port {
         if let (Ok(x), Ok(y)) = (u16::try_from(self.x), u16::try_from(self.y))
             && let Some(cell) = cells.cell_mut((x, y))
         {
-            cell.merge_symbol(self.stroke, MergeStrategy::Fuzzy);
+            match self.mark {
+                Mark::Join(stroke) => cell.merge_symbol(stroke, MergeStrategy::Fuzzy),
+                Mark::Arrow(arrow) => cell.set_symbol(arrow),
+            };
         }
     }
 }
@@ -80,6 +88,17 @@ fn route(mut a: Bounds, mut b: Bounds, canvas: Option<(&mut Buffer, Color)>) -> 
         std::mem::swap(&mut a, &mut b);
     }
     let (start, end) = (a.right, b.left);
+    let port = |u, v, mark| {
+        let (x, y) = if vertical { (v, u) } else { (u, v) };
+        Port { x, y, mark }
+    };
+    let arrow = match (vertical, reversed) {
+        (false, false) => "▸",
+        (false, true) => "◂",
+        (true, false) => "▾",
+        (true, true) => "▴",
+    };
+    let mut inline = false;
     let (y1, y2) = if end == start + 1 {
         // Touching frames only have room for a shared join, away from corners.
         let top = a.top.max(b.top) + 1;
@@ -94,19 +113,28 @@ fn route(mut a: Bounds, mut b: Bounds, canvas: Option<(&mut Buffer, Color)>) -> 
         let y1 = middle(a.top, a.bottom);
         let y2 = middle(b.top, b.bottom);
         draw_step(cells, color, vertical, (start, y1), (end, y2));
+        // Use the last straight cell in Space, keeping even borderless panes
+        // directional. If the last cell is a bend, use the frame instead.
+        let (u, v) = if reversed {
+            (start + 1, y1)
+        } else {
+            (end - 1, y2)
+        };
+        inline = y1 == y2 || u != middle(start, end);
+        if inline {
+            port(u, v, Mark::Arrow(arrow)).join(cells);
+        }
         (y1, y2)
     };
-    let port = |u, v, horizontal, transposed| {
-        let (x, y, stroke) = if vertical {
-            (v, u, transposed)
-        } else {
-            (u, v, horizontal)
-        };
-        Port { x, y, stroke }
-    };
-    let mut ports = [port(start, y1, "╶", "╷"), port(end, y2, "╴", "╵")];
+    let mut ports = [
+        port(start, y1, Mark::Join(if vertical { "╷" } else { "╶" })),
+        port(end, y2, Mark::Join(if vertical { "╵" } else { "╴" })),
+    ];
     if reversed {
         ports.reverse();
+    }
+    if !inline {
+        ports[1].mark = Mark::Arrow(arrow);
     }
     Some(ports)
 }
@@ -262,10 +290,34 @@ mod tests {
         assert_eq!((right.x, left.x), (4, 3));
         right.join(&mut cells);
         left.join(&mut cells);
-        assert_eq!(cells[(3, 2)].symbol(), "├");
+        assert_eq!(cells[(3, 2)].symbol(), "◂");
         assert_eq!(cells[(4, 2)].symbol(), "┤");
         assert!(route(a, Bounds::new(4, 3, 3, 3), None).is_none());
         assert!(route(a, Bounds::new(5, 0, 3, 3), None).is_none());
+    }
+
+    #[test]
+    fn arrow_points_into_the_component_on_every_side() {
+        let center = Bounds::new(5, 5, 3, 3);
+        for (x, y, tip, arrow) in [
+            (10, 5, (9, 6), "▸"),
+            (0, 5, (3, 6), "◂"),
+            (5, 10, (6, 9), "▾"),
+            (5, 0, (6, 3), "▴"),
+        ] {
+            let mut cells = Buffer::empty(Rect::new(0, 0, 13, 13));
+            let ports = route(
+                center,
+                Bounds::new(x, y, 3, 3),
+                Some((&mut cells, Color::Gray)),
+            )
+            .unwrap();
+            for port in ports {
+                port.join(&mut cells);
+            }
+            assert_eq!(cells[tip].symbol(), arrow);
+            assert_eq!(cells[((x + 1) as u16, (y + 1) as u16)].symbol(), " ");
+        }
     }
 
     #[test]
@@ -278,10 +330,10 @@ mod tests {
         assert_eq!(cells[(4, 1)].symbol(), "╮");
         assert_eq!(cells[(4, 2)].symbol(), "│");
         assert_eq!(cells[(4, 3)].symbol(), "╰");
-        assert_eq!(cells[(5, 3)].symbol(), "─");
+        assert_eq!(cells[(5, 3)].symbol(), "▸");
         cells.reset();
         route(b.transpose(), a, Some((&mut cells, Color::Reset))).unwrap();
-        assert_eq!(cells[(1, 3)].symbol(), "│");
+        assert_eq!(cells[(1, 3)].symbol(), "▴");
         assert_eq!(cells[(1, 4)].symbol(), "╰");
         assert_eq!(cells[(2, 4)].symbol(), "─");
         assert_eq!(cells[(3, 4)].symbol(), "╮");

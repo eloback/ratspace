@@ -13,9 +13,10 @@ When you launch a component, it opens beside its source pane. The original
 program keeps running. You can focus, resize, move and close either pane
 independently in the multiplexer and Space.
 
-In Space, a line connects each component to the pane that launched it. Move
-either pane and the line follows. In the multiplexer, look for a short join
-where their borders touch. Closing the source removes the line.
+In Space, a line runs from the source pane to its component. A small arrow
+points into the component and follows it as you move either pane. In the
+multiplexer, the arrow appears where the two borders touch. Closing the
+source removes the connection.
 
 ## Built-in components
 
