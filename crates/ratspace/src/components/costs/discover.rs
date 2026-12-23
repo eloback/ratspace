@@ -1,4 +1,6 @@
 //! Attribute agent logs to processes in the requested panes, never a global history.
+mod codex;
+
 use std::{
     ffi::OsStr,
     fs,
@@ -41,7 +43,12 @@ impl Agent {
     }
 }
 
-pub(super) fn find(pid: u32) -> Option<(Agent, PathBuf)> {
+pub(super) struct SessionLog {
+    pub agent: Agent,
+    pub path: Result<PathBuf, &'static str>,
+}
+
+pub(super) fn find(pid: u32) -> Option<SessionLog> {
     let proc = PathBuf::from(format!("/proc/{pid}"));
     let name = fs::read_to_string(proc.join("comm")).ok()?;
     let agent = match name.trim() {
@@ -69,49 +76,66 @@ pub(super) fn find(pid: u32) -> Option<(Agent, PathBuf)> {
         _ => return None,
     };
     let home = agent.home(&proc)?;
-    let root = home.join(if agent == Agent::Codex {
-        "sessions"
+    let result = if agent == Agent::Codex {
+        let cmd = fs::read(proc.join("cmdline")).unwrap_or_default();
+        let args = cmd
+            .split(|c| *c == 0)
+            .skip(1)
+            .map(OsStr::from_bytes)
+            .collect::<Vec<_>>();
+        // The shared server may own many workspaces. It is not a pane's client.
+        if args.first().is_some_and(|s| *s == "app-server") {
+            return None;
+        }
+        codex::resolve(&proc, &home, &args)
     } else {
-        "projects"
-    });
-    // Codex normally keeps the rollout open. This also handles resumed sessions.
-    for fd in fs::read_dir(proc.join("fd")).ok()?.flatten() {
+        claude(&proc, &home, pid).ok_or("Claude Code detected. Waiting for session data.")
+    };
+    Some(SessionLog {
+        agent,
+        path: result,
+    })
+}
+
+fn open_logs(proc: &Path, root: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let Ok(fds) = fs::read_dir(proc.join("fd")) else {
+        return paths;
+    };
+    for fd in fds.flatten() {
         if let Ok(path) = fs::read_link(fd.path())
-            && path.starts_with(&root)
+            && path.starts_with(root)
             && path.extension() == Some(OsStr::new("jsonl"))
             && path.is_file()
+            && !paths.contains(&path)
         {
-            return Some((agent, path));
+            paths.push(path);
         }
     }
+    paths
+}
+
+fn claude(proc: &Path, home: &Path, pid: u32) -> Option<PathBuf> {
+    let root = home.join("projects");
+    if let [path] = open_logs(proc, &root).as_slice() {
+        return Some(path.clone());
+    }
     let cwd = fs::read_link(proc.join("cwd")).ok()?;
-    let dir = if agent == Agent::Claude {
-        let key = cwd
-            .to_str()?
-            .replace(|c: char| !c.is_ascii_alphanumeric(), "-");
-        let project = root.join(key);
-        if let Ok(bytes) = fs::read(home.join(format!("sessions/{pid}.json")))
-            && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
-            && let Some(id) = value["sessionId"].as_str()
-            && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-        {
-            let file = project.join(format!("{id}.jsonl"));
-            if file.is_file() {
-                return Some((agent, file));
-            }
+    let key = cwd
+        .to_str()?
+        .replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    let project = root.join(key);
+    if let Ok(bytes) = fs::read(home.join(format!("sessions/{pid}.json")))
+        && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        && let Some(id) = value["sessionId"].as_str()
+        && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+    {
+        let file = project.join(format!("{id}.jsonl"));
+        if file.is_file() {
+            return Some(file);
         }
-        project
-    } else {
-        root
-    };
-    let since = started(&proc)?;
-    let path = matching_log(
-        &dir,
-        &cwd,
-        since,
-        if agent == Agent::Claude { 0 } else { 3 },
-    )?;
-    Some((agent, path))
+    }
+    matching_log(&project, &cwd, started(proc)?, 0)
 }
 
 fn started(proc: &Path) -> Option<SystemTime> {
@@ -157,27 +181,31 @@ fn matching_log(dir: &Path, cwd: &Path, since: SystemTime, depth: u8) -> Option<
             {
                 continue;
             }
-            let Ok(file) = fs::File::open(e.path()) else {
-                continue;
-            };
-            for line in BufReader::new(file.take(128 * 1024))
-                .lines()
-                .take(24)
-                .map_while(Result::ok)
-            {
-                let Ok(ev) = serde_json::from_str::<serde_json::Value>(&line) else {
-                    continue;
-                };
-                if let Some(folder) = ev["cwd"].as_str().or_else(|| ev["payload"]["cwd"].as_str()) {
-                    if Path::new(folder) == cwd && candidate.replace(e.path()).is_some() {
-                        return None;
-                    }
-                    break;
-                }
+            if matches_cwd(&e.path(), cwd) && candidate.replace(e.path()).is_some() {
+                return None;
             }
         }
     }
     candidate
+}
+
+fn matches_cwd(path: &Path, cwd: &Path) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    for line in BufReader::new(file.take(128 * 1024))
+        .lines()
+        .take(24)
+        .map_while(Result::ok)
+    {
+        let Ok(ev) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        if let Some(folder) = ev["cwd"].as_str().or_else(|| ev["payload"]["cwd"].as_str()) {
+            return Path::new(folder) == cwd;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

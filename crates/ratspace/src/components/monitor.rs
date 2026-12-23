@@ -181,11 +181,16 @@ impl Monitor {
 
     fn refresh(&mut self) -> bool {
         let detached = self.detached;
+        let empty = self.empty;
         let (context, rows, error) = match self.read() {
             Ok((context, rows)) => (context, rows, None),
             Err(error) => (String::new(), vec![], Some(error.to_string())),
         };
+        if let Source::Costs(tracker) = &self.source {
+            self.empty = tracker.empty;
+        }
         if self.detached == detached
+            && self.empty == empty
             && self.rows == rows
             && self.context == context
             && self.error == error
@@ -333,11 +338,18 @@ impl Component for Monitor {
             return;
         }
         if self.rows.is_empty() {
-            if let Some(row) = lines.next() {
-                Line::from(format!(" {}", self.empty))
-                    .fg(MUTED)
-                    .render(row, buf);
-            }
+            Paragraph::new(self.empty)
+                .fg(MUTED)
+                .wrap(widgets::Wrap { trim: true })
+                .render(
+                    Rect::new(
+                        1,
+                        1,
+                        area.width.saturating_sub(2),
+                        area.height.saturating_sub(1),
+                    ),
+                    buf,
+                );
             return;
         }
         self.first_row = 1;

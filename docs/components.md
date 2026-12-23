@@ -84,10 +84,18 @@ opens a shell there without switching branches in the original checkout.
 
 Open Costs while Codex or Claude Code is running. It looks for local JSONL
 usage records belonging to agents in the linked panes. **Tab** includes the
-workspace. It honors `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. The component
-checks process file handles, Claude session markers and recent logs with
-matching working directories. Ambiguous directory matches are skipped.
-The component retains completed totals until you close it.
+workspace. It honors `CODEX_HOME` and `CLAUDE_CONFIG_DIR`.
+
+Codex can run the terminal UI and its local server in separate processes.
+Costs checks open logs and reads the local Codex session index in read-only
+mode. It follows fresh sessions, the `codex resume` picker, `--last`, and
+explicit session IDs or names. A resumed conversation includes its earlier
+usage. If multiple live sessions match the same directory, use
+`codex resume <session-id>` to identify the one you want.
+
+Claude Code uses open logs, process-specific session markers and recent
+logs with a matching working directory. Costs keeps completed totals until
+you close the component.
 
 **≈** marks an estimate from standard [model rates](https://models.dev/)
 and logged tokens, including cache reads. Billing discounts, subscriptions,

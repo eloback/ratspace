@@ -30,6 +30,7 @@ fn usd(n: u64) -> String {
 
 #[derive(Default)]
 pub(super) struct Tracker {
+    pub empty: &'static str,
     logs: FxHashMap<PathBuf, Tracked>,
     slices: Vec<f64>,
     total: String,
@@ -74,14 +75,23 @@ impl Tracker {
             }
         }
         // Keep completed sessions visible while this component stays open.
+        self.empty = "Run Codex or Claude Code to track usage";
         let mut active = Vec::new();
         for (pid, owner) in processes::tree(processes::roots(snapshot, scope)) {
-            if let Some((agent, path)) = discover::find(pid) {
+            if let Some(session) = discover::find(pid) {
+                let path = match session.path {
+                    Ok(path) => path,
+                    Err(message) => {
+                        self.empty = message;
+                        continue;
+                    }
+                };
+                self.empty = "Session found. Waiting for token usage.";
                 active.push(path.clone());
                 let t = self.logs.entry(path).or_insert_with(|| Tracked {
                     live: true,
                     pane: owner.pane.into(),
-                    agent,
+                    agent: session.agent,
                     log: usage::Log::default(),
                 });
                 t.pane = owner.pane.into();
@@ -93,8 +103,8 @@ impl Tracker {
             }
             // Read once more after exit to pick up the final usage record.
             let live = active.contains(path);
-            if t.live || live {
-                let _ = t.log.refresh(path);
+            if (t.live || live) && t.log.refresh(path).is_err() {
+                self.empty = "Cannot read the session log.";
             }
             t.live = live;
             if t.log.tokens == usage::Tokens::default() {
