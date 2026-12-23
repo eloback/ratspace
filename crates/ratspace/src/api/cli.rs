@@ -127,7 +127,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     };
     let mut params = json!({});
     let (method, target) = match command.context("API command is required")? {
-        Command::Explorer => return crate::explorer::run(),
+        Command::Explorer => return crate::components::explorer::run(),
         Command::Component { command } => return command.run(json_output),
         Command::Tab { command } => command.request("tab", None),
         Command::Pane { command } => command.request("pane", pane_context),

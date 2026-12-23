@@ -1,7 +1,7 @@
 mod api;
+mod components;
 mod compositor;
 mod config;
-mod explorer;
 mod multiplexer;
 mod output;
 mod terminal;

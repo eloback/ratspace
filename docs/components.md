@@ -113,7 +113,7 @@ fn main() -> std::io::Result<()> {
   work in a worker if the component needs to stay interactive during it.
 - `render` receives a cleared Ratatui buffer. Use ordinary Ratatui widgets or
   ratcn's `render_into` and `handle_event`. The SDK re-exports Ratatui and
-  Crossterm. The [explorer](../crates/ratspace/src/explorer/mod.rs) uses ratcn.
+  Crossterm. The [explorer](../crates/ratspace/src/components/explorer/mod.rs) uses ratcn.
 - The [workspace API](workspace-api.md) is available through
   `RATSPACE_SOCKET`. `RATSPACE_PANE` identifies this component and
   `RATSPACE_SOURCE_PANE` identifies the launching pane, which may have since
