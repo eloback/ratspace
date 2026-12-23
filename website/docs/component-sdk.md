@@ -106,4 +106,4 @@ path from `component run --json`.
 { key = "u", action = "ToggleComponent", component = "/absolute/path/to/my-panel" },
 ```
 
-Restart Ratspace. **Alt+U** now opens and closes your component.
+Restart Ratspace. **Leader+U** now opens and closes your component.

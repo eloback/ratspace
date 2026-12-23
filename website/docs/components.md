@@ -8,7 +8,7 @@ Preview to read files as you browse a project.
 
 ## Open a component
 
-Focus a pane and press **Alt+C**. Choose a component with **Tab** and **Enter**,
+Focus a pane and press **Leader+C**. Choose a component with **Tab** and **Enter**,
 or click one. **Esc** closes the picker.
 
 The component opens beside your program, which keeps running.
@@ -39,7 +39,7 @@ the workspace view stay open.
 
 [![Explorer showing Git changes in a project tree](../components/explorer.png)](../components/explorer.png)
 
-Press **Alt+E** to browse the terminal's current directory. Try `cd src` in
+Press **Leader+E** to browse the terminal's current directory. Try `cd src` in
 the terminal. Explorer follows along. Press **c** to see changes and **d**
 to view a diff.
 
@@ -88,7 +88,7 @@ and the whole workspace. Press **Enter** on a row to focus its pane.
 
 [![Activity showing an approval request and build progress](../components/activity.png)](../components/activity.png)
 
-Press **Alt+A** to see which tasks need your attention. Activity shows
+Press **Leader+A** to see which tasks need your attention. Activity shows
 [status reports](api.md#program-status) from programs, with blocked tasks first.
 
 </section>
@@ -108,7 +108,7 @@ For other tools, [report session totals](api.md#session-costs).
 
 [![Ports showing Python services listening on localhost](../components/ports.png)](../components/ports.png)
 
-Press **Alt+P** to see which ports a program uses. With Firefox in front,
+Press **Leader+P** to see which ports a program uses. With Firefox in front,
 you'll see its connections. Switch to the terminal to see the shell's services.
 
 </section>

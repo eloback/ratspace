@@ -22,8 +22,10 @@ cargo run --features tty -- --tty
 
 ## Components
 
-Use **Alt+E** to [browse files and Git diffs](website/docs/components.md#explore-a-project),
-**Alt+A** to [check activity](website/docs/components.md#activity), or **Alt+P** to
+**Leader** is the [modifier key you hold for shortcuts](website/docs/README.md#configure-the-leader-key).
+
+Use **Leader+E** to [browse files and Git diffs](website/docs/components.md#explore-a-project),
+**Leader+A** to [check activity](website/docs/components.md#activity), or **Leader+P** to
 [inspect ports and connections](website/docs/components.md#ports). Press **Tab** in
 Activity or Ports to switch between the source pane and the whole workspace.
 
