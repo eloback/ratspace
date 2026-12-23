@@ -22,7 +22,7 @@
     },
     browser: {
       title: 'A window in a pane.',
-      text: 'Firefox opens over the shell that launched it. The shell keeps running underneath the browser.',
+      text: 'A graphical app like Firefox opens in the pane where you launched it. The shell keeps running underneath.',
       pin: [858, 176], depth: -125, delay: .5,
       guides: [[506, 270], [858, 270]], target: 'shells'
     },
@@ -34,7 +34,7 @@
     },
     widgets: {
       title: 'Linked tools.',
-      text: 'Explorer sends the selected file’s path to Preview. Each draws its own <a href="https://ratatui.rs/">Ratatui</a> cells in a separate process.',
+      text: '<a href="https://ratatui.rs/">Ratatui</a> components can share data. Select a file in Explorer and Preview shows its contents.',
       pin: [857, 408], depth: 24,
       guides: [[43, 483], [377, 483], [440, 483], [857, 483]], target: 'layout'
     },
@@ -46,7 +46,7 @@
     },
     display: {
       title: 'One frame.',
-      text: 'ratatui-smithay turns cells into pixels. <a href="https://github.com/Smithay/smithay">Smithay</a> combines them with app surfaces and the starfield in a single frame.',
+      text: 'Ratspace uses <a href="https://github.com/Smithay/smithay">Smithay</a> to bring terminals, graphical apps and components together on one desktop.',
       pin: [900, 506], depth: 182
     }
   }
