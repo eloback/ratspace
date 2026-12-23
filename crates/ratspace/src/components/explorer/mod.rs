@@ -1,14 +1,8 @@
 //! Git-aware project browser. This runs as an ordinary SDK component.
 mod project;
 mod view;
-use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use project::{Entry, Project};
-use ratatui::{buffer::Buffer, style::Color};
-use ratcn::{
-    ListItem, Theme,
-    runtime::{EventResult, Ratcn},
-};
-use ratspace_component::Component;
+use ratspace_component::prelude::*;
 use std::sync::Arc;
 
 const MUTED: Color = Color::Rgb(142, 158, 181);
@@ -22,7 +16,7 @@ const SELECTED: Color = Color::Rgb(41, 58, 79);
 
 struct Tree {
     entries: Vec<Entry>,
-    labels: Arc<[ListItem<usize>]>,
+    labels: Arc<[ratcn::ListItem<usize>]>,
     cursor: usize,
     offset: usize,
 }
@@ -113,7 +107,7 @@ impl Explorer {
                 } else {
                     ""
                 };
-                ListItem::new(
+                ratcn::ListItem::new(
                     index,
                     format!(
                         "{}{}{}",

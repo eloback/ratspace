@@ -2265,7 +2265,6 @@ dependencies = [
  "portable-pty",
  "ratatui",
  "ratatui-smithay",
- "ratcn",
  "ratspace-component",
  "raw-window-handle",
  "rustc-hash",
@@ -2284,6 +2283,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "ratatui-core",
+ "ratcn",
  "serde",
  "serde_json",
 ]

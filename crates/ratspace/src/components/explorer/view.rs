@@ -1,13 +1,6 @@
 //! Draw the tree and read-only previews in pane-local coordinates.
 use super::{BLUE, Explorer, GOLD, GREEN, MUTED, Message, PANEL, RED, SELECTED, TEXT, Tree, clean};
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::{Style, Stylize},
-    text::{Line, Span},
-    widgets::Widget,
-};
-use ratcn::List;
+use ratspace_component::prelude::*;
 
 impl Explorer {
     fn draw_tree(&mut self, buffer: &mut Buffer, area: Rect) {
@@ -25,7 +18,7 @@ impl Explorer {
         let tree = &self.tree;
         self.list
             .render_into(buffer, area, tree, &self.theme, |ctx| {
-                let list = List::from_shared(tree.labels.clone())
+                let list = ratcn::List::from_shared(tree.labels.clone())
                     .item_focus(|s: &Tree| Some(s.cursor), Message::Move)
                     .selection(|_: &Tree| None, Message::Open)
                     .scroll(|s: &Tree| s.offset, Message::Scroll)

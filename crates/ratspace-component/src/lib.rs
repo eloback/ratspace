@@ -1,8 +1,41 @@
 //! Write a Ratspace component as a standalone executable.
 //! Implement [`Component`] and call [`run`]. The host supplies input and a
 //! pane-local cell grid. Standard input and output belong to the protocol.
+//!
+//! Import [`prelude`] for Ratatui widgets, ratcn controls and input events.
+//! ```
+//! use ratspace_component::prelude::*;
+//!
+//! struct Status;
+//!
+//! impl Component for Status {
+//!     fn render(&mut self, buffer: &mut Buffer) {
+//!         ProgressWidget::new(0.75).label("Building").render(buffer.area, buffer);
+//!     }
+//! }
+//! ```
 pub use crossterm;
 pub use ratatui;
+pub use ratcn;
+
+/// Common component types. Use `widgets::List` for Ratatui's list and
+/// `ratcn::List` for the interactive control.
+pub mod prelude {
+    pub use crate::{Component, crossterm, ratatui, ratcn, run};
+    pub use crossterm::event::{
+        Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    pub use ratatui::{
+        prelude::*,
+        widgets::{self, Block, Paragraph},
+    };
+    pub use ratcn::{
+        BarChartWidget, ButtonWidget, CanvasWidget, CheckboxWidget, CycleWidget, InputWidget,
+        ListWidget, ProgressWidget, SelectWidget, TableWidget, TabsWidget, TextAreaWidget, Theme,
+        ToasterWidget, TooltipWidget,
+        runtime::{EventResult, Ratcn},
+    };
+}
 
 use crossterm::event::Event;
 use ratatui::{buffer::Buffer, layout::Rect};
