@@ -1,0 +1,92 @@
+# Getting started
+
+Run terminals and graphical apps side by side on Linux.
+
+## Install Ratspace
+
+**Cargo**
+
+```sh
+cargo install ratspace --features tty
+```
+
+**[Release binary](https://github.com/orhun/ratspace/releases)** (x86-64 Linux, when available)
+
+```sh
+curl -fsSLO https://ratspace.io/install.sh && sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+<details>
+<summary>Build from source</summary>
+
+```sh
+cargo install --git https://github.com/orhun/ratspace --features tty ratspace
+```
+
+</details>
+
+## Run Ratspace
+
+Run `ratspace` in a Wayland session or `ratspace --tty` from a Linux TTY.
+
+## Try it out
+
+Hold your [<kbd>Leader</kbd> key](#configuration) for shortcuts.
+
+1. Run `firefox`. Press <kbd>Leader</kbd>+<kbd>Enter</kbd> to switch between Firefox and its shell.
+2. Split with <kbd>Leader</kbd>+<kbd>N</kbd>. Move between panes with <kbd>Leader</kbd>+<kbd>H</kbd> and <kbd>Leader</kbd>+<kbd>L</kbd>.
+3. Open Explorer with <kbd>Leader</kbd>+<kbd>E</kbd>. Select `README.md` and press <kbd>p</kbd> to preview it.
+4. Press <kbd>Leader</kbd>+<kbd>Space</kbd> to drag panes around. Press it again to tile them.
+
+<div id="walkthrough">
+
+[Play the interactive walkthrough](https://ratspace.io/demo/guide.html)
+
+</div>
+
+## Configuration
+
+Download the [default config](../../crates/ratspace/config/ratspace.toml) if you don't have one yet.
+
+```sh
+config="${XDG_CONFIG_HOME:-$HOME/.config}/ratspace/ratspace.toml"
+test -e "$config" || curl -fsSL --create-dirs --remove-on-error \
+  https://ratspace.io/ratspace.toml -o "$config"
+```
+
+Set `leader` under `[bindings.multiplexer]`, for example `leader = "super"`.
+Space, move and resize each have their own `leader`. Restart Ratspace to apply changes.
+
+### Key bindings
+
+Hold <kbd>Leader</kbd> and press a key.
+
+| Key | Action |
+| --- | --- |
+| <kbd>N</kbd> / <kbd>Q</kbd> | Open or close a pane |
+| <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane |
+| <kbd>M</kbd> / <kbd>R</kbd> | Move or resize a pane |
+| <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
+| <kbd>1</kbd> to <kbd>9</kbd> | Switch to a tab or create it |
+| <kbd>Enter</kbd> | Switch between an app and its shell |
+| <kbd>W</kbd> | Close the app window |
+| <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
+| <kbd>Space</kbd> | Enter or leave Space |
+
+When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
+
+### Status bar
+
+Hold <kbd>Leader</kbd>+<kbd>Shift</kbd> for the status bar or <kbd>Leader</kbd> for tab numbers.
+Install [i3status](https://i3wm.org/docs/i3status.html) for the default bar,
+or use any command that speaks the [i3bar protocol](https://i3wm.org/docs/i3bar-protocol.html).
+
+To show a smaller bar at the bottom, edit `[bar]` in `ratspace.toml`.
+
+```toml
+[bar]
+command = ["i3status"]
+position = "bottom"
+font_size = 18.0
+```

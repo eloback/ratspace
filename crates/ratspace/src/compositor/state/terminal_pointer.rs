@@ -1,53 +1,117 @@
 //! Mouse and touchpad input for terminal panes.
 use super::{State, space::Target};
-use crate::multiplexer::PaneId;
+use crate::{multiplexer::PaneId, terminal::selection::Selection};
 use fux_vt::keys::{
     Modifiers,
     mouse::{MouseAction, MouseButton, MouseEvent, ScrollLines},
 };
 
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    pub(super) id: PaneId,
+    anchor: (u16, u16),
+}
+
 impl State {
+    pub(super) fn terminal_grabbed(&self) -> bool {
+        self.terminal_mouse_button.is_some() || self.selecting.is_some()
+    }
+
+    fn set_selection(&mut self, id: PaneId, selection: Option<Selection>) {
+        let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {
+            return;
+        };
+        let Some(terminal) = pane.terminal_mut() else {
+            return;
+        };
+        if terminal.selection == selection {
+            return;
+        }
+        terminal.selection = selection;
+        if let Err(error) = self.redraw_terminal() {
+            self.stop_with_error(error.context("draw terminal selection"));
+        }
+        self.request_redraw();
+    }
+
     fn terminal_pointer_position(&self, location: (f64, f64)) -> Option<(PaneId, u16, u16)> {
-        if self.surface_at_pointer(location).is_some() {
+        if self.selecting.is_none() && self.surface_at_pointer(location).is_some() {
             return None;
         }
         if self.space.visible {
-            let Target::Terminal(id) = self.space.focus.as_ref()? else {
-                return None;
+            let id = match (self.selecting, self.space.focus.as_ref()) {
+                (Some(drag), _) => drag.id,
+                (_, Some(Target::Terminal(id))) => *id,
+                _ => return None,
             };
-            let item = self.space.item(&Target::Terminal(*id))?;
+            let item = self.space.item(&Target::Terminal(id))?;
             let (x, y, width, height) = self.space.geometry(item);
             let (inset_x, inset_y, content_width, content_height) =
                 self.pane_style.space_content(width, height);
             let (px, py) = self.space_point(location);
-            let col = px.floor() - x.floor() - f64::from(inset_x);
-            let row = py.floor() - y.floor() - f64::from(inset_y);
-            if col < 0.0
-                || row < 0.0
-                || col >= f64::from(content_width)
-                || row >= f64::from(content_height)
-            {
-                return None;
-            }
-            return Some((*id, row as u16, col as u16));
+            return self.pane_cell(
+                id,
+                (
+                    px - x.floor() - f64::from(inset_x),
+                    py - y.floor() - f64::from(inset_y),
+                ),
+                (content_width, content_height),
+            );
         }
-        let output = self.output.as_ref()?;
-        let size = self.desktop.output_geometry(output)?.size;
+        let size = self.desktop.output_geometry(self.output.as_ref()?)?.size;
         if size.w <= 0 || size.h <= 0 {
             return None;
         }
         let (cols, rows) = self.terminal_size();
-        let col = (location.0 / f64::from(size.w) * f64::from(cols)).floor() as u16;
-        let row = (location.1 / f64::from(size.h) * f64::from(rows)).floor() as u16;
-        self.pane_arrangement()
+        let col = location.0 / f64::from(size.w) * f64::from(cols);
+        let row = location.1 / f64::from(size.h) * f64::from(rows);
+        // A floating header must not pass clicks through to a pane behind it.
+        let (id, frame) = self
+            .pane_arrangement()
             .into_iter()
             .rev()
-            .find_map(|(id, area)| {
-                let area = self.pane_style.inner_area(area);
-                (col >= area.x && row >= area.y && col < area.right() && row < area.bottom())
-                    .then_some((id, row.saturating_sub(area.y), col.saturating_sub(area.x)))
-            })
+            .find(|(id, area)| {
+                if let Some(drag) = self.selecting {
+                    drag.id == *id
+                } else {
+                    area.contains((col as u16, row as u16).into())
+                }
+            })?;
+        let area = self.pane_style.inner_area(frame);
+        self.pane_cell(
+            id,
+            (col - f64::from(area.x), row - f64::from(area.y)),
+            (area.width, area.height),
+        )
     }
+
+    fn pane_cell(
+        &self,
+        id: PaneId,
+        (x, y): (f64, f64),
+        (width, height): (u16, u16),
+    ) -> Option<(PaneId, u16, u16)> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        if let Some(drag) = self.selecting {
+            if drag.id != id {
+                return None;
+            }
+        } else if x < 0.0 || y < 0.0 || x >= f64::from(width) || y >= f64::from(height) {
+            return None;
+        }
+        let pane = self.multiplexer.as_ref()?.pane(id)?;
+        let (cols, rows) = if pane.font_scale * self.space.text_scale() == 1.0 {
+            (width, height)
+        } else {
+            pane.size()
+        };
+        let col = local_cell(x, width, cols);
+        let row = local_cell(y, height, rows);
+        Some((id, row, col))
+    }
+
     fn terminal_mouse_event(
         &mut self,
         id: PaneId,
@@ -60,6 +124,30 @@ impl State {
             .get_keyboard()
             .expect("keyboard was created")
             .modifier_state();
+        if let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
+            && pane.component_name().is_some()
+        {
+            use crossterm::event::{Event, MouseButton as Button, MouseEventKind as Kind};
+            let button = |b| match b {
+                MouseButton::Middle => Button::Middle,
+                MouseButton::Right => Button::Right,
+                _ => Button::Left,
+            };
+            let kind = match action {
+                MouseAction::Press(MouseButton::WheelUp) => Kind::ScrollUp,
+                MouseAction::Press(MouseButton::WheelDown) => Kind::ScrollDown,
+                MouseAction::Press(b) => Kind::Down(button(b)),
+                MouseAction::Release(Some(b)) => Kind::Up(button(b)),
+                MouseAction::Motion(Some(b)) => Kind::Drag(button(b)),
+                _ => Kind::Moved,
+            };
+            return pane.component_event(Event::Mouse(crossterm::event::MouseEvent {
+                kind,
+                column: col,
+                row,
+                modifiers: super::compositor_input::held_modifiers(&modifiers),
+            }));
+        }
         let event = MouseEvent {
             action,
             row,
@@ -75,7 +163,7 @@ impl State {
             .as_ref()
             .and_then(|mux| mux.pane(id))
             .and_then(|pane| {
-                pane.terminal()
+                pane.terminal()?
                     .screen()
                     .encode_mouse(event, ScrollLines::new(3).unwrap())
             })
@@ -112,8 +200,28 @@ impl State {
         else {
             return false;
         };
-        if self.terminal_mouse_event(id, row, col, MouseAction::Press(button)) {
+        let force_select = button == MouseButton::Left
+            && self
+                .seat
+                .get_keyboard()
+                .is_some_and(|kb| kb.modifier_state().shift);
+        let component = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| mux.pane(id))
+            .is_some_and(|p| p.component_name().is_some());
+        if (component || !force_select)
+            && self.terminal_mouse_event(id, row, col, MouseAction::Press(button))
+        {
             self.terminal_mouse_button = Some((id, button, row, col));
+            return true;
+        }
+        if button == MouseButton::Left {
+            self.selecting = Some(Drag {
+                id,
+                anchor: (row, col),
+            });
+            self.set_selection(id, None);
             return true;
         }
         false
@@ -121,6 +229,12 @@ impl State {
 
     pub(super) fn terminal_pointer_motion(&mut self, location: (f64, f64)) {
         let position = self.terminal_pointer_position(location);
+        if let Some(drag) = self.selecting {
+            if let Some((id, row, col)) = position {
+                self.set_selection(id, Some(Selection::new(drag.anchor, (row, col))));
+            }
+            return;
+        }
         if let Some((id, button, old_row, old_col)) = self.terminal_mouse_button {
             let (row, col) = position
                 .filter(|(pane, _, _)| *pane == id)
@@ -158,12 +272,32 @@ impl State {
         }
         if !reported && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
         {
-            pane.terminal_mut().scroll(-(steps as isize) * 3);
+            if let Some(terminal) = pane.terminal_mut() {
+                terminal.scroll(-(steps as isize) * 3);
+            }
             if let Err(error) = self.redraw_terminal() {
                 self.stop_with_error(error.context("scroll terminal"));
             }
             self.request_redraw();
         }
         true
+    }
+}
+
+/// Keep the fractional position until after mapping to the pane's text grid.
+fn local_cell(position: f64, extent: u16, cells: u16) -> u16 {
+    ((position * f64::from(cells) / f64::from(extent)) as u16).min(cells.saturating_sub(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_tracks_local_text_and_clamps_selection_at_both_edges() {
+        assert_eq!(local_cell(0.75, 40, 80), 1);
+        assert_eq!(local_cell(20.5, 40, 20), 10);
+        assert_eq!(local_cell(-1.0, 40, 20), 0);
+        assert_eq!(local_cell(41.0, 40, 20), 19);
     }
 }

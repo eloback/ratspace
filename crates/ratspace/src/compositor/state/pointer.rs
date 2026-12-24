@@ -1,6 +1,6 @@
 //! Pointer routing for multiplexer panes and Wayland surfaces.
 
-use super::State;
+use super::{State, panes::PanePart};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, InputEvent, MouseButton,
@@ -13,47 +13,14 @@ use smithay::{
 };
 
 impl State {
-    fn resize_border_at(
-        &self,
-        location: (f64, f64),
-    ) -> Option<(
-        crate::multiplexer::PaneId,
-        crate::multiplexer::SplitAxis,
-        i8,
-        (f64, f64),
-    )> {
-        use crate::multiplexer::SplitAxis;
-        let (pane, border) = self.pane_at_pointer(location)?;
-        if !border {
-            return None;
-        }
-        let (cols, rows) = self.terminal_size();
-        let size = self.desktop.output_geometry(self.output.as_ref()?)?.size;
-        let x = (location.0 * f64::from(cols) / f64::from(size.w.max(1))).floor() as u16;
-        let y = (location.1 * f64::from(rows) / f64::from(size.h.max(1))).floor() as u16;
-        let area = self
-            .multiplexer
-            .as_ref()?
-            .arrange(ratatui::layout::Rect::new(0, 0, cols, rows))
-            .into_iter()
-            .find(|(id, _)| *id == pane)?
-            .1;
-        let edge = if x == area.x && x > 0 {
-            (SplitAxis::LeftRight, -1)
-        } else if x.saturating_add(1) == area.x.saturating_add(area.width)
-            && x.saturating_add(1) < cols
-        {
-            (SplitAxis::LeftRight, 1)
-        } else if y == area.y && y > 0 {
-            (SplitAxis::TopBottom, -1)
-        } else if y.saturating_add(1) == area.y.saturating_add(area.height)
-            && y.saturating_add(1) < rows
-        {
-            (SplitAxis::TopBottom, 1)
+    pub(super) fn drag_leader_down(&self) -> bool {
+        let leader = if self.space.visible {
+            self.space_bindings.leader
         } else {
-            return None;
+            self.multiplexer_bindings.leader
         };
-        Some((pane, edge.0, edge.1, location))
+        let keyboard = self.seat.get_keyboard().expect("keyboard was created");
+        super::compositor_input::held_modifiers(&keyboard.modifier_state()).contains(leader)
     }
 
     fn resize_pointer(&mut self, location: (f64, f64)) {
@@ -160,37 +127,19 @@ impl State {
             InputEvent::PointerButton { event } => {
                 if event.button() == Some(MouseButton::Left) {
                     let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                    let modifiers = self
-                        .seat
-                        .get_keyboard()
-                        .expect("keyboard was created")
-                        .modifier_state();
-                    let leader_down = (!self
-                        .mouse_drag_leader
-                        .contains(crossterm::event::KeyModifiers::CONTROL)
-                        || modifiers.ctrl)
-                        && (!self
-                            .mouse_drag_leader
-                            .contains(crossterm::event::KeyModifiers::ALT)
-                            || modifiers.alt)
-                        && (!self
-                            .mouse_drag_leader
-                            .contains(crossterm::event::KeyModifiers::SHIFT)
-                            || modifiers.shift)
-                        && (!self
-                            .mouse_drag_leader
-                            .contains(crossterm::event::KeyModifiers::SUPER)
-                            || modifiers.logo);
+                    let leader_down = self.drag_leader_down();
                     if event.state() == ButtonState::Released && self.resize_drag.take().is_some() {
                         return None;
                     }
                     match event.state() {
                         ButtonState::Pressed => {
-                            if !leader_down && let Some(resize) = self.resize_border_at(location) {
-                                self.resize_drag = Some(resize);
-                                return None;
-                            }
-                            if let Some((pane, border)) = self.pane_at_pointer(location) {
+                            if let Some(hit) = self.pane_at_pointer(location) {
+                                let pane = hit.id;
+                                if !leader_down && let PanePart::Resize(axis, edge) = hit.part {
+                                    self.resize_drag = Some((pane, axis, edge, location));
+                                    return None;
+                                }
+                                let border = !matches!(hit.part, PanePart::Content);
                                 let surface = self
                                     .surface_at_pointer(location)
                                     .map(|(surface, _)| surface);
@@ -198,8 +147,10 @@ impl State {
                                     .multiplexer
                                     .as_mut()
                                     .is_some_and(|mux| mux.focus_pane(pane));
-                                let dragging = leader_down;
+                                let dragging = leader_down
+                                    || (surface.is_none() && matches!(hit.part, PanePart::Header));
                                 self.dragged_pane = dragging.then_some(pane);
+                                self.drag_offset = hit.offset;
                                 self.drag_target_pane = None;
                                 self.drag_preview_area = None;
                                 if changed || dragging || !border || surface.is_some() {
@@ -232,7 +183,7 @@ impl State {
                                     .is_some_and(|mux| mux.pane_is_floating(source));
                                 let target = self
                                     .pane_at_pointer(location)
-                                    .map(|(pane, _)| pane)
+                                    .map(|hit| hit.id)
                                     .filter(|pane| *pane != source);
                                 let cancel_preview =
                                     !is_floating && target.is_none() && (had_target || had_preview);
@@ -426,14 +377,10 @@ impl State {
     pub(super) fn send_pointer_motion(&mut self, location: Point<f64, Logical>, time: u32) {
         let focus = self.surface_at_pointer((location.x, location.y));
         let pointer = self.seat.get_pointer().expect("pointer was created");
-        if (focus.is_none() && !pointer.is_grabbed()) || self.terminal_mouse_button.is_some() {
+        if (focus.is_none() && !pointer.is_grabbed()) || self.terminal_grabbed() {
             self.terminal_pointer_motion((location.x, location.y));
         }
-        let focus = if self.terminal_mouse_button.is_some() {
-            None
-        } else {
-            focus
-        };
+        let focus = if self.terminal_grabbed() { None } else { focus };
         // A click grab keeps sending motion to its original surface even when
         // the cursor leaves it. Continue using that window's coordinate system.
         let target = if pointer.is_grabbed() {
@@ -474,7 +421,7 @@ impl State {
             && self
                 .pointer_location
                 .is_some_and(|location| self.surface_at_pointer(location).is_none());
-        if (is_terminal || self.terminal_mouse_button.is_some())
+        if (is_terminal || self.terminal_grabbed())
             && self.terminal_pointer_button(
                 button,
                 state == smithay::backend::input::ButtonState::Pressed,
@@ -502,7 +449,7 @@ impl State {
                 .is_some_and(|multiplexer| multiplexer.pane_is_floating(source))
         });
         let target = (!floating)
-            .then(|| self.pane_at_pointer(location).map(|(pane, _)| pane))
+            .then(|| self.pane_at_pointer(location).map(|hit| hit.id))
             .flatten()
             .filter(|pane| Some(*pane) != source);
         let preview = floating.then(|| self.drag_preview_at(location)).flatten();
@@ -531,10 +478,10 @@ impl State {
         let width = source_area.width.min(cols).max(1);
         let height = source_area.height.min(rows).max(1);
         let x = col
-            .saturating_sub(width / 2)
+            .saturating_sub(self.drag_offset.0)
             .min(cols.saturating_sub(width));
         let y = row
-            .saturating_sub(height / 2)
+            .saturating_sub(self.drag_offset.1)
             .min(rows.saturating_sub(height));
         Some(ratatui::layout::Rect::new(x, y, width, height))
     }

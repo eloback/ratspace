@@ -10,6 +10,7 @@ use swash::{
     FontRef,
     scale::{Render, ScaleContext, Source, StrikeWith, image::Content},
 };
+use unicode_width::UnicodeWidthChar;
 
 const GLYPH_CACHE_CAPACITY: usize = 4096;
 const FONT_SIZE_CACHE_CAPACITY: usize = 12;
@@ -33,6 +34,36 @@ pub(super) struct GlyphMask {
     pub(super) alpha: Vec<u8>,
     /// Premultiplied RGBA, allocated only for glyphs with color images.
     pub(super) color: Option<Vec<u8>>,
+}
+
+impl GlyphMask {
+    // Align the visible pixels of strokes and markers from different fonts.
+    pub(super) fn ink_center(&self) -> (isize, isize) {
+        let (mut left, mut top, mut right, mut bottom) = (self.width, self.height, 0, 0);
+        for (i, &coverage) in self.alpha.iter().enumerate() {
+            if coverage > 0 {
+                let (x, y) = (i % self.width, i / self.width);
+                left = left.min(x);
+                right = right.max(x);
+                top = top.min(y);
+                bottom = bottom.max(y);
+            }
+        }
+        (((left + right) / 2) as isize, ((top + bottom) / 2) as isize)
+    }
+
+    fn overlay(&mut self, mark: &Self) {
+        let (x, y) = self.ink_center();
+        let (mx, my) = mark.ink_center();
+        for (i, &alpha) in mark.alpha.iter().enumerate() {
+            let tx = (i % mark.width).wrapping_add_signed(x - mx);
+            let ty = (i / mark.width).wrapping_add_signed(y - my);
+            if tx < self.width && ty < self.height {
+                let base = &mut self.alpha[ty * self.width + tx];
+                *base = (*base).max(alpha);
+            }
+        }
+    }
 }
 
 type CachedSize = (
@@ -216,13 +247,31 @@ impl FontRenderer {
 
     /// Shapes and rasterizes one decorated cell into a reusable monochrome mask.
     fn rasterize_glyph(&mut self, key: &GlyphKey) -> Result<GlyphMask> {
+        // A box stroke and a one-cell marker forced into one column are an
+        // overstrike. Keep the stroke intact and cache the combined mask.
+        let mut chars = key.text.chars();
+        if key.columns == 1
+            && let (Some(stroke @ '─'..='╿'), Some(marker), None) =
+                (chars.next(), chars.next(), chars.next())
+            && marker.width() == Some(1)
+        {
+            let (line, mark) = key.text.split_at(stroke.len_utf8());
+            let mut glyph = self.rasterize_text(key, line)?;
+            let overlay = self.rasterize_text(key, mark)?;
+            glyph.overlay(&overlay);
+            return Ok(glyph);
+        }
+        self.rasterize_text(key, &key.text)
+    }
+
+    fn rasterize_text(&mut self, key: &GlyphKey, text: &str) -> Result<GlyphMask> {
         let width = self.cell_width * usize::from(key.columns);
         let height = self.cell_height;
         let mut alpha = vec![0; width * height];
         let mut color: Option<Vec<u8>> = None;
         // A text font may contain a monochrome version of an emoji. Honor an
         // explicit emoji-presentation selector before trying the normal font stack.
-        let emoji_families = key.text.contains('\u{fe0f}').then(|| {
+        let emoji_families = text.contains('\u{fe0f}').then(|| {
             std::iter::once(FontFamilyName::Generic(GenericFamily::Emoji))
                 .chain(self.font_families.iter().cloned())
                 .collect::<Vec<_>>()
@@ -231,14 +280,13 @@ impl FontRenderer {
             &mut self.layout_context,
             &mut self.font_context,
             emoji_families.as_deref().unwrap_or(&self.font_families),
-            &key.text,
+            text,
             self.font_size,
             key.bold,
             key.italic,
             Some(height as f32),
         );
-        let block_character = key
-            .text
+        let block_character = text
             .chars()
             .next()
             .is_some_and(|character| (0x2580..=0x259f).contains(&(character as u32)));
@@ -383,5 +431,31 @@ impl FontRenderer {
         layout.break_all_lines(None);
         layout.align(Alignment::Start, AlignmentOptions::default());
         layout
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GlyphMask;
+
+    #[test]
+    fn marker_is_centered_on_the_stroke_without_erasing_it() {
+        let mask = |alpha| GlyphMask {
+            width: 5,
+            height: 5,
+            alpha,
+            color: None,
+        };
+        let mut line = mask(vec![0; 25]);
+        line.alpha[5..10].fill(255);
+        let mut head = mask(vec![0; 25]);
+        head.alpha[10] = 128;
+        head.alpha[15..18].fill(255);
+        head.alpha[20] = 128;
+        line.overlay(&head);
+        assert_eq!(line.alpha[1], 128);
+        assert_eq!(line.alpha[5..10], [255; 5]);
+        assert_eq!(line.alpha[11], 128);
+        assert!(line.alpha[15..].iter().all(|&a| a == 0));
     }
 }

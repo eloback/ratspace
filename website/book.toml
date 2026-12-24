@@ -1,0 +1,20 @@
+[book]
+title = "Ratspace"
+src = "docs"
+
+[build]
+build-dir = "../target/website/docs"
+create-missing = false
+
+[output.html]
+smart-punctuation = false
+default-theme = "navy"
+preferred-dark-theme = "navy"
+additional-css = ["docs.css"]
+no-section-label = true
+
+[output.html.print]
+enable = false
+
+[output.html.playground]
+runnable = false

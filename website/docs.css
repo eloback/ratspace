@@ -1,0 +1,99 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../assets/space-grotesk.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+.navy {
+  --bg: #101727;
+  --fg: #d3dfea;
+  --sidebar-bg: #0e1624;
+  --sidebar-fg: #acbcd0;
+  --sidebar-active: #ffca76;
+  --links: #9dcafb;
+  --inline-code-color: #ffca76;
+  --table-border-color: #334159;
+  --table-header-bg: #233348;
+  --table-alternate-bg: #162031;
+}
+
+body { font-family: "Space Grotesk", sans-serif }
+main { line-height: 1.65 }
+main h1, main h2, main h3 { line-height: 1.2; letter-spacing: -.035em }
+main h2, main h3 { margin-block: 1.5em .75em }
+main kbd {
+  display: inline;
+  vertical-align: baseline;
+  font-size: .85em;
+  line-height: 1;
+  padding: .08em .38em;
+  margin-inline: .08em;
+  white-space: nowrap;
+}
+.navy main kbd {
+  color: #ffda9d;
+  background: #222f43;
+  border: 1px solid #485b73;
+  border-bottom-width: 2px;
+  box-shadow: none;
+}
+#key-bindings ~ .table-wrapper table { width: 100%; text-align: left }
+#key-bindings ~ .table-wrapper :is(th, td) { padding: .3em .75em }
+#key-bindings ~ .table-wrapper td:first-child { width: 1%; white-space: nowrap }
+
+/* mdBook inserts the home link just before its toolbar. Share one sticky row. */
+.page { margin-block-start: 0 }
+#mdbook-menu-bar-hover-placeholder, .menu-title, .right-buttons { display: none }
+#mdbook-menu-bar {
+  position: sticky;
+  top: 0 !important;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+/* The sidebar pushes the page to the right on phones. Keep its toggle in reach. */
+#mdbook-menu-bar #mdbook-sidebar-toggle { position: absolute; left: 4px }
+.theme-popup { left: auto; right: 10px }
+.home {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 102;
+  width: fit-content;
+  height: var(--menu-bar-height);
+  margin-inline-start: 4rem;
+  margin-bottom: calc(-1 * var(--menu-bar-height));
+  align-items: center;
+  gap: .45em;
+  color: var(--links);
+  font-size: 1.5rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.home:hover { text-decoration: underline }
+@media print { .home { display: none } }
+
+#walkthrough { container-type: inline-size; scroll-margin-top: var(--menu-bar-height) }
+#walkthrough iframe {
+  display: block;
+  width: 100%;
+  height: calc(68cqw + 100px);
+  border: 0;
+  border-radius: 9px;
+}
+@media print { #walkthrough { display: none } }
+
+@media (max-width: 520px) {
+  :is(#comparison, #key-bindings) ~ .table-wrapper table { font-size: 1.4rem; line-height: 1.45 }
+  :is(#comparison, #key-bindings) ~ .table-wrapper :is(th, td) { padding: .5em .4em }
+}
+
+.component-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  column-gap: 3rem;
+}
+.component-grid > p { grid-row: span 2 }
+.component-grid h2, .component-grid h3 { margin-top: 1.6rem }
+.component-grid img { display: block; width: 100%; aspect-ratio: 970 / 912 }
+.component-grid a:has(img) { cursor: zoom-in }

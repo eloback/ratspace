@@ -1,35 +1,141 @@
+mod connectors;
+mod header;
+mod pane_fonts;
+pub(super) use pane_fonts::FontLayer;
+
 use anyhow::{Context, Result, bail};
 use fux_vt::{Mode, Screen};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect, widgets::Widget};
+use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect};
 use ratatui_smithay::RatatuiSmithay;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
+use smithay::utils::Rectangle;
 
 use crate::{
     config::{BarConfig, FontConfig, StatusColors, ThemeConfig, UiThemeConfig},
-    multiplexer::{Multiplexer, PaneId},
-    terminal::{Terminal, buffer::Buffer},
+    multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId},
+    terminal::{buffer::Buffer, status::State as ProgramState},
 };
 
 use super::{palette::Palette, pane_style::PaneStyle, state::space::Space};
 
-pub(super) const FONT_SIZE_STEP: f32 = 1.0;
+const FONT_SIZE_STEP: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 8.0;
 const MAX_FONT_SIZE: f32 = 72.0;
 
-/// Cell ranges for workspace numbers; shared with mouse hit testing.
-pub(super) fn tab_positions(
-    tabs: &[(usize, String)],
+struct TabCache {
+    tabs: Vec<TabLabel>,
     active: usize,
-    width: u16,
-) -> Vec<(usize, u16, u16)> {
+    output_width: i32,
+    notice: Option<&'static str>,
+    status: Vec<super::status::Block>,
+}
+
+struct TabLabel {
+    name: String,
+    status: Option<ProgramState>,
+}
+
+fn draw_pane(pane: &Pane, area: Rect, cells: &mut RatatuiBuffer) {
+    if let Some(terminal) = pane.terminal() {
+        let rows: Vec<_> = (0..area.height).collect();
+        Buffer::new(terminal, area).render_rows(&rows, cells);
+    } else {
+        draw_component(
+            pane,
+            (area.x.into(), area.y.into()),
+            (area.width, area.height),
+            cells,
+        );
+    }
+}
+
+/// Clip the retained pane-local frame to the viewport, including negative Space origins.
+fn draw_component(
+    pane: &Pane,
+    (x, y): (i32, i32),
+    (width, height): (u16, u16),
+    cells: &mut RatatuiBuffer,
+) {
+    let Some(frame) = pane.component_frame() else {
+        return;
+    };
+    draw_frame(frame, (x, y), (width, height), cells);
+}
+
+fn draw_frame(
+    frame: &RatatuiBuffer,
+    (x, y): (i32, i32),
+    (width, height): (u16, u16),
+    cells: &mut RatatuiBuffer,
+) {
+    let left = x.max(0);
+    let right = (x + i32::from(width.min(frame.area.width))).min(i32::from(cells.area.width));
+    if right <= left {
+        return;
+    }
+    let bottom = (y + i32::from(height.min(frame.area.height))).min(i32::from(cells.area.height));
+    let len = (right - left) as usize;
+    for row in y.max(0)..bottom {
+        let src = frame.index_of((left - x) as u16, (row - y) as u16);
+        let dst = cells.index_of(left as u16, row as u16);
+        cells.content[dst..dst + len].clone_from_slice(&frame.content[src..src + len]);
+    }
+}
+
+/// Only the last cells remain during exit. The PTY and input target are gone.
+pub(super) struct PaneExit {
+    started: std::time::Instant,
+    origin: (f64, f64),
+    frame: RatatuiBuffer,
+    title: String,
+}
+
+impl PaneExit {
+    pub(super) fn capture(
+        pane: &Pane,
+        (x, y, width, height): (f64, f64, u16, u16),
+        style: PaneStyle,
+    ) -> Option<Self> {
+        if usize::from(width) * usize::from(height) > 131072 {
+            return None;
+        }
+        let mut frame = RatatuiBuffer::empty(Rect::new(0, 0, width, height));
+        let (ix, iy, w, h) = style.space_content(width, height);
+        draw_pane(pane, Rect::new(ix, iy, w, h), &mut frame);
+        Some(Self {
+            started: std::time::Instant::now(),
+            origin: (x, y),
+            title: pane.title().to_owned(),
+            frame,
+        })
+    }
+
+    pub(super) fn scale(&self, now: std::time::Instant) -> f64 {
+        let t = (now.duration_since(self.started).as_secs_f64() / 0.20).min(1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+}
+
+fn program_marker(state: ProgramState) -> (&'static str, Color) {
+    match state {
+        ProgramState::Blocked => ("?", Color::Yellow),
+        ProgramState::Error => ("!", Color::Red),
+        ProgramState::Working => ("●", Color::Cyan),
+        ProgramState::Done => ("✓", Color::Green),
+        ProgramState::Idle | ProgramState::Clear => ("", Color::Reset),
+    }
+}
+
+/// Cell ranges for workspace numbers, shared with mouse hit testing.
+fn tab_positions(tabs: &[TabLabel], active: usize, width: u16) -> Vec<(usize, u16, u16)> {
     if width == 0 || tabs.is_empty() {
         return Vec::new();
     }
     let budget = width;
-    let active = tabs.iter().position(|(id, _)| *id == active).unwrap_or(0);
+    let active = active.min(tabs.len() - 1);
     let item_width = |i: usize| -> u16 {
-        (ratatui::text::Line::from(tabs[i].1.as_str())
+        (ratatui::text::Line::from(tabs[i].name.as_str())
             .width()
             .saturating_add(2))
         .min(u16::MAX as usize) as u16
@@ -53,7 +159,7 @@ pub(super) fn tab_positions(
     (start..end)
         .filter_map(|i| {
             let w = item_width(i).min(budget.saturating_sub(x));
-            let item = (tabs[i].0, x, w);
+            let item = (i, x, w);
             x += w;
             (w > 0).then_some(item)
         })
@@ -81,7 +187,6 @@ fn draw_space_frame(
         }
     };
     for x in (left + 1).max(0)..right.min(width) {
-        put(x, top, symbols.horizontal_top);
         put(x, bottom, symbols.horizontal_bottom);
     }
     for y in (top + 1).max(0)..bottom.min(height) {
@@ -259,18 +364,13 @@ impl UiPalette {
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
+    pane_fonts: pane_fonts::PaneFonts,
     tab_renderer: RatatuiSmithay,
     splash_renderer: Option<RatatuiSmithay>,
     font_family: String,
-    tab_cache: Option<(
-        Vec<(usize, String)>,
-        usize,
-        i32,
-        Option<&'static str>,
-        Vec<super::status::Block>,
-    )>,
+    tab_cache: Option<TabCache>,
     tab_width: usize,
-    tab_budget: u16,
+    tab_hits: Vec<(usize, u16, u16)>,
     notice_width: usize,
     status_start: usize,
     status_width: usize,
@@ -313,11 +413,11 @@ impl TerminalRenderer {
         )?;
         renderer.set_bottom_margin_color(self.ui.space_background);
         self.splash_renderer = Some(renderer);
-        self.draw_splash(0, 0)
+        self.draw_splash(0, 0, false)
     }
 
     /// Fade the wordmark into the same starfield used by Space.
-    pub(super) fn draw_splash(&mut self, step: u8, star_tick: u8) -> Result<()> {
+    pub(super) fn draw_splash(&mut self, step: u8, star_tick: u8, idle: bool) -> Result<()> {
         const LOGO: [&str; 6] = [
             r"               __",
             r"   _________ _/ /__________  ____ _________",
@@ -364,9 +464,15 @@ impl TerminalRenderer {
         };
         let style = Style::default().fg(color).bg(Color::Rgb(r, g, b));
         let logo_width = LOGO.iter().map(|line| line.len()).max().unwrap_or(0);
-        if usize::from(area.width) >= logo_width && area.height >= LOGO.len() as u16 {
+        let prompt_y = if idle && area.height >= 3 {
+            (area.height / 2 + 5).min(area.height - 2)
+        } else {
+            area.height
+        };
+        let logo_height = LOGO.len() as u16;
+        if usize::from(area.width) >= logo_width && prompt_y >= logo_height {
             let x = (area.width - logo_width as u16) / 2;
-            let y = (area.height - LOGO.len() as u16) / 2;
+            let y = ((area.height - logo_height) / 2).min(prompt_y - logo_height);
             for (row, line) in LOGO.iter().enumerate() {
                 cells.set_string(x, y + row as u16, line, style);
             }
@@ -374,7 +480,20 @@ impl TerminalRenderer {
             let text = "ratspace";
             let width = usize::from(area.width).min(text.len());
             let x = (area.width - width as u16) / 2;
-            cells.set_stringn(x, area.height / 2, text, width, style);
+            let y = (area.height / 2).min(prompt_y - 1);
+            cells.set_stringn(x, y, text, width, style);
+        }
+        if prompt_y < area.height {
+            const PROMPT: &str = "Press Enter to enter the space";
+            let prompt = if usize::from(area.width) >= PROMPT.len() {
+                PROMPT
+            } else {
+                "Enter to start"
+            };
+            for (y, line) in [(prompt_y, prompt), (prompt_y + 1, "q to quit")] {
+                let x = area.width.saturating_sub(line.len() as u16) / 2;
+                cells.set_stringn(x, y, line, area.width as usize, style);
+            }
         }
         let rows: Vec<_> = (0..area.height).collect();
         renderer.draw(&cells, &rows, None)
@@ -395,6 +514,7 @@ impl TerminalRenderer {
         hidden: &[PaneId],
     ) -> Result<()> {
         use super::state::space::Target;
+        self.pane_fonts.begin();
         let area = Self::area(&self.renderer);
         self.cells.reset();
         let [r, g, b] = self.ui.space_background;
@@ -415,6 +535,48 @@ impl TerminalRenderer {
             &self.ui,
             self.ui.twinkle_strength,
         );
+        let now = std::time::Instant::now();
+        let ports = connectors::draw_space(
+            &mut self.cells,
+            space,
+            mux,
+            hidden,
+            &self.ui,
+            self.pane_style.space_frame(false).is_some(),
+            now,
+        );
+        for exit in &space.exits {
+            let scale = exit.scale(now);
+            let width = (f64::from(exit.frame.area.width) * scale).round() as u16;
+            let height = (f64::from(exit.frame.area.height) * scale).round() as u16;
+            if width < 2 || height < 2 {
+                continue;
+            }
+            let x = exit.origin.0.floor() as i32 - world_x;
+            let y = exit.origin.1.floor() as i32 - world_y;
+            draw_frame(&exit.frame, (x, y), (width, height), &mut self.cells);
+            if let Some((symbols, border)) = self.pane_style.space_frame(false) {
+                draw_space_frame(
+                    &mut self.cells,
+                    x.into(),
+                    y.into(),
+                    i64::from(x) + i64::from(width) - 1,
+                    i64::from(y) + i64::from(height) - 1,
+                    symbols,
+                    border,
+                );
+            }
+            let (inset, _, content_width, _) = self.pane_style.space_content(width, height);
+            self.renderer.cover_edges(x, y, width, height);
+            self.draw_header(
+                (x + i32::from(inset), y),
+                content_width,
+                inset != 0,
+                (false, false),
+                &exit.title,
+                None,
+            );
+        }
         let mut cursor = None;
         for item in &space.items {
             let Target::Terminal(id) = &item.target else {
@@ -423,7 +585,7 @@ impl TerminalRenderer {
             if hidden.contains(id) {
                 continue;
             }
-            let (ix, iy, width, height) = space.geometry(item);
+            let (ix, iy, width, height) = space.geometry_at(item, now);
             let x = ix.floor() as i32 - world_x;
             let y = iy.floor() as i32 - world_y;
             if x >= i32::from(area.width)
@@ -434,15 +596,11 @@ impl TerminalRenderer {
                 continue;
             }
             let focused = space.focus.as_ref() == Some(&item.target);
+            self.pane_fonts.cover(Rectangle::new(
+                (x, y).into(),
+                (i32::from(width), i32::from(height)).into(),
+            ));
             let selected = space.selected.as_ref() == Some(&item.target);
-            let header = if focused {
-                Style::default().fg(self.ui.text).bg(self.ui.active)
-            } else if selected {
-                Style::default().fg(self.ui.text).bg(self.ui.selected)
-            } else {
-                Style::default().fg(self.ui.muted).bg(self.ui.inactive)
-            };
-            // Paint a background and a small drag handle without reserving a pane layout.
             let left = x.max(0);
             let right = (x + i32::from(width)).min(i32::from(area.width));
             let top = y.max(0);
@@ -451,9 +609,6 @@ impl TerminalRenderer {
                 for sx in left..right {
                     let cell = &mut self.cells[(sx as u16, sy as u16)];
                     cell.reset();
-                    if sy == y {
-                        cell.set_style(header);
-                    }
                 }
             }
             let (inset_x, inset_y, content_width, content_height) =
@@ -469,30 +624,50 @@ impl TerminalRenderer {
                     border,
                 );
             }
-            if y >= 0 && y < i32::from(area.height) && x >= 0 && x < i32::from(area.width) {
-                self.cells.set_stringn(
-                    (x as u16).saturating_add(inset_x),
-                    y as u16,
-                    "⠿",
-                    usize::from(
-                        content_width.min(
-                            area.width
-                                .saturating_sub((x as u16).saturating_add(inset_x)),
-                        ),
-                    ),
-                    header,
-                );
-            }
             let Some(pane) = mux.pane(*id) else { continue };
-            let screen = pane.terminal().screen();
+            self.renderer.cover_edges(x, y, width, height);
+            self.draw_header(
+                (x + i32::from(inset_x), y),
+                content_width,
+                inset_x != 0,
+                (focused, selected),
+                pane.title(),
+                pane.statuses().indicator(),
+            );
+            if inset_x != 0 && width >= 3 && height >= 3 {
+                ports.join(*id, &mut self.cells);
+            }
+            let scale = pane.font_scale * space.text_scale();
+            if scale != 1.0 {
+                self.draw_scaled_pane(
+                    *id,
+                    pane,
+                    Rectangle::new(
+                        (x + i32::from(inset_x), y + i32::from(inset_y)).into(),
+                        (i32::from(content_width), i32::from(content_height)).into(),
+                    ),
+                    focused,
+                    scale,
+                )?;
+                continue;
+            }
+            let Some(terminal) = pane.terminal() else {
+                draw_component(
+                    pane,
+                    (x + i32::from(inset_x), y + i32::from(inset_y)),
+                    (content_width, content_height),
+                    &mut self.cells,
+                );
+                continue;
+            };
+            let screen = terminal.screen();
             Buffer::render_clipped(
-                screen,
+                terminal,
                 (x + i32::from(inset_x), y + i32::from(inset_y)),
                 (content_width, content_height),
-                pane.terminal().scroll_offset(),
                 &mut self.cells,
             );
-            if focused && pane.terminal().scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
+            if focused && terminal.scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
                 let (row, col) = screen.cursor_position();
                 let (sx, sy) = (
                     x + i32::from(inset_x) + i32::from(col),
@@ -509,6 +684,7 @@ impl TerminalRenderer {
                 }
             }
         }
+        connectors::draw_wire(&mut self.cells, space, self.ui.text);
         let rows: Vec<_> = (0..area.height).collect();
         self.palette.resolve_rows(&mut self.cells, &rows);
         self.renderer.draw(&self.cells, &rows, cursor)
@@ -547,12 +723,13 @@ impl TerminalRenderer {
 
         Ok(Self {
             renderer,
+            pane_fonts: Default::default(),
             tab_renderer,
             splash_renderer: None,
             font_family: font.family.clone(),
             tab_cache: None,
             tab_width: 0,
-            tab_budget: 0,
+            tab_hits: Vec::new(),
             notice_width: 0,
             status_start: 0,
             status_width: 0,
@@ -569,9 +746,18 @@ impl TerminalRenderer {
         })
     }
 
-    /// Changes the terminal font size within its supported range.
-    pub(super) fn adjust_font_size(&mut self, amount: f32) -> Result<bool> {
-        self.set_font_size(self.font_size + amount)
+    pub(super) fn next_font_size(&self, base: f32, action: MultiplexerAction) -> f32 {
+        match action {
+            MultiplexerAction::IncreaseFontSize | MultiplexerAction::IncreasePaneFontSize => {
+                base + FONT_SIZE_STEP
+            }
+            MultiplexerAction::DecreaseFontSize | MultiplexerAction::DecreasePaneFontSize => {
+                base - FONT_SIZE_STEP
+            }
+            MultiplexerAction::ResetFontSize => self.default_font_size,
+            _ => base,
+        }
+        .clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
     }
 
     /// Zoom the space further out than the normal terminal font limit.
@@ -581,11 +767,6 @@ impl TerminalRenderer {
 
     pub(super) fn set_space_font_size(&mut self, size: f32) -> Result<bool> {
         self.set_font_size_with_minimum(size, 3.0)
-    }
-
-    /// Restores the font size loaded from configuration.
-    pub(super) fn reset_font_size(&mut self) -> Result<bool> {
-        self.set_font_size(self.default_font_size)
     }
 
     pub(super) fn set_font_size(&mut self, size: f32) -> Result<bool> {
@@ -626,7 +807,7 @@ impl TerminalRenderer {
     /// Combines pane screens into one output buffer and repaints changed cells.
     pub(super) fn draw_panes(
         &mut self,
-        panes: &[(PaneId, &Terminal, Rect)],
+        panes: &[(PaneId, &Pane, Rect)],
         active_pane: PaneId,
         floating_panes: &[PaneId],
         hidden_panes: &[PaneId],
@@ -637,65 +818,48 @@ impl TerminalRenderer {
             .set_bottom_margin_color(self.palette.background_rgb());
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
-        for (_, screen, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
-        {
-            let content_area = self.pane_style.inner_area(*pane_area);
-            let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen.screen(), content_area, screen.scroll_offset())
-                .render_rows(&rows, &mut self.cells);
+        self.pane_fonts.begin();
+        for floating in [false, true] {
+            if floating {
+                connectors::join_tiled(
+                    &mut self.cells,
+                    panes,
+                    self.pane_style,
+                    floating_panes,
+                    hidden_panes,
+                );
+            }
+            for &(id, pane, frame) in panes {
+                if floating_panes.contains(&id) != floating || hidden_panes.contains(&id) {
+                    continue;
+                }
+                self.draw_grid_pane(id, pane, frame, cursor_pane)?;
+                self.draw_grid_frame(pane, frame, id == active_pane, Some(id) == grabbed_pane);
+            }
         }
-
-        let changed_rows: Vec<_> = (0..area.height).collect();
-        self.palette.resolve_rows(&mut self.cells, &changed_rows);
-        for (pane_id, _, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
-        {
-            self.pane_style
-                .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
-                .render(*pane_area, &mut self.cells);
-        }
-        for (pane_id, screen, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| floating_panes.contains(pane_id))
-        {
-            let content_area = self.pane_style.inner_area(*pane_area);
-            let rows: Vec<_> = (0..content_area.height).collect();
-            Buffer::new(screen.screen(), content_area, screen.scroll_offset())
-                .render_rows(&rows, &mut self.cells);
-            let visible_rows: Vec<_> = (content_area.y
-                ..content_area.y.saturating_add(content_area.height))
-                .filter(|row| *row < area.height)
-                .collect();
-            self.palette.resolve_rows(&mut self.cells, &visible_rows);
-            self.pane_style
-                .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
-                .render(*pane_area, &mut self.cells);
-        }
-        let mut hidden_rows = Vec::new();
-        for (_, _, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| hidden_panes.contains(pane_id))
-        {
-            let clipped = pane_area.intersection(area);
-            for y in clipped.y..clipped.y.saturating_add(clipped.height) {
-                hidden_rows.push(y);
-                for x in clipped.x..clipped.x.saturating_add(clipped.width) {
-                    self.cells[(x, y)].reset();
+        // Clear covered cells before resolving the palette once for the complete scene.
+        for (id, _, frame) in panes {
+            if hidden_panes.contains(id) {
+                self.renderer.cover_edges(
+                    frame.x.into(),
+                    frame.y.into(),
+                    frame.width,
+                    frame.height,
+                );
+                for pos in frame.intersection(area).positions() {
+                    self.cells[pos].reset();
                 }
             }
         }
-        hidden_rows.sort_unstable();
-        hidden_rows.dedup();
-        self.palette.resolve_rows(&mut self.cells, &hidden_rows);
+        let changed_rows: Vec<_> = (0..area.height).collect();
+        self.palette.resolve_rows(&mut self.cells, &changed_rows);
 
         let cursor = cursor_pane.and_then(|active| {
             panes
                 .iter()
-                .find(|(id, _, _)| *id == active)
-                .and_then(|(_, screen, pane_area)| {
+                .find(|(id, pane, _)| *id == active && pane.font_scale == 1.0)
+                .and_then(|(_, pane, pane_area)| {
+                    let screen = pane.terminal()?;
                     (screen.scroll_offset() == 0)
                         .then(|| {
                             Self::visible_cursor(
@@ -713,24 +877,32 @@ impl TerminalRenderer {
     /// Render the compact workspace overlay into its own buffer.
     pub(super) fn draw_tabs(
         &mut self,
-        tabs: &[(usize, String)],
-        active: usize,
+        mux: &Multiplexer,
         output_width: i32,
         notice: Option<&'static str>,
         status: &[super::status::Block],
     ) -> Result<()> {
-        if self.tab_cache.as_ref().is_some_and(
-            |(old_tabs, old_active, old_width, old_notice, old_status)| {
-                old_tabs == tabs
-                    && *old_active == active
-                    && *old_width == output_width
-                    && *old_notice == notice
-                    && old_status == status
-            },
-        ) {
+        let active = mux.active_tab_index();
+        if self.tab_cache.as_ref().is_some_and(|old| {
+            old.active == active
+                && old.output_width == output_width
+                && old.notice == notice
+                && old.status == status
+                && old
+                    .tabs
+                    .iter()
+                    .map(|t| (t.name.as_str(), t.status))
+                    .eq(mux.tab_labels())
+        }) {
             return Ok(());
         }
-        self.tab_cache = Some((tabs.to_vec(), active, output_width, notice, status.to_vec()));
+        let tabs: Vec<_> = mux
+            .tab_labels()
+            .map(|(name, status)| TabLabel {
+                name: name.to_owned(),
+                status,
+            })
+            .collect();
         let (cell_width, cell_height) = self.tab_renderer.cell_pixel_size();
         let max_cols = (output_width.max(1) as usize / cell_width).min(u16::MAX as usize) as u16;
         let label = notice.map(|label| format!(" {label} "));
@@ -740,9 +912,8 @@ impl TerminalRenderer {
                 .min(u16::MAX as usize) as u16
         });
         let label_cols = label_cols.min(max_cols.saturating_sub(1));
-        self.tab_budget = max_cols.saturating_sub(label_cols);
-        let positions = tab_positions(tabs, active, self.tab_budget);
-        let tab_cols = positions.last().map_or(0, |(_, x, width)| x + width);
+        self.tab_hits = tab_positions(&tabs, active, max_cols.saturating_sub(label_cols));
+        let tab_cols = self.tab_hits.last().map_or(0, |(_, x, width)| x + width);
         if !status.is_empty() {
             self.status_widths
                 .resize_with(status.len(), StatusWidth::default);
@@ -806,10 +977,8 @@ impl TerminalRenderer {
         self.tab_renderer
             .resize((usize::from(cols) * cell_width) as i32, cell_height as i32);
         let mut cells = RatatuiBuffer::empty(Self::area(&self.tab_renderer));
-        for (index, start, width) in positions {
-            let Some((_, name)) = tabs.iter().find(|(tab, _)| *tab == index) else {
-                continue;
-            };
+        for &(index, start, width) in &self.tab_hits {
+            let TabLabel { name, status } = &tabs[index];
             let style = if index == active {
                 Style::default()
                     .fg(self.bar.text)
@@ -819,6 +988,19 @@ impl TerminalRenderer {
                 Style::default().fg(self.bar.muted).bg(self.bar.inactive)
             };
             cells.set_stringn(start, 0, format!(" {name} "), usize::from(width), style);
+            // Use existing padding so progress never shifts tab numbers or hit regions.
+            if let Some(state) = status
+                && usize::from(width) >= name.len() + 2
+            {
+                let (symbol, color) = program_marker(*state);
+                cells.set_stringn(
+                    start + width - 1,
+                    0,
+                    symbol,
+                    1,
+                    style.fg(self.palette.resolve_color(color, self.bar.text)),
+                );
+            }
         }
         if let Some(label) = label {
             cells.set_stringn(
@@ -868,7 +1050,15 @@ impl TerminalRenderer {
             self.status_hits.push((index, x - status_start, width));
             x = x.saturating_add(width);
         }
-        self.tab_renderer.draw(&cells, &[0], None)
+        self.tab_renderer.draw(&cells, &[0], None)?;
+        self.tab_cache = Some(TabCache {
+            tabs,
+            active,
+            output_width,
+            notice,
+            status: status.to_vec(),
+        });
+        Ok(())
     }
 
     pub(super) fn status_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {
@@ -887,8 +1077,10 @@ impl TerminalRenderer {
             .find(|(_, start, width)| column >= *start && column < start.saturating_add(*width))
     }
 
-    pub(super) fn tab_budget(&self) -> u16 {
-        self.tab_budget
+    pub(super) fn tab_hit(&self, column: u16) -> Option<usize> {
+        self.tab_hits.iter().find_map(|&(id, start, width)| {
+            (column >= start && column < start.saturating_add(width)).then_some(id)
+        })
     }
 
     pub(super) fn notice_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize), usize) {

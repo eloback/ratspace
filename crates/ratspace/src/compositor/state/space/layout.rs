@@ -95,7 +95,16 @@ impl State {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id);
-        let pane = Pane::new(WIDTH, HEIGHT, &self.socket_name, &self.environment)?;
+        let pane = Pane::new(
+            WIDTH,
+            HEIGHT,
+            &self.socket_name,
+            &self.environment,
+            self.multiplexer
+                .as_ref()
+                .context("multiplexer unavailable")?
+                .next_pane_id(),
+        )?;
         let mux = self
             .multiplexer
             .as_mut()
@@ -132,6 +141,63 @@ impl State {
         Ok(())
     }
 
+    /// Keep a keyboard-created pane inside the current viewport. Prefer free
+    /// space next to its source, even when the source has been moved by hand.
+    fn place_split(&mut self, parent: PaneId, id: PaneId) {
+        let (cols, rows) = self.terminal_size();
+        let width = WIDTH.min(cols.saturating_sub(4)).max(1);
+        let height = HEIGHT.min(rows.saturating_sub(2)).max(1);
+        let (w, h) = (f64::from(width), f64::from(height));
+        let (left, top) = (self.space.x.ceil(), self.space.y.ceil());
+        let right = left + f64::from(cols.saturating_sub(width + 1));
+        let bottom = top + f64::from(rows.saturating_sub(height + 1));
+        let center = ((left + right) * 0.5, (top + bottom) * 0.5);
+        let mut candidates = vec![];
+        if let Some(p) = self.space.item(&Target::Terminal(parent)) {
+            candidates.extend(
+                [
+                    (p.x + f64::from(p.width) + 5., p.y),
+                    (p.x - w - 5., p.y),
+                    (p.x, p.y + f64::from(p.height) + 2.),
+                    (p.x, p.y - h - 2.),
+                ]
+                .into_iter()
+                .filter(|(x, y)| *x >= left && *x <= right && *y >= top && *y <= bottom),
+            );
+        }
+        candidates.extend([
+            center,
+            (right, top),
+            (left, top),
+            (right, bottom),
+            (left, bottom),
+        ]);
+        let overlap = |(x, y): &(f64, f64)| {
+            self.space
+                .items
+                .iter()
+                .filter(|p| matches!(p.target,Target::Terminal(other) if other!=id))
+                .map(|p| {
+                    ((x + w).min(p.x + f64::from(p.width)) - x.max(p.x)).max(0.)
+                        * ((y + h).min(p.y + f64::from(p.height)) - y.max(p.y)).max(0.)
+                })
+                .sum::<f64>()
+        };
+        let (x, y) = candidates
+            .into_iter()
+            .min_by(|a, b| overlap(a).total_cmp(&overlap(b)))
+            .unwrap_or(center);
+        if let Some(item) = self
+            .space
+            .items
+            .iter_mut()
+            .find(|p| p.target == Target::Terminal(id))
+        {
+            (item.x, item.y, item.width, item.height) = (x.round(), y.round(), width, height);
+            item.moved = true;
+        }
+    }
+
     /// Refresh the overview after the multiplexer changes its tabs or splits.
     pub(in crate::compositor::state) fn sync_space_layout(&mut self) {
         if !self.space.visible {
@@ -163,17 +229,21 @@ impl State {
         let grid_columns = (tab_count as f64).sqrt().ceil() as usize;
         let stride_x = f64::from(group_width) + 16.0;
         let stride_y = f64::from(group_height) + 8.0;
-        let positions: rustc_hash::FxHashMap<_, _> = self
+        // Keep the stacking order established by space clicks across layout refreshes.
+        let order: rustc_hash::FxHashMap<_, _> = self
             .space
             .items
             .iter()
-            .filter_map(|item| match item.target {
-                Target::Terminal(id) if item.moved => {
-                    Some((id, (item.x, item.y, item.width, item.height)))
-                }
-                _ => None,
-            })
+            .enumerate()
+            .map(|(index, item)| (item.target.clone(), index))
             .collect();
+        // A close must not expand the remaining splits over the outgoing
+        // frames, especially when an entire component tree closes at once.
+        let closing = !self.space.exits.is_empty()
+            && tabs
+                .iter()
+                .flat_map(|(_, panes)| panes)
+                .all(|(id, _)| order.contains_key(&Target::Terminal(*id)));
         let mut items = Vec::new();
         for (tab, panes) in tabs {
             let (base, base_y) =
@@ -209,14 +279,13 @@ impl State {
             }
         }
         for item in &mut items {
-            if let Target::Terminal(id) = item.target
-                && let Some(&(x, y, width, height)) = positions.get(&id)
+            if let Target::Terminal(_) = item.target
+                && let Some(&index) = order.get(&item.target)
+                && (self.space.items[index].moved || closing)
             {
-                item.x = x;
-                item.y = y;
-                item.width = width;
-                item.height = height;
-                item.moved = true;
+                let old = &self.space.items[index];
+                (item.x, item.y, item.width, item.height) = (old.x, old.y, old.width, old.height);
+                item.moved = old.moved;
             }
         }
         for (surface, pane) in &self.window_panes {
@@ -232,14 +301,6 @@ impl State {
                 (app.x, app.y, app.width, app.height) = (x, y, width, height);
             }
         }
-        // Keep the stacking order established by space clicks across layout refreshes.
-        let order: rustc_hash::FxHashMap<_, _> = self
-            .space
-            .items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| (item.target.clone(), index))
-            .collect();
         let now = std::time::Instant::now();
         for item in &items {
             if let Target::Terminal(id) = item.target
@@ -250,6 +311,9 @@ impl State {
         }
         items.sort_by_key(|item| order.get(&item.target).copied().unwrap_or(usize::MAX));
         self.space.items = items;
+        if let Some((parent, id)) = self.space.pending_split.take() {
+            self.place_split(parent, id);
+        }
         let items = &self.space.items;
         self.space.terminal_entrances.retain(|id, _| {
             items

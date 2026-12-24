@@ -77,7 +77,7 @@ impl Palette {
     }
 
     /// Resolves a Ratatui color through this terminal palette.
-    fn resolve_color(&self, color: Color, reset: Color) -> Color {
+    pub(super) fn resolve_color(&self, color: Color, reset: Color) -> Color {
         match color {
             Color::Reset => reset,
             Color::Black => self.ansi[0],

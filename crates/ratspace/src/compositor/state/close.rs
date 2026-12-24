@@ -62,7 +62,7 @@ impl State {
         surface
     }
 
-    fn request_close_pane(&mut self, pane: PaneId) -> Result<()> {
+    pub(super) fn request_close_pane(&mut self, pane: PaneId) -> Result<()> {
         let windows: Vec<_> = self
             .desktop
             .elements()
@@ -85,11 +85,66 @@ impl State {
         }
     }
 
+    pub(super) fn forget_pane(&mut self, id: PaneId) -> Result<()> {
+        self.space.handle = None;
+        if self
+            .space
+            .wire
+            .is_some_and(|wire| wire.from.pane == id || wire.target == Some(id))
+        {
+            self.space.wire = None;
+        }
+        use ratspace_component::workspace::Scope;
+        let children: Vec<_> = self
+            .multiplexer
+            .iter()
+            .flat_map(Multiplexer::panes)
+            .filter(|(_, pane)| pane.sources.contains(&id))
+            .map(|(child, pane)| (child, pane.scope()))
+            .collect();
+        for (child, scope) in children {
+            if scope == Some(Scope::Workspace)
+                || self
+                    .multiplexer
+                    .as_ref()
+                    .and_then(|m| m.pane(child))
+                    .is_some_and(|p| p.sources.len() > 1)
+            {
+                if let Some(pane) = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(|mux| mux.pane_mut(child))
+                {
+                    pane.sources.retain(|source| *source != id);
+                    pane.invalidate();
+                }
+            } else {
+                self.request_close_pane(child)?;
+            }
+        }
+        let target = Target::Terminal(id);
+        if self.space.visible
+            && self.space.transition.is_none()
+            && self.space_terminal_visible(id)
+            && let Some(item) = self.space.item(&target)
+            && let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
+            && let Some(exit) = super::super::renderer::PaneExit::capture(
+                pane,
+                self.space.geometry(item),
+                self.pane_style,
+            )
+        {
+            self.space.exits.push(exit);
+        }
+        self.space.forget(&target);
+        Ok(())
+    }
+
     pub(super) fn finish_close_pane(&mut self, pane_id: PaneId) -> Result<()> {
         self.closing_panes.remove(&pane_id);
         self.terminal_visible_panes.remove(&pane_id);
         let previous = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
-        self.space.forget(&Target::Terminal(pane_id));
+        self.forget_pane(pane_id)?;
         self.begin_pane_animation();
         let Some((pane, _)) = self
             .multiplexer
@@ -99,6 +154,7 @@ impl State {
             self.pending_pane_geometry = None;
             return Ok(());
         };
+        self.api.complete(pane_id, &pane, 130);
         self.pty_reapers.push(pane.close());
         if self.dragged_pane == Some(pane_id) {
             self.dragged_pane = None;
@@ -112,6 +168,9 @@ impl State {
         {
             self.resize_drag = None;
         }
+        if self.selecting.is_some_and(|drag| drag.id == pane_id) {
+            self.selecting = None;
+        }
         if self
             .terminal_mouse_button
             .as_ref()
@@ -124,11 +183,19 @@ impl State {
             .as_ref()
             .is_some_and(Multiplexer::all_panes_closed)
         {
-            self.shell_closed = true;
-            self.loop_signal.stop();
-            return Ok(());
+            return self.return_to_splash();
         }
         self.finish_pane_animation();
+        self.focus_after_close(previous);
+        if self.space.visible {
+            self.sync_space_layout();
+        }
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    pub(super) fn focus_after_close(&mut self, previous: Option<PaneId>) {
         let active = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
         if previous != active || (self.space.visible && self.space.focus.is_none()) {
             let focused = self.focused_window_for_active_pane();
@@ -138,15 +205,15 @@ impl State {
                     .or_else(|| active.map(Target::Terminal));
                 self.space.selected = target.clone();
                 self.space_focus(target);
+                if previous != active
+                    && self.space.transition.is_none()
+                    && active.is_some_and(|id| !self.space_pane_in_view(id))
+                {
+                    self.follow_space_pane();
+                }
             } else {
                 self.set_app_focus(focused);
             }
         }
-        if self.space.visible {
-            self.sync_space_layout();
-        }
-        self.resize_terminal()?;
-        self.request_redraw();
-        Ok(())
     }
 }

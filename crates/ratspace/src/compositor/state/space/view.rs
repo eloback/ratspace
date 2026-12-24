@@ -7,18 +7,20 @@ use super::super::State;
 use super::{SpaceItem, Target, spaced_tabs, tab_grid_position};
 
 impl State {
-    pub(in crate::compositor::state) fn toggle_space(&mut self) -> Result<()> {
+    pub(in crate::compositor::state) fn toggle_space(&mut self, fit_tab: bool) -> Result<()> {
         if self.space.transition.is_some() {
             return Ok(());
         }
         self.resize_drag = None;
         self.tab_transition = None;
         self.space.drag = None;
+        self.space.handle = None;
+        self.space.wire = None;
+        self.space.exits.clear();
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;
         let entering = !self.space.visible;
         if entering {
-            self.space.original_app_focus = self.app_focus.clone();
             let (mux_cols, mux_rows) = self.terminal_size();
             self.space.layout_size = (mux_cols, mux_rows);
             let mux = self
@@ -97,8 +99,14 @@ impl State {
                 .context("renderer unavailable")?
                 .font_size();
             self.space.mux_font_size = font;
+            self.space.entry_font_size = font;
             let view_bounds = active_bounds.unwrap_or(bounds);
-            let (center, size) = if let Some(saved) = self.space.saved_camera {
+            let (mut center, size) = if fit_tab {
+                (
+                    ((bounds.0 + bounds.2) / 2., (bounds.1 + bounds.3) / 2.),
+                    self.fit_space_bounds(bounds, font)?,
+                )
+            } else if let Some(saved) = self.space.saved_camera {
                 saved
             } else {
                 (
@@ -114,6 +122,20 @@ impl State {
                 .unwrap()
                 .set_space_font_size(size)?;
             let (space_cols, space_rows) = self.terminal_size();
+            // A saved camera can now point at an empty patch after a split,
+            // closed tab, output resize or a long pan away from all panes.
+            if !fit_tab && self.space.saved_camera.is_some() {
+                let (x, y, r, b) = view_bounds;
+                let visible_w = (r.min(center.0 + f64::from(space_cols) / 2.)
+                    - x.max(center.0 - f64::from(space_cols) / 2.))
+                .max(0.);
+                let visible_h = (b.min(center.1 + f64::from(space_rows) / 2.)
+                    - y.max(center.1 - f64::from(space_rows) / 2.))
+                .max(0.);
+                if visible_w < (r - x).min(8.) || visible_h < (b - y).min(4.) {
+                    center = ((x + r) * 0.5, (y + b) * 0.5);
+                }
+            }
             let sx = f64::from(space_cols) / f64::from(mux_cols.max(1));
             let sy = f64::from(space_rows) / f64::from(mux_rows.max(1));
             self.space.items.clear();
@@ -178,8 +200,7 @@ impl State {
             }
             self.space.visible = true;
             let target = self
-                .space
-                .original_app_focus
+                .app_focus
                 .as_ref()
                 .map(|surface| self.app_root_surface(surface))
                 .filter(|surface| {
@@ -269,7 +290,9 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn animate_space(&mut self) -> Result<()> {
-        if self.space.transition.is_none() && !self.space.terminal_entrances.is_empty() {
+        if self.space.transition.is_none()
+            && (!self.space.terminal_entrances.is_empty() || !self.space.exits.is_empty())
+        {
             let now = Instant::now();
             if self
                 .space
@@ -277,6 +300,7 @@ impl State {
                 .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(16))
             {
                 self.space.last_entrance_frame = Some(now);
+                self.space.exits.retain(|exit| exit.scale(now) > 0.0);
                 self.space.terminal_entrances.retain(|_, started| {
                     now.duration_since(*started) < super::TERMINAL_ENTRANCE_DURATION
                 });
@@ -343,22 +367,23 @@ impl State {
                         .as_mut()
                         .unwrap()
                         .set_font_size(self.space.mux_font_size)?;
-                    match self.space.exit_focus.take() {
-                        Some(Target::Terminal(_)) => {
-                            self.set_app_focus(None);
-                        }
-                        Some(Target::App(surface)) => self.set_app_focus(Some(surface)),
-                        None => {
-                            let original = self.space.original_app_focus.take().filter(|surface| {
-                                self.window_pane_id(surface).is_some_and(|id| {
-                                    self.multiplexer
+                    // A click on empty space clears selection. Restore the active
+                    // pane's current window, respecting any shell reveal since entry.
+                    let focus = match self.space.exit_focus.take() {
+                        Some(Target::App(surface))
+                            if self.window_pane_id(&surface).is_some_and(|id| {
+                                !self.terminal_visible_panes.contains(&id)
+                                    && self
+                                        .multiplexer
                                         .as_ref()
                                         .is_some_and(|mux| mux.active_pane_id() == id)
-                                })
-                            });
-                            self.set_app_focus(original);
+                            }) =>
+                        {
+                            Some(surface)
                         }
-                    }
+                        _ => self.focused_window_for_active_pane(),
+                    };
+                    self.set_app_focus(focus);
                     self.resize_terminal()?;
                     self.request_redraw();
                     return Ok(());

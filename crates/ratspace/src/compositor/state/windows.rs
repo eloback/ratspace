@@ -25,6 +25,30 @@ pub(crate) type PaneWindowRenderElement<R> = CropRenderElement<
     CropRenderElement<RelocateRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
 >;
 
+/// Drawing and hit testing must use the same origin and buffer scale.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WindowFit {
+    Center,
+    TopLeft,
+    Native,
+}
+
+impl WindowFit {
+    fn alignment(self) -> ConstrainAlign {
+        match self {
+            Self::Center => ConstrainAlign::CENTER,
+            Self::TopLeft | Self::Native => ConstrainAlign::TOP_LEFT,
+        }
+    }
+
+    fn behavior(self) -> ConstrainScaleBehavior {
+        match self {
+            Self::Center | Self::TopLeft => ConstrainScaleBehavior::Fit,
+            Self::Native => ConstrainScaleBehavior::CutOff,
+        }
+    }
+}
+
 /// Maps a window's XDG geometry to its assigned pane, preserving aspect ratio.
 pub(super) struct WindowMapping {
     bounds: Rectangle<i32, Logical>,
@@ -34,12 +58,12 @@ pub(super) struct WindowMapping {
 
 impl WindowMapping {
     fn new(
-        window: &Window,
+        geometry: Rectangle<i32, Logical>,
         location: (i32, i32),
         size: Size<i32, Logical>,
         output_scale: f64,
+        fit: WindowFit,
     ) -> Option<Self> {
-        let geometry = window.geometry();
         if geometry.size.w <= 0 || geometry.size.h <= 0 || size.w <= 0 || size.h <= 0 {
             return None;
         }
@@ -49,19 +73,26 @@ impl WindowMapping {
         if reference.size.w <= 0 || reference.size.h <= 0 {
             return None;
         }
-        let scale = (f64::from(target_size.w) / f64::from(reference.size.w))
-            .min(f64::from(target_size.h) / f64::from(reference.size.h));
+        let scale = if fit == WindowFit::Native {
+            1.0
+        } else {
+            (f64::from(target_size.w) / f64::from(reference.size.w))
+                .min(f64::from(target_size.h) / f64::from(reference.size.h))
+        };
         if scale <= 0.0 {
             return None;
         }
         let origin: Point<i32, Physical> = (Point::<i32, Logical>::from(location) - geometry.loc)
             .to_physical_precise_round(output_scale);
-        let offset_x = (f64::from(reference.loc.x) * (1.0 - scale)
-            + (f64::from(target_size.w) - f64::from(reference.size.w) * scale) / 2.0)
-            .round();
-        let offset_y = (f64::from(reference.loc.y) * (1.0 - scale)
-            + (f64::from(target_size.h) - f64::from(reference.size.h) * scale) / 2.0)
-            .round();
+        let offset = |start, length, target| {
+            let mut offset = f64::from(start) * (1.0 - scale);
+            if fit == WindowFit::Center {
+                offset += (f64::from(target) - f64::from(length) * scale) / 2.0;
+            }
+            offset.round()
+        };
+        let offset_x = offset(reference.loc.x, reference.size.w, target_size.w);
+        let offset_y = offset(reference.loc.y, reference.size.h, target_size.h);
         Some(Self {
             bounds: Rectangle::new(location.into(), size),
             scale,
@@ -90,6 +121,29 @@ impl WindowMapping {
 }
 
 impl State {
+    fn window_fit(
+        &self,
+        surface: &WlSurface,
+        previous_tab: bool,
+        geometry: Size<i32, Logical>,
+        size: Size<i32, Logical>,
+    ) -> WindowFit {
+        if previous_tab || !self.space.visible {
+            WindowFit::Center
+        } else if geometry != size
+            && self.space.transition.is_none()
+            && super::xdg_shell::clip_during_resize(
+                surface,
+                geometry,
+                self.pane_mode == Some(super::PaneMode::Resize),
+            )
+        {
+            WindowFit::Native
+        } else {
+            WindowFit::TopLeft
+        }
+    }
+
     pub(super) fn window_mapping(&self, window: &Window) -> Option<WindowMapping> {
         let surface = window.toplevel()?.wl_surface();
         let (location, size) = if self.space.visible {
@@ -98,7 +152,14 @@ impl State {
             self.pane_bounds(self.window_pane_id(surface)?)?
         };
         let scale = self.output.as_ref()?.current_scale().fractional_scale();
-        WindowMapping::new(window, location, size, scale)
+        let geometry = window.geometry();
+        WindowMapping::new(
+            geometry,
+            location,
+            size,
+            scale,
+            self.window_fit(surface, false, geometry.size, size),
+        )
     }
 
     /// Renders each app and its popups contained within its assigned pane.
@@ -205,7 +266,7 @@ impl State {
             // configured for the window. Popups remain part of the surface tree.
             let reference = bounds.to_physical_precise_round(scale);
             let render_location = (pane_location - bounds.loc).to_physical_precise_round(scale);
-            let scale_behavior = ConstrainScaleBehavior::Fit;
+            let fit = self.window_fit(&surface, previous_tab, bounds.size, pane_size);
 
             let mut visible = vec![constrain];
             if !previous_tab && self.space.visible {
@@ -271,8 +332,8 @@ impl State {
                     window_fade.unwrap_or(1.0),
                     constrain,
                     reference,
-                    scale_behavior,
-                    ConstrainAlign::CENTER,
+                    fit.behavior(),
+                    fit.alignment(),
                     scale,
                 );
                 elements.extend(
@@ -309,7 +370,7 @@ impl State {
                 continue;
             };
             self.desktop.map_element(window.clone(), location, false);
-            super::xdg_shell::resize_toplevel(&window, size);
+            super::xdg_shell::resize_toplevel(&window, size, false);
         }
         self.desktop.refresh();
     }
@@ -321,12 +382,8 @@ impl State {
                     continue;
                 };
                 let (_, _, cols, rows) = self.pane_style.space_content(item.width, item.height);
-                let (cols, rows) = (cols.max(1), rows.max(1));
                 if let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) {
-                    let window = pane.terminal().screen().window();
-                    if window.cols() != cols || window.rows() != rows {
-                        pane.resize(cols, rows)?;
-                    }
+                    pane.fit(cols, rows, self.space.text_scale())?;
                 }
             }
         }
@@ -342,7 +399,8 @@ impl State {
                     moved = true;
                 }
                 if resize_apps {
-                    super::xdg_shell::resize_toplevel(&window, size);
+                    let resizing = self.space.resizing_app() == Some(&surface);
+                    super::xdg_shell::resize_toplevel(&window, size, resizing);
                 }
             }
         }

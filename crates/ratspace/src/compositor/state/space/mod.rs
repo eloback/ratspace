@@ -9,6 +9,7 @@ use std::time::Instant;
 
 mod camera;
 mod layout;
+mod links;
 mod view;
 
 /// Add space at each split without changing the size of the terminal screens.
@@ -93,8 +94,7 @@ pub(in crate::compositor) enum Drag {
     },
     Resize {
         target: Target,
-        width: f64,
-        height: f64,
+        start: (f64, f64),
         original: (u16, u16),
     },
 }
@@ -110,13 +110,17 @@ pub(super) struct CameraAnimation {
 
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
+    pub(in crate::compositor) handle: Option<links::Handle>,
+    pub(in crate::compositor) wire: Option<links::Wire>,
     pub(in crate::compositor) items: Vec<SpaceItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
     saved_layout: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
     pub(in crate::compositor) visible: bool,
     pub(in crate::compositor) transition: Option<(Instant, bool)>,
     pub(super) layout_dirty: bool,
+    pub(super) pending_split: Option<(PaneId, PaneId)>,
     pub(super) camera_animation: Option<CameraAnimation>,
+    pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,
     pub(super) terminal_entrances: FxHashMap<PaneId, Instant>,
     pub(super) last_entrance_frame: Option<Instant>,
     pub(in crate::compositor) star_tick: u8,
@@ -124,7 +128,8 @@ pub(in crate::compositor) struct Space {
     saved_camera: Option<((f64, f64), f32)>,
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,
-    pub(in crate::compositor) original_app_focus: Option<WlSurface>,
+    /// The world grid stays fixed even when changing all fonts in Space.
+    entry_font_size: f32,
     pub(in crate::compositor) exit_focus: Option<Target>,
     pub(in crate::compositor) layout_size: (u16, u16),
     pub(in crate::compositor) x: f64,
@@ -145,6 +150,24 @@ pub(in crate::compositor) struct Space {
 }
 
 impl Space {
+    pub(in crate::compositor) fn text_scale(&self) -> f32 {
+        if self.visible && self.entry_font_size > 0.0 {
+            self.mux_font_size / self.entry_font_size
+        } else {
+            1.0
+        }
+    }
+
+    pub(super) fn resizing_app(&self) -> Option<&WlSurface> {
+        match &self.drag {
+            Some(Drag::Resize {
+                target: Target::App(surface),
+                ..
+            }) => Some(surface),
+            _ => None,
+        }
+    }
+
     pub(super) fn forget(&mut self, target: &Target) {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
@@ -167,11 +190,19 @@ impl Space {
     }
 
     pub(in crate::compositor) fn geometry(&self, item: &SpaceItem) -> (f64, f64, u16, u16) {
+        self.geometry_at(item, Instant::now())
+    }
+
+    pub(in crate::compositor) fn geometry_at(
+        &self,
+        item: &SpaceItem,
+        now: Instant,
+    ) -> (f64, f64, u16, u16) {
         let Some((start, _)) = self.transition else {
             if let Target::Terminal(id) = item.target
                 && let Some(start) = self.terminal_entrances.get(&id)
             {
-                let progress = (start.elapsed().as_secs_f64()
+                let progress = (now.duration_since(*start).as_secs_f64()
                     / TERMINAL_ENTRANCE_DURATION.as_secs_f64())
                 .clamp(0.0, 1.0);
                 let eased = 1.0 - (1.0 - progress).powi(3);
@@ -182,7 +213,7 @@ impl Space {
             }
             return (item.x, item.y, item.width, item.height);
         };
-        let t = (start.elapsed().as_secs_f64() / 0.26).clamp(0.0, 1.0);
+        let t = (now.duration_since(start).as_secs_f64() / 0.26).clamp(0.0, 1.0);
         let t = t * t * (3.0 - 2.0 * t);
         let lerp = |a: f64, b: f64| a + (b - a) * t;
         (
@@ -267,43 +298,32 @@ impl State {
             }
         }
     }
-    pub(super) fn move_space_selection(
-        &mut self,
-        action: crate::multiplexer::MultiplexerAction,
-    ) -> Result<()> {
-        use crate::multiplexer::MultiplexerAction::*;
-        let (dx, dy) = match action {
-            MoveLeft => (-2.0, 0.0),
-            MoveRight => (2.0, 0.0),
-            MoveUp => (0.0, -1.0),
-            MoveDown => (0.0, 1.0),
-            _ => return Ok(()),
-        };
-        let Some(target) = self.space.selected.clone() else {
-            return Ok(());
-        };
-        let pane = match &target {
+
+    /// Keep a pane's shell and all its app surfaces together during a drag or nudge.
+    pub(super) fn move_space_item(&mut self, target: &Target, (dx, dy): (f64, f64)) -> bool {
+        let pane = match target {
             Target::Terminal(id) => Some(*id),
             Target::App(surface) => self.window_pane_id(surface),
         };
+        let Some(pane) = pane else { return false };
+        let mut changed = false;
         for item in &mut self.space.items {
             let belongs = match &item.target {
-                Target::Terminal(id) => Some(*id) == pane,
+                Target::Terminal(id) => *id == pane,
                 Target::App(surface) => self
                     .window_panes
                     .iter()
-                    .any(|(s, id)| s == surface && Some(*id) == pane),
+                    .any(|(s, id)| s == surface && *id == pane),
             };
             if belongs {
+                let before = (item.x.floor(), item.y.floor());
                 item.x += dx;
                 item.y += dy;
                 item.moved = true;
+                changed |= before != (item.x.floor(), item.y.floor());
             }
         }
-        self.reorder_space_pane(&target);
-        self.update_space_placements(true)?;
-        self.request_redraw();
-        Ok(())
+        changed
     }
 
     pub(super) fn resize_space_item(&mut self, target: &Target, width: u16, height: u16) -> bool {
@@ -344,6 +364,10 @@ impl State {
         {
             return false;
         }
+        self.space_pane_in_view(pane)
+    }
+
+    pub(super) fn space_pane_in_view(&self, pane: PaneId) -> bool {
         let Some(item) = self.space.item(&Target::Terminal(pane)) else {
             return false;
         };

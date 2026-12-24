@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn notice_visibility_tracks_tabs_but_resize_notice_stays_visible() {
+    fn notice_visibility_tracks_tabs_but_pane_mode_notice_stays_visible() {
         let start = Instant::now();
         let later = start + Duration::from_secs(3);
         assert_eq!(

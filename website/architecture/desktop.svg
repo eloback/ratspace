@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540">
+  <title>Orbit, a web project in Ratspace</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#152345"/><stop offset=".55" stop-color="#524887"/><stop offset="1" stop-color="#f09096"/>
+    </linearGradient>
+    <linearGradient id="planet" x1="0" x2=".7" y2="1">
+      <stop stop-color="#fff5ba"/><stop offset=".48" stop-color="#ffbf75"/><stop offset="1" stop-color="#dc6484"/>
+    </linearGradient>
+    <pattern id="stars" width="207" height="111" patternUnits="userSpaceOnUse" fill="#c8e8ff">
+      <path d="M37 20h2v2h-2zM123 71h3v3h-3zM85 92h2v2h-2zM178 37h2v2h-2z"/>
+      <path opacity=".5" d="M86 46h2v2h-2zM57 64h2v2h-2zM162 90h2v2h-2zM200 25h2v2h-2zM116 9h2v2h-2z"/>
+      <path fill="#ffe5ae" d="M19 93h2v8h-2zM16 96h8v2h-8z"/>
+    </pattern>
+    <pattern id="cells" width="13" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 24V0H13" fill="none" stroke="#7195bb" stroke-opacity=".28"/>
+    </pattern>
+    <g id="handle" fill="#99afc9">
+      <path d="M0 0h3v3H0zm6 0h3v3H6zM0 5h3v3H0zm6 0h3v3H6zM0 10h3v3H0zm6 0h3v3H6z"/>
+    </g>
+  </defs>
+
+  <!-- The starfield sits behind all four panes in the assembled view. -->
+  <g id="skyline">
+    <rect width="900" height="540" rx="10" fill="#0c1423" stroke="var(--arch-edge, #4b617c)" stroke-width="2"/>
+    <rect width="900" height="540" rx="10" fill="url(#stars)" opacity=".75"/>
+  </g>
+  <!-- The status strip and pointer float above the windows. -->
+  <g id="overlay" font-size="21">
+    <rect x="1" y="1" width="898" height="35" rx="6" fill="#24354c" stroke="var(--arch-edge, #6c85a1)"/>
+    <rect x="9" y="5" width="34" height="27" rx="3" fill="#ffca76"/>
+    <text x="20" y="26" fill="#101727" font-weight="bold">1</text>
+    <text x="58" y="26" fill="#bbcee4">2 3</text>
+    <text x="132" y="26" fill="#ffca76">Space</text>
+    <text x="744" y="26" fill="#cbdbed">87%  18:42</text>
+    <path d="M359 138v35l9-8 7 14 7-4-8-13 13-1z" fill="#f3f8ff" stroke="#081528" stroke-width="2"/>
+  </g>
+
+  <!-- This client occupies exactly the same rectangle as its parent shell. -->
+  <g id="browser" transform="translate(506 44)">
+    <rect width="352" height="226" rx="5" fill="#263951" stroke="var(--arch-edge, #7788ae)" stroke-width="2"/>
+    <path fill="none" stroke="#c1d5e7" stroke-width="2" d="M20 11l-6 6 6 6m-6-6h13m9-6 6 6-6 6"/>
+    <rect x="57" y="6" width="258" height="23" rx="10" fill="#101c2d"/>
+    <text x="74" y="23" font-size="15" fill="#d2dfef">localhost:5173</text>
+    <path stroke="#bacedf" stroke-width="2" d="M325 12h14m-14 5h14m-14 5h14"/>
+    <g transform="translate(0 35)">
+      <path fill="url(#sky)" d="M0 0h352v191H0z"/>
+      <path fill="url(#stars)" d="M0 0h352v160H0z"/>
+      <g transform="translate(231 78) rotate(-17)">
+        <ellipse rx="89" ry="15" fill="none" stroke="#ecadad" stroke-width="7"/>
+        <circle r="50" fill="url(#planet)"/>
+        <path d="M-45-21h52v5h-54zm14 3h70v4h-70zm29 40h45v4H-2zm-32 10h53v5h-48z" fill="#fff1b1" fill-opacity=".4"/>
+        <path d="M-89 0a89 15 0 0 0 178 0" fill="none" stroke="#ffe0bd" stroke-width="7"/>
+        <path d="M-98 0a98 21 0 0 0 196 0" fill="none" stroke="#ffd8b4" stroke-width="1.5"/>
+      </g>
+      <path fill="#584571" d="M0 126h22v-8h14v-7h10v7h18v6h12v10h33v10h24v-7h12v-8h22v-8h15v9h17v8h16v6h47v-7h14v-10h16v-8h14v-8h16v11h30v69H0z"/>
+      <path fill="#253058" d="M0 110h12v8h14v6h18v8h18v9h18v6h21v6h20v7h45v-8h28v-4h18v7h42v-11h29v-7h19v-8h12v-7h17v-10h21v79H0z"/>
+      <path fill="#111933" d="M0 145h14v5h12v-6h18v7h20v7h10v-24h4v-8h4v8h4v24h15v7h30v5h46v7h54v-5h35v-4h21v-9h16v-6h13v-9h15v-7h21v54H0z"/>
+      <path fill="#ffe7b0" d="M79 138h4v4h-4zM51 159h4v4h-4zm261-4h4v4h-4z"/>
+      <text x="19" y="36" font-weight="bold" font-size="22" fill="#fff2cd">ORBIT</text>
+    </g>
+  </g>
+
+  <!-- The multiplexer owns the four slots, including their grips and titles. -->
+  <g id="layout" font-size="20">
+    <g fill="#203149" stroke="var(--arch-edge, #8ba9ca)" stroke-width="2">
+      <rect x="42" y="44" width="422" height="226" rx="5"/>
+      <rect x="506" y="44" width="352" height="226" rx="5"/>
+      <rect x="42" y="308" width="336" height="176" rx="5"/>
+      <rect x="439" y="308" width="419" height="176" rx="5"/>
+    </g>
+    <path fill="url(#cells)" d="M43 76h420v193H43zM507 76h350v193H507zM43 340h334v143H43zM440 340h417v143H440z"/>
+    <use href="#handle" x="55" y="54"/>
+    <use href="#handle" x="519" y="54"/>
+    <use href="#handle" x="55" y="318"/>
+    <use href="#handle" x="452" y="318"/>
+    <text x="78" y="67">~/orbit</text>
+    <text x="542" y="67">~/orbit</text>
+    <text x="78" y="331">Explorer</text>
+    <text x="475" y="331">Preview · README.md</text>
+  </g>
+
+  <!-- Terminal cells sit in the top two slots. Firefox covers the second. -->
+  <g id="shells" font-size="21">
+    <g transform="translate(42 44)">
+      <rect x="1" y="32" width="420" height="193" rx="3" fill="#0c1421" stroke-width="1.5" stroke="var(--arch-edge, #5d7e9c)"/>
+      <text x="18" y="67"><tspan fill="#92d7b2">❯</tspan> npm run dev</text>
+      <text x="18" y="113"><tspan font-weight="bold" fill="#9fdbb1">VITE</tspan>  ready in 148 ms</text>
+      <text x="18" y="141">Local  <tspan fill="#8bcaff">http://localhost:5173</tspan></text>
+      <text x="18" y="183" fill="#a2b3c9">18:41:58 <tspan fill="#dbb4fa">[vite]</tspan> <tspan fill="#a3d8b8">hmr update</tspan></text>
+      <text x="18" y="210" fill="#a6b5ca">/src/sky.css</text>
+    </g>
+    <g transform="translate(506 44)">
+      <rect x="1" y="32" width="350" height="193" rx="3" fill="#0c1421" stroke-width="1.5" stroke="var(--arch-edge, #5d7e9c)"/>
+      <text x="18" y="67"><tspan fill="#9fdbb1">❯</tspan> firefox localhost:5173</text>
+      <path fill="#ffca76" d="M18 82h12v23H18z"/>
+    </g>
+  </g>
+
+  <!-- Only the two Ratatui buffers and their connection move together. -->
+  <g id="widgets" font-size="20">
+    <g transform="translate(42 308)">
+      <rect x="1" y="32" width="334" height="143" rx="3" fill="#121e30" stroke-width="1.5" stroke="var(--arch-edge, #6187a8)"/>
+      <text x="18" y="60" fill="#97d3ff">⌄ ~/orbit</text>
+      <text x="44" y="86" fill="#a7bee1">src/</text>
+      <text x="44" y="112">index.html</text>
+      <rect x="12" y="122" width="312" height="30" rx="3" fill="#30425c"/>
+      <text x="22" y="144" fill="#ffce80">› README.md</text>
+      <text x="294" y="144" fill="#9adbb4">M</text>
+    </g>
+    <path d="M378 397h54m-7-6 8 6-8 6" fill="none" stroke="#abc6df" stroke-width="3"/>
+    <circle cx="400" cy="397" r="5" fill="#ffca76"/>
+    <g transform="translate(439 308)">
+      <rect x="1" y="32" width="417" height="143" rx="3" fill="#121e30" stroke-width="1.5" stroke="var(--arch-edge, #6187a8)"/>
+      <text x="18" y="65" font-weight="bold" font-size="23" fill="#94caff">Orbit / Launch checklist</text>
+      <text x="18" y="101"><tspan fill="#9fdbb1">✓</tspan> Generate the star map</text>
+      <text x="18" y="128"><tspan fill="#9fdbb1">✓</tspan> Start the dev server</text>
+      <text x="18" y="155"><tspan fill="#ffca76">○</tspan> Publish the site</text>
+    </g>
+  </g>
+</svg>

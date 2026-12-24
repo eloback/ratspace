@@ -1,11 +1,15 @@
 use anyhow::{Context, Result, bail};
 use crossterm::event::{KeyCode, KeyModifiers, ModifierKeyCode};
-use smithay::input::keyboard::{Keysym, keysyms};
+use smithay::input::keyboard::{Keysym, ModifiersState, keysyms};
 
-use crate::{config::MultiplexerBinding, multiplexer::MultiplexerAction};
+use crate::{
+    config::{LeaderBindings, MultiplexerBinding},
+    multiplexer::MultiplexerAction,
+};
 
 /// A validated multiplexer key binding ready for input matching.
 pub(super) struct KeyBinding {
+    pub(super) component: Option<String>,
     /// Key code that triggers this action.
     pub(super) key: KeyCode,
     /// Modifiers required with the key.
@@ -14,20 +18,62 @@ pub(super) struct KeyBinding {
     pub(super) action: MultiplexerAction,
 }
 
-/// Parses the configured multiplexer bindings and rejects unknown keys or modifiers.
-pub(super) fn resolve_multiplexer_bindings(
-    bindings: &[MultiplexerBinding],
-    leader: &str,
-) -> Result<Vec<KeyBinding>> {
-    let modifiers = parse_modifiers(leader).context("invalid multiplexer leader modifier")?;
-    if modifiers.is_empty() {
-        bail!("multiplexer leader modifier must not be empty");
-    }
-
-    resolve_bindings(bindings, modifiers)
+/// Keep the resolved modifier alongside the shortcuts for mouse gestures and pane modes.
+pub(super) struct ModeBindings {
+    pub(super) leader: KeyModifiers,
+    pub(super) keys: Vec<KeyBinding>,
 }
 
-pub(super) fn resolve_bindings(
+impl ModeBindings {
+    pub(super) fn resolve(config: &LeaderBindings) -> Result<Self> {
+        let leader = parse_modifiers(&config.leader).context("invalid leader modifier")?;
+        if leader.is_empty() {
+            bail!("leader modifier must not be empty");
+        }
+        let keys = resolve_bindings(&config.keys, leader)?;
+        Ok(Self { leader, keys })
+    }
+}
+
+pub(super) fn held_modifiers(modifiers: &ModifiersState) -> KeyModifiers {
+    let mut held = KeyModifiers::empty();
+    held.set(KeyModifiers::CONTROL, modifiers.ctrl);
+    held.set(KeyModifiers::ALT, modifiers.alt);
+    held.set(KeyModifiers::SHIFT, modifiers.shift);
+    held.set(KeyModifiers::SUPER, modifiers.logo);
+    held
+}
+
+pub(super) fn terminal_bindings(
+    list: Option<&crate::config::BindingList>,
+) -> Result<Vec<KeyBinding>> {
+    let Some(list) = list else {
+        return Ok([
+            ('c', MultiplexerAction::Copy),
+            ('v', MultiplexerAction::Paste),
+        ]
+        .into_iter()
+        .map(|(key, action)| KeyBinding {
+            component: None,
+            key: KeyCode::Char(key),
+            modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            action,
+        })
+        .collect());
+    };
+    let bindings = resolve_bindings(&list.keys, KeyModifiers::empty())?;
+    for binding in &bindings {
+        if !matches!(
+            binding.action,
+            MultiplexerAction::Copy | MultiplexerAction::Paste
+        ) {
+            bail!("unsupported terminal action {:?}", binding.action);
+        }
+    }
+    Ok(bindings)
+}
+
+fn resolve_bindings(
     bindings: &[MultiplexerBinding],
     modifiers: KeyModifiers,
 ) -> Result<Vec<KeyBinding>> {
@@ -50,7 +96,20 @@ pub(super) fn resolve_bindings(
             bail!("duplicate key binding for {:?}", binding.key);
         }
 
+        match (&binding.component, binding.action) {
+            (Some(name), MultiplexerAction::ToggleComponent) if !name.trim().is_empty() => {
+                if name.contains('/') && !std::path::Path::new(name).is_absolute() {
+                    bail!("component must be an executable on PATH or an absolute path");
+                }
+            }
+            (_, MultiplexerAction::ToggleComponent) => {
+                bail!("ToggleComponent requires a component name")
+            }
+            (Some(_), _) => bail!("component is only valid for ToggleComponent"),
+            _ => {}
+        }
         resolved.push(KeyBinding {
+            component: binding.component.clone(),
             key,
             modifiers,
             action: binding.action,
@@ -59,32 +118,52 @@ pub(super) fn resolve_bindings(
     Ok(resolved)
 }
 
-/// Resolve a resize-mode shortcut, including the configured toggle key.
-pub(super) fn resize_mode_action<'a>(
-    key: KeyCode,
-    modifiers: KeyModifiers,
-    leader: KeyModifiers,
-    mut bindings: impl Iterator<Item = &'a KeyBinding>,
-    resize_bindings: &[KeyBinding],
-) -> Option<MultiplexerAction> {
-    if bindings
-        .find(|binding| binding.key == key && binding.modifiers == modifiers)
-        .is_some_and(|binding| binding.action == MultiplexerAction::ResizeMode)
-    {
-        return Some(MultiplexerAction::ExitResize);
+/// Keyboard modes that temporarily take over pane input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PaneMode {
+    Move,
+    Resize,
+}
+
+impl PaneMode {
+    pub(super) fn action<'a>(
+        self,
+        key: KeyCode,
+        modifiers: KeyModifiers,
+        mut bindings: impl Iterator<Item = &'a KeyBinding>,
+        modal: &ModeBindings,
+    ) -> Option<MultiplexerAction> {
+        use MultiplexerAction::*;
+        let (toggle, exit) = match self {
+            Self::Move => (MoveMode, ExitMove),
+            Self::Resize => (ResizeMode, ExitResize),
+        };
+        // Mode toggles stay available, but ordinary shortcuts like Leader+H
+        // must not steal direction keys while the leader is held.
+        if let Some(binding) = bindings.find(|b| b.key == key && b.modifiers == modifiers)
+            && matches!(binding.action, MoveMode | ResizeMode)
+        {
+            return Some(if binding.action == toggle {
+                exit
+            } else {
+                binding.action
+            });
+        }
+        modal
+            .keys
+            .iter()
+            .find(|binding| {
+                binding.key == key
+                    && (binding.modifiers == modifiers
+                        || binding.modifiers - modal.leader == modifiers)
+            })
+            .map(|binding| binding.action)
+            .or_else(|| (key == KeyCode::Esc).then_some(exit))
     }
-    resize_bindings
-        .iter()
-        .find(|binding| {
-            binding.key == key
-                && (binding.modifiers == modifiers || binding.modifiers | leader == modifiers)
-        })
-        .map(|binding| binding.action)
-        .or_else(|| (key == KeyCode::Esc).then_some(MultiplexerAction::ExitResize))
 }
 
 /// Converts a configured key name into a Crossterm key.
-fn parse_key(key: &str) -> Option<KeyCode> {
+pub(super) fn parse_key(key: &str) -> Option<KeyCode> {
     let key = key.trim().to_ascii_lowercase();
     if let Some(number) = key
         .strip_prefix('f')
@@ -176,25 +255,6 @@ pub(super) fn key_modifier(key: KeyCode) -> Option<KeyModifiers> {
     }
 }
 
-/// Applies Caps Lock to an ASCII letter, including Shift+Caps Lock inversion.
-pub(super) fn apply_caps_lock(key: KeyCode, caps_lock: bool, shift: bool) -> KeyCode {
-    if !caps_lock {
-        return key;
-    }
-
-    match key {
-        KeyCode::Char(character) if character.is_ascii_alphabetic() => {
-            let character = if shift {
-                character.to_ascii_lowercase()
-            } else {
-                character.to_ascii_uppercase()
-            };
-            KeyCode::Char(character)
-        }
-        key => key,
-    }
-}
-
 /// Returns the target VT for a Ctrl+Alt+F1–F12 key combination.
 pub(super) fn vt_switch_target(sym: Option<Keysym>, ctrl: bool, alt: bool) -> Option<u8> {
     if !ctrl || !alt {
@@ -209,57 +269,181 @@ pub(super) fn vt_switch_target(sym: Option<Keysym>, ctrl: bool, alt: bool) -> Op
 
 #[cfg(test)]
 mod tests {
-    use super::{KeyBinding, resize_mode_action, resolve_bindings, resolve_multiplexer_bindings};
+    use super::{ModeBindings, PaneMode};
     use crate::{config::Config, multiplexer::MultiplexerAction};
     use crossterm::event::{KeyCode, KeyModifiers};
 
     #[test]
-    fn configured_resize_shortcut_toggles_and_directions_work_with_or_without_leader() {
-        let leader = KeyModifiers::ALT;
-        let toggle = [KeyBinding {
-            key: KeyCode::Char('r'),
-            modifiers: leader,
-            action: MultiplexerAction::ResizeMode,
-        }];
-        let resize = [KeyBinding {
-            key: KeyCode::Char('h'),
-            modifiers: KeyModifiers::NONE,
-            action: MultiplexerAction::ResizeLeft,
-        }];
+    fn pane_modes_accept_remapped_keys_with_and_without_their_leader() {
+        let config: crate::config::BindingsConfig = toml::from_str(
+            r#"
+            [multiplexer]
+            leader = "alt"
+            keys = [{ key = "r", action = "ResizeMode" }]
+            [space]
+            leader = "super"
+            keys = [{ key = "h", with = "shift", action = "MoveLeft" }]
+            [resize]
+            leader = "ctrl"
+            keys = [{ key = "h", action = "ResizeLeft" }]
+            [move]
+            leader = "super"
+            keys = [{ key = "d", action = "MoveRight" }]
+        "#,
+        )
+        .unwrap();
+        let mux = ModeBindings::resolve(&config.multiplexer).unwrap();
+        let space = ModeBindings::resolve(&config.space).unwrap();
+        let resize = ModeBindings::resolve(&config.resize).unwrap();
         assert_eq!(
-            resize_mode_action(KeyCode::Char('r'), leader, leader, toggle.iter(), &resize),
+            space.keys[0].modifiers,
+            KeyModifiers::SUPER | KeyModifiers::SHIFT
+        );
+        let movement = ModeBindings::resolve(&config.movement).unwrap();
+        let move_key = |key, mods| PaneMode::Move.action(key, mods, mux.keys.iter(), &movement);
+        for mods in [KeyModifiers::NONE, KeyModifiers::SUPER] {
+            assert_eq!(
+                move_key(KeyCode::Char('d'), mods),
+                Some(MultiplexerAction::MoveRight)
+            );
+        }
+        assert_eq!(move_key(KeyCode::Char('d'), KeyModifiers::ALT), None);
+        assert_eq!(
+            move_key(KeyCode::Esc, KeyModifiers::NONE),
+            Some(MultiplexerAction::ExitMove)
+        );
+
+        let action =
+            |key, modifiers| PaneMode::Resize.action(key, modifiers, mux.keys.iter(), &resize);
+        assert_eq!(
+            action(KeyCode::Char('r'), KeyModifiers::ALT),
             Some(MultiplexerAction::ExitResize)
         );
-        for modifiers in [KeyModifiers::NONE, leader] {
+        for modifiers in [KeyModifiers::NONE, KeyModifiers::CONTROL] {
             assert_eq!(
-                resize_mode_action(
-                    KeyCode::Char('h'),
-                    modifiers,
-                    leader,
-                    toggle.iter(),
-                    &resize
-                ),
+                action(KeyCode::Char('h'), modifiers),
                 Some(MultiplexerAction::ResizeLeft)
             );
         }
+        assert_eq!(action(KeyCode::Char('h'), KeyModifiers::ALT), None);
         assert_eq!(
-            resize_mode_action(
-                KeyCode::Esc,
-                KeyModifiers::NONE,
-                leader,
-                toggle.iter(),
-                &resize
-            ),
+            action(KeyCode::Esc, KeyModifiers::NONE),
             Some(MultiplexerAction::ExitResize)
         );
     }
 
     #[test]
+    fn move_mode_works_in_both_views_with_or_without_the_leader() {
+        use MultiplexerAction::*;
+        let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
+        let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
+        let space = ModeBindings::resolve(&config.bindings.space).unwrap();
+        let movement = ModeBindings::resolve(&config.bindings.movement).unwrap();
+        let resize = ModeBindings::resolve(&config.bindings.resize).unwrap();
+        for in_space in [false, true] {
+            let bindings = || space.keys.iter().filter(|_| in_space).chain(&mux.keys);
+            let action = |key, mods| PaneMode::Move.action(key, mods, bindings(), &movement);
+            let m = KeyCode::Char('m');
+            assert_eq!(action(m, mux.leader), Some(ExitMove));
+            assert_eq!(action(m, KeyModifiers::NONE), None);
+            assert_eq!(action(KeyCode::Char('r'), mux.leader), Some(ResizeMode));
+            assert_eq!(
+                PaneMode::Resize.action(m, mux.leader, bindings(), &resize),
+                Some(MoveMode)
+            );
+            for mods in [KeyModifiers::NONE, mux.leader] {
+                for (letter, arrow, expected) in [
+                    ('h', KeyCode::Left, MoveLeft),
+                    ('j', KeyCode::Down, MoveDown),
+                    ('k', KeyCode::Up, MoveUp),
+                    ('l', KeyCode::Right, MoveRight),
+                ] {
+                    assert_eq!(action(KeyCode::Char(letter), mods), Some(expected));
+                    assert_eq!(action(arrow, mods), Some(expected));
+                }
+                assert_eq!(action(KeyCode::Enter, mods), Some(ExitMove));
+                assert_eq!(action(KeyCode::Esc, mods), Some(ExitMove));
+            }
+        }
+    }
+
+    #[test]
+    fn clipboard_shortcuts_can_be_remapped_or_disabled_without_the_leader() {
+        let custom =
+            toml::from_str(r#"keys = [{ key = "Insert", with = "shift", action = "Paste" }]"#)
+                .unwrap();
+        let keys = super::terminal_bindings(Some(&custom)).unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].key, KeyCode::Insert);
+        assert_eq!(keys[0].modifiers, KeyModifiers::SHIFT);
+        assert_eq!(keys[0].action, MultiplexerAction::Paste);
+        assert!(
+            super::terminal_bindings(Some(&Default::default()))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn component_bindings_require_a_name_or_absolute_path() {
+        for component in ["", "./from-project"] {
+            let config = toml::from_str(&format!(
+                r#"keys = [{{ key = "e", action = "ToggleComponent", component = "{component}" }}]"#
+            ))
+            .unwrap();
+            assert!(ModeBindings::resolve(&config).is_err());
+        }
+    }
+
+    #[test]
+    fn pane_fonts_workspace_fonts_and_camera_have_distinct_shortcuts() {
+        use MultiplexerAction::*;
+        let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
+        let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
+        let space = ModeBindings::resolve(&config.bindings.space).unwrap();
+        for (key, local, all, camera) in [
+            ('=', IncreasePaneFontSize, IncreaseFontSize, ZoomIn),
+            ('-', DecreasePaneFontSize, DecreaseFontSize, ZoomOut),
+            ('0', ResetPaneFontSize, ResetFontSize, ResetView),
+        ] {
+            let actions = |extra| {
+                space
+                    .keys
+                    .iter()
+                    .chain(&mux.keys)
+                    .filter(|binding| {
+                        binding.key == KeyCode::Char(key)
+                            && binding.modifiers == (KeyModifiers::ALT | extra)
+                    })
+                    .map(|binding| binding.action)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(actions(KeyModifiers::NONE), [local]);
+            assert_eq!(actions(KeyModifiers::SHIFT), [all]);
+            assert_eq!(actions(KeyModifiers::CONTROL), [camera]);
+        }
+    }
+
+    #[test]
     fn default_binding_lists_resolve_without_duplicates() {
         let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
-        let bindings = config.bindings.unwrap();
-        resolve_multiplexer_bindings(&bindings.multiplexer.keys, &bindings.leader).unwrap();
-        resolve_multiplexer_bindings(&bindings.space.keys, &bindings.leader).unwrap();
-        resolve_bindings(&bindings.resize.keys, KeyModifiers::NONE).unwrap();
+        let bindings = config.bindings;
+        for section in [
+            &bindings.multiplexer,
+            &bindings.space,
+            &bindings.resize,
+            &bindings.movement,
+        ] {
+            let resolved = ModeBindings::resolve(section).unwrap();
+            assert_eq!(resolved.leader, KeyModifiers::ALT);
+        }
+        let terminal = super::terminal_bindings(bindings.terminal.as_ref()).unwrap();
+        let defaults = super::terminal_bindings(None).unwrap();
+        assert_eq!(terminal.len(), 2);
+        for (binding, default) in terminal.iter().zip(defaults) {
+            assert_eq!(binding.key, default.key);
+            assert_eq!(binding.modifiers, default.modifiers);
+            assert_eq!(binding.action, default.action);
+        }
     }
 }

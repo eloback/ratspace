@@ -80,6 +80,7 @@ impl WinitOutput {
         let mut damage_tracker = OutputDamageTracker::from_output(&output);
         let render_output = output.clone();
         let backend = Rc::new(RefCell::new(backend));
+        state.install_host_clipboard(Rc::clone(&backend));
         let dmabuf_backend = Rc::clone(&backend);
         state.install_dmabuf_support(
             dmabuf_state,
@@ -102,6 +103,7 @@ impl WinitOutput {
             }
         }));
 
+        let keyboard_backend = Rc::clone(&backend);
         let cursor_visible = Cell::new(true);
         let cursor_icon = Cell::new(None);
         event_loop
@@ -139,6 +141,8 @@ impl WinitOutput {
                 }
             })
             .map_err(|error| anyhow!("register Winit event source: {error:?}"))?;
+
+        state.install_host_keyboard(keyboard_backend);
 
         Ok(Self {
             size: (size.w, size.h),
@@ -210,7 +214,7 @@ impl WinitOutput {
                 }
             }
             WinitEvent::CloseRequested => state.stop(),
-            WinitEvent::Focus(_) => {}
+            WinitEvent::Focus(focused) => state.host_focus(focused),
         }
     }
 
@@ -384,6 +388,12 @@ impl WinitOutput {
                     Relocate::Relative,
                 ))
             }));
+            elements.extend(
+                state
+                    .render_font_layers(renderer, incoming_offset, false)?
+                    .into_iter()
+                    .map(OutputElement::Terminal),
+            );
             elements.extend(terminal_element);
             if let Some((pixels, source_size, offset, _)) = transition {
                 let logical_size = state
@@ -416,6 +426,12 @@ impl WinitOutput {
                         ))
                     });
                 elements.extend(old_windows);
+                elements.extend(
+                    state
+                        .render_font_layers(renderer, offset, true)?
+                        .into_iter()
+                        .map(OutputElement::Terminal),
+                );
                 elements.push(old_terminal);
             }
             elements.extend(

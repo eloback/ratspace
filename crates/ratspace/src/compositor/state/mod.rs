@@ -38,15 +38,20 @@ use crate::{
     multiplexer::{Multiplexer, PaneId},
 };
 
+use super::input::PaneMode;
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
 
+mod api;
 mod bar;
+mod clipboard;
 mod close;
 mod focus;
 mod handlers;
+mod host_keyboard;
 mod layer_shell;
 mod overlay_input;
 mod pane_geometry;
+mod pane_mode;
 mod panes;
 mod pointer;
 pub(super) mod space;
@@ -90,12 +95,16 @@ pub(crate) struct State {
     dmabuf_importer: Option<DmabufImporter>,
     /// State and global for Wayland clipboard and drag-and-drop devices.
     data_device_state: DataDeviceState,
+    host_locks: Option<host_keyboard::HostLocks>,
+    clipboard: clipboard::Clipboard,
     /// Keeps wl_output globals alive for the display lifetime.
     _output_manager_state: OutputManagerState,
     /// State for the Wayland keyboard seat.
     seat_state: SeatState<State>,
     /// Wayland seat advertised to clients.
     seat: Seat<State>,
+    #[cfg(feature = "tty")]
+    keyboards: Vec<smithay::reexports::input::Device>,
     /// XDG shell global used by native Wayland application windows.
     xdg_shell_state: XdgShellState,
     layer_shell_state: WlrLayerShellState,
@@ -110,6 +119,7 @@ pub(crate) struct State {
     desktop: Space<Window>,
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
+    api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
     /// Background cleanup for explicitly closed shells.
@@ -126,9 +136,12 @@ pub(crate) struct State {
     terminal_scroll: (Option<PaneId>, f64),
     tab_swipe: touchpad::TabSwipe,
     shell_poll_cursor: usize,
+    next_title_check: Instant,
+    selecting: Option<terminal_pointer::Drag>,
     terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
-    /// Pane being dragged from its border, if any.
+    /// Drag from the header or with the leader, keeping the grab point under the pointer.
     dragged_pane: Option<PaneId>,
+    drag_offset: (u16, u16),
     resize_drag: Option<(PaneId, crate::multiplexer::SplitAxis, i8, (f64, f64))>,
     /// Pane currently highlighted as the border-drag drop target.
     drag_target_pane: Option<PaneId>,
@@ -143,8 +156,8 @@ pub(crate) struct State {
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
     tab_transition: Option<TabTransition>,
     splash: Option<Splash>,
-    /// Tracks consumed shortcut presses so their releases do not leak to a newly focused app.
-    suppressed_keys: HashSet<smithay::backend::input::Keycode>,
+    /// Keys forwarded to the Wayland seat, awaiting their matching releases.
+    forwarded_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
     shell_key_repeat: Option<ShellKeyRepeat>,
     /// Delay before a held shell key starts repeating.
@@ -154,17 +167,13 @@ pub(crate) struct State {
     /// Callback that requests a frame from the host window.
     redraw_requester: Option<Rc<dyn Fn()>>,
     /// Validated keyboard bindings for shell pane actions.
-    multiplexer_bindings: Vec<compositor_input::KeyBinding>,
-    space_bindings: Vec<compositor_input::KeyBinding>,
-    resize_bindings: Vec<compositor_input::KeyBinding>,
-    resize_mode: bool,
-    resize_repeat: Option<(
-        smithay::backend::input::Keycode,
-        crate::multiplexer::MultiplexerAction,
-        Instant,
-    )>,
-    /// Modifier held with the mouse to drag a pane.
-    mouse_drag_leader: KeyModifiers,
+    terminal_bindings: Vec<compositor_input::KeyBinding>,
+    multiplexer_bindings: compositor_input::ModeBindings,
+    space_bindings: compositor_input::ModeBindings,
+    resize_bindings: compositor_input::ModeBindings,
+    move_bindings: compositor_input::ModeBindings,
+    pane_mode: Option<PaneMode>,
+    pane_repeat: Option<pane_mode::PaneKeyRepeat>,
     leader_pressed_at: Option<Instant>,
     bar_key: Option<(smithay::backend::input::Keycode, KeyModifiers)>,
     bar_animation: bar::BarAnimation,
@@ -197,13 +206,18 @@ fn notice_opacity(start: Instant) -> f32 {
         .clamp(0.0, 1.0)
 }
 
-fn notice_overlay_opacity(start: Instant, now: Instant, resizing: bool, tabs: f32) -> f32 {
+fn notice_overlay_opacity(start: Instant, now: Instant, persistent: bool, tabs: f32) -> f32 {
     let fade_in = (now.saturating_duration_since(start).as_secs_f32() / 0.16).min(1.0);
-    if resizing { fade_in } else { tabs.min(fade_in) }
+    if persistent {
+        fade_in
+    } else {
+        tabs.min(fade_in)
+    }
 }
 
 /// Timing and translated key for repeating shell input.
 struct ShellKeyRepeat {
+    pane: PaneId,
     key_code: smithay::backend::input::Keycode,
     event: crossterm::event::KeyEvent,
     next_repeat: Instant,
@@ -238,11 +252,14 @@ struct TabTransition {
     started: Instant,
     direction: isize,
     pixels: MemoryRenderBuffer,
+    font_layers: Vec<super::renderer::FontLayer>,
+    cell_pixels: (usize, usize),
     source_size: (f64, f64),
     windows: Vec<(WlSurface, ((i32, i32), Size<i32, Logical>), bool)>,
 }
 
 struct Splash {
+    idle: bool,
     started: Instant,
     last_frame: Instant,
     logo_step: u8,
@@ -262,34 +279,25 @@ impl State {
         display: Display<Self>,
         config: &Config,
     ) -> Result<Self> {
-        let (leader, multiplexer_keys) = config.bindings.as_ref().map_or_else(
-            || {
-                (
-                    &config.multiplexer.bindings.leader,
-                    &config.multiplexer.bindings.keys,
-                )
-            },
-            |bindings| (&bindings.leader, &bindings.multiplexer.keys),
+        let bindings = &config.bindings;
+        let terminal_bindings = compositor_input::terminal_bindings(bindings.terminal.as_ref())
+            .context("load terminal key bindings")?;
+        let multiplexer_bindings = compositor_input::ModeBindings::resolve(&bindings.multiplexer)
+            .context("load multiplexer key bindings")?;
+        let space_bindings = compositor_input::ModeBindings::resolve(&bindings.space)
+            .context("load space key bindings")?;
+        let resize_bindings = compositor_input::ModeBindings::resolve(&bindings.resize)
+            .context("load resize key bindings")?;
+        let move_bindings = compositor_input::ModeBindings::resolve(&bindings.movement)
+            .context("load move key bindings")?;
+        anyhow::ensure!(
+            !resize_bindings
+                .keys
+                .iter()
+                .chain(&move_bindings.keys)
+                .any(|b| b.component.is_some()),
+            "component shortcuts belong in multiplexer or space bindings"
         );
-        let multiplexer_bindings =
-            compositor_input::resolve_multiplexer_bindings(multiplexer_keys, leader)
-                .context("load multiplexer key bindings")?;
-        let space_bindings = match &config.bindings {
-            Some(bindings) => {
-                compositor_input::resolve_multiplexer_bindings(&bindings.space.keys, leader)
-                    .context("load space key bindings")?
-            }
-            None => Vec::new(),
-        };
-        let resize_bindings = match &config.bindings {
-            Some(bindings) => {
-                compositor_input::resolve_bindings(&bindings.resize.keys, KeyModifiers::empty())
-                    .context("load resize key bindings")?
-            }
-            None => Vec::new(),
-        };
-        let mouse_drag_leader = compositor_input::parse_modifiers(leader)
-            .context("load multiplexer mouse-drag leader")?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let status_provider = match status::Provider::spawn(&config.bar.command) {
             Ok(Some((provider, channel))) => {
@@ -349,6 +357,7 @@ impl State {
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
+        let clipboard = clipboard::Clipboard::new(event_loop, &display_handle)?;
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
@@ -405,9 +414,13 @@ impl State {
             dmabuf_state: None,
             dmabuf_importer: None,
             data_device_state,
+            host_locks: None,
+            clipboard,
             _output_manager_state: output_manager_state,
             seat_state,
             seat,
+            #[cfg(feature = "tty")]
+            keyboards: Vec::new(),
             xdg_shell_state,
             layer_shell_state,
             popups: PopupManager::default(),
@@ -418,6 +431,7 @@ impl State {
             _cursor_shape_state: cursor_shape_state,
             desktop: Space::default(),
             window_panes: Vec::new(),
+            api: api::WorkspaceApi::default(),
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),
             app_focus: None,
@@ -429,8 +443,11 @@ impl State {
             terminal_scroll: (None, 0.0),
             tab_swipe: touchpad::TabSwipe::default(),
             shell_poll_cursor: 0,
+            next_title_check: Instant::now(),
+            selecting: None,
             terminal_mouse_button: None,
             dragged_pane: None,
+            drag_offset: (0, 0),
             resize_drag: None,
             drag_target_pane: None,
             drag_preview_area: None,
@@ -439,17 +456,18 @@ impl State {
             pending_pane_geometry: None,
             tab_transition: None,
             splash: None,
-            suppressed_keys: HashSet::new(),
+            forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
+            terminal_bindings,
             multiplexer_bindings,
             space_bindings,
             resize_bindings,
-            resize_mode: false,
-            resize_repeat: None,
-            mouse_drag_leader,
+            move_bindings,
+            pane_mode: None,
+            pane_repeat: None,
             leader_pressed_at: None,
             bar_key: None,
             bar_animation: bar::BarAnimation::default(),
@@ -517,7 +535,7 @@ impl State {
             renderer.resize(self.output_size.0, self.output_size.1);
             if let Some(splash) = &self.splash {
                 renderer.start_splash(self.output_size.0, self.output_size.1)?;
-                renderer.draw_splash(splash.logo_step, splash.star_tick)?;
+                renderer.draw_splash(splash.logo_step, splash.star_tick, splash.idle)?;
             }
             self.resize_terminal()?;
         }
@@ -648,6 +666,10 @@ impl State {
             .start_splash(self.output_size.0, self.output_size.1)?;
         let now = Instant::now();
         self.splash = Some(Splash {
+            idle: self
+                .multiplexer
+                .as_ref()
+                .is_some_and(Multiplexer::all_panes_closed),
             started: now,
             last_frame: now,
             logo_step: 0,
@@ -655,6 +677,31 @@ impl State {
         });
         self.request_redraw();
         Ok(())
+    }
+
+    fn idle(&self) -> bool {
+        self.splash.as_ref().is_some_and(|s| s.idle)
+    }
+
+    fn return_to_splash(&mut self) -> Result<()> {
+        self.set_app_focus(None);
+        self.shell_key_repeat = None;
+        self.pane_mode = None;
+        self.notice = None;
+        self.leader_pressed_at = None;
+        self.bar_key = None;
+        self.pane_repeat = None;
+        self.tab_transition = None;
+        self.pane_animations.clear();
+        self.pending_pane_geometry = None;
+        self.window_fade = None;
+        if self.space.visible
+            && let Some(renderer) = self.terminal_renderer.as_mut()
+        {
+            renderer.set_font_size(self.space.mux_font_size)?;
+        }
+        self.space = Default::default();
+        self.start_splash()
     }
 
     pub(super) fn dismiss_splash(&mut self) {
@@ -672,7 +719,7 @@ impl State {
         };
         let now = Instant::now();
         let elapsed = now.duration_since(splash.started);
-        if elapsed >= SPLASH_DURATION {
+        if !splash.idle && elapsed >= SPLASH_DURATION {
             self.dismiss_splash();
             return Ok(());
         }
@@ -686,10 +733,11 @@ impl State {
             self.terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_splash(step, star_tick)?;
+                .draw_splash(step, star_tick, splash.idle)?;
             splash.last_frame = now;
             self.request_redraw();
-        } else if elapsed >= SPLASH_DURATION - SPLASH_FADE_DURATION
+        } else if !splash.idle
+            && elapsed >= SPLASH_DURATION - SPLASH_FADE_DURATION
             && now.duration_since(splash.last_frame) >= Duration::from_millis(16)
         {
             splash.last_frame = now;
@@ -700,9 +748,13 @@ impl State {
 
     pub(crate) fn splash_overlay(&self) -> Option<(&MemoryRenderBuffer, (f64, f64), f32)> {
         let elapsed = self.splash.as_ref()?.started.elapsed();
-        let opacity = (SPLASH_DURATION.saturating_sub(elapsed).as_secs_f32()
-            / SPLASH_FADE_DURATION.as_secs_f32())
-        .clamp(0.0, 1.0);
+        let opacity = if self.idle() {
+            1.0
+        } else {
+            (SPLASH_DURATION.saturating_sub(elapsed).as_secs_f32()
+                / SPLASH_FADE_DURATION.as_secs_f32())
+            .clamp(0.0, 1.0)
+        };
         let pixels = self.terminal_renderer.as_ref()?.splash_pixels()?;
         Some((
             pixels,
@@ -750,8 +802,12 @@ impl State {
         let (started, _) = self.notice?;
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
         let now = Instant::now();
-        let opacity =
-            notice_overlay_opacity(started, now, self.resize_mode, self.bar_opacities_at(now).0);
+        let opacity = notice_overlay_opacity(
+            started,
+            now,
+            self.pane_mode.is_some(),
+            self.bar_opacities_at(now).0,
+        );
         (size.0 > 0 && opacity > 0.0).then_some((buffer, size, offset, opacity))
     }
 

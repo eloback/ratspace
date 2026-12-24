@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101727">
+  <title>Ratspace - Your terminals and apps, together in one space</title>
+  <meta name="description" content="A terminal-first Wayland desktop for Linux. Tile your terminals and graphical apps, zoom out into Space and connect live Ratatui components.">
+  <link rel="icon" href="assets/rat.svg">
+  <link rel="preload" href="assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="architecture/layers.css">
+  <link rel="stylesheet" href="demo/desktop.css">
+  <script defer src="site.js"></script>
+  <script defer src="demo/intro.js"></script>
+  <script defer src="demo/panes.js"></script>
+  <script defer src="demo/desktop.js"></script>
+  <script defer src="demo/astronaut.js"></script>
+  <script defer src="architecture/layers.js"></script>
+  <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
+</head>
+<body id="top" class="opening">
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <img class="astronaut" src="assets/rat.svg" alt="" width="112" height="96" hidden>
+  <header class="wrap">
+    <a class="brand" href="#top" aria-label="Ratspace"><pre aria-hidden="true">               __
+   _________ _/ /__________  ____ _________
+  / ___/ __ `/ __/ ___/ __ \/ __ `/ ___/ _ \
+ / /  / /_/ / /_(__  ) /_/ / /_/ / /__/  __/
+/_/   \__,_/\__/____/ .___/\__,_/\___/\___/
+                   /_/</pre></a>
+    <nav aria-label="Main">
+      <a href="https://github.com/orhun/ratspace">GitHub</a>
+      <a href="docs/">Docs</a>
+      <a class="sponsor-link" href="#sponsor"><span aria-hidden="true">♡</span> Sponsor</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <div class="intro">
+        <p class="eyebrow"><span class="spark">✦</span> A new desktop experience</p>
+        <h1><span>Your terminals</span><br><span>and apps, together</span><br><span>in </span><em>one space</em></h1>
+        <p class="lede">
+          <span>Run graphical apps right inside your terminal multiplexer.</span>
+          <span>Arrange everything for your workflow on an endless space.</span>
+        </p>
+        <div class="links">
+          <a class="button" href="docs/">
+            Enter the space
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 5v10H4m6-6-6 6 6 6"/>
+            </svg>
+          </a>
+          <a href="#architecture">Inside Ratspace <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <div class="demo" role="group" aria-label="Interactive Ratspace desktop demo">
+        <div class="demo-hint"></div>
+        <div class="desktop" data-stage="waiting" inert>
+          <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
+            <use href="architecture/desktop.svg#skyline"/>
+          </svg>
+          <div class="workspace" id="orbit">
+            <svg class="cables" aria-hidden="true">
+              <defs>
+                <marker id="plug" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                  <path fill="#a5bdd6" d="M0 0L6 3.5 0 7Z"/>
+                </marker>
+              </defs>
+              <path class="server-link"/>
+              <path class="file-link"/>
+            </svg>
+            <div class="pane server">
+              <div class="strip" tabindex="0" aria-label="Dev server">⠿<span>~/orbit</span></div>
+              <div class="body">
+                <div class="single-log"><strong>~/orbit</strong> <span>on</span> <b>main</b></div>
+                <div class="prompt"><b>❯</b> <span>npm run dev</span></div>
+                <div class="output">
+                  <div class="single-log">&gt; orbit@1.0.0 dev<br>&gt; vite</div>
+                  <div><b>VITE</b> &nbsp;ready in 148 ms</div>
+                  <div>Local &nbsp;<strong>http://localhost:5173</strong></div>
+                  <div class="reload">18:41:58 <em>[vite]</em> <b>hmr update</b><br>/src/sky.css</div>
+                  <i class="caret"></i>
+                </div>
+              </div>
+            </div>
+            <div class="pane client">
+              <div class="strip" tabindex="0" aria-label="Browser and its terminal">⠿<span>~/orbit</span></div>
+              <div class="body">
+                <div class="prompt"><b>❯</b> <span>firefox localhost:5173</span></div>
+                <i class="caret"></i>
+              </div>
+              <button type="button" class="window-switch" aria-label="Reveal Firefox's terminal" title="Reveal terminal">
+                <svg viewBox="506 44 352 226" preserveAspectRatio="none" aria-hidden="true">
+                  <use href="architecture/desktop.svg#browser"/>
+                  <g class="moon" transform="translate(610 149)">
+                    <circle r="20" fill="#dbeafe"/>
+                    <path d="M-5-19A20 20 0 0 0 17 10A20 20 0 0 1-5-19" fill="#9dbbe0"/>
+                    <g fill="#a5bfdd"><circle cx="7" cy="-7" r="4"/><circle cx="-4" cy="-2" r="2.5"/><circle cx="8" cy="3" r="2"/></g>
+                  </g>
+                </svg>
+              </button>
+            </div>
+            <div class="pane explorer">
+              <div class="strip" tabindex="0" aria-label="Explorer">⠿<span>Explorer</span></div>
+              <div class="body">
+                <strong>⌄ ~/orbit</strong>
+                <button type="button" aria-pressed="false">sky.css</button>
+                <button type="button" aria-pressed="false">index.html</button>
+                <button type="button" aria-pressed="true">README.md</button>
+              </div>
+            </div>
+            <div class="pane reader">
+              <div class="strip" tabindex="0" aria-label="Preview">⠿<span>Preview · README.md</span></div>
+              <div class="body" aria-live="polite">
+                <div hidden><strong>.planet::before</strong> {<br> &nbsp;background: <em>#dbeafe</em>;<br> &nbsp;border-radius: <em>50%</em>;<br>}</div>
+                <div hidden><b>&lt;main&gt;</b><br> &nbsp;&lt;h1&gt;Orbit&lt;/h1&gt;<br> &nbsp;&lt;div class="planet"&gt;&lt;/div&gt;<br><b>&lt;/main&gt;</b></div>
+                <div><strong>Orbit / Launch checklist</strong><br><b>✓</b> Generate the star map<br><b>✓</b> Start the dev server<br><em>○</em> Publish the site</div>
+              </div>
+            </div>
+          </div>
+          <div class="workspace" id="codex" inert>
+            <svg class="cables" aria-hidden="true"><path class="cost-link"/></svg>
+            <div class="pane agent">
+              <div class="strip" tabindex="0" aria-label="Coding agent">⠿<span>~/orbit</span></div>
+              <div class="body">
+                <div class="prompt"><b>❯</b> <span>codex "Add a moon"</span></div>
+                <p><strong>Codex</strong> · Orbit</p>
+                <div><b>✓</b> Read src/sky.css</div>
+                <div class="edit"><b>✓</b> Edited src/sky.css<br><b>+ .planet::before { … }</b></div>
+                <div class="tested"><b>✓</b> 12 tests passed</div>
+                <button type="button" class="see-change">View live preview ↗</button>
+              </div>
+            </div>
+            <div class="pane costs">
+              <div class="strip" tabindex="0" aria-label="Session costs">⠿<span>Costs</span></div>
+              <div class="body"></div>
+            </div>
+          </div>
+          <div class="deck-bar" role="group" aria-label="Demo tabs">
+            <button type="button" aria-controls="orbit" aria-pressed="true">1 Orbit</button>
+            <button type="button" aria-controls="codex" aria-pressed="false" hidden>2 Codex</button>
+            <button type="button" class="all-panes" aria-pressed="false" title="Show all panes" hidden>All panes</button>
+            <span class="view-name">Terminal</span><span>87% &nbsp; 18:42</span>
+          </div>
+        </div>
+        <div class="demo-controls">
+          <button type="button" class="view-switch" hidden>Tile panes</button>
+          <button type="button" class="demo-action">Try it ↗</button>
+        </div>
+        <noscript><img src="components/flight-deck.png" alt="Ratspace with a terminal and two linked components."></noscript>
+      </div>
+    </section>
+    <div class="powered wrap">
+      <span>Powered by</span>
+      <a href="https://wayland.freedesktop.org/"><img src="assets/wayland.svg" alt="" width="38" height="38">Wayland</a>
+      <a href="https://ratatui.rs/"><img class="ratatui-logo" src="assets/ratatui.png" width="160" height="20" alt="Ratatui"></a>
+      <a href="https://www.rust-lang.org/"><img class="rust-logo" src="assets/rust.svg" alt="Rust" width="42" height="42"></a>
+    </div>
+
+    <section id="architecture" class="wrap" aria-label="Ratspace architecture">
+      <div class="arch-stage">
+        <div class="arch-frame">
+          <div class="arch-story">
+            <p class="eyebrow"><span class="spark">✦</span> Architecture <span class="layer-count"></span></p>
+            <div aria-live="polite" aria-atomic="true">
+              <h2>Inside Ratspace.</h2>
+              <p class="layer-copy">A terminal, a browser and two native components share this desktop.</p>
+              <a class="more" href="docs/" hidden>Try Ratspace ↗</a>
+            </div>
+            <div class="arch-controls">
+              <button type="button" class="arch-prev" aria-label="Previous layer">↑</button>
+              <button type="button" class="arch-next">Explore layers ↓</button>
+            </div>
+          </div>
+          <svg class="stack" viewBox="0 0 1000 840" aria-hidden="true">
+            <g transform="translate(50 150)">
+              <use id="display" href="architecture/desktop.svg#skyline"/>
+              <use id="layout" y="24" href="architecture/desktop.svg#layout"/>
+              <use id="widgets" y="24" href="architecture/desktop.svg#widgets"/>
+              <use id="shells" y="24" href="architecture/desktop.svg#shells"/>
+              <use id="browser" y="24" href="architecture/desktop.svg#browser"/>
+              <use id="overlay" href="architecture/desktop.svg#overlay"/>
+            </g>
+          </svg>
+          <div class="layer-list" role="group" aria-label="Explore a layer">
+            <button type="button" aria-controls="overlay">Space<small>Desktop overlay</small></button>
+            <button type="button" aria-controls="browser">Graphical apps<small>Wayland surfaces</small></button>
+            <button type="button" aria-controls="shells">Terminals<small>PTY + fux-vt</small></button>
+            <button type="button" aria-controls="widgets">Components<small>Ratatui</small></button>
+            <button type="button" aria-controls="layout">Multiplexer<small>Tabs and panes</small></button>
+            <button type="button" aria-controls="display">Compositor<small>Smithay</small></button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="workflows wrap" id="components" aria-labelledby="workflow-title">
+      <div>
+        <p class="eyebrow"><span class="spark">✦</span> Native Ratatui components</p>
+        <h2 id="workflow-title">Build your own workflow.</h2>
+        <p>Connect components to terminals, graphical apps or each other. Pick a workflow to see how the panes share updates.</p>
+        <h3 id="examples-title">Here are a few workflows to try.</h3>
+        <div class="examples" role="group" aria-labelledby="examples-title">
+          <button type="button" aria-pressed="true" data-example="review">Review a pull request</button>
+          <button type="button" aria-pressed="false" data-example="agent">Follow a coding agent</button>
+          <button type="button" aria-pressed="false" data-example="server">Debug a local server</button>
+          <button type="button" aria-pressed="false" data-example="reports">Inspect build reports</button>
+          <button type="button" aria-pressed="false" data-example="branches">Test a hotfix alongside main</button>
+        </div>
+      </div>
+      <figure>
+        <div class="workflow" role="group" aria-label="Example of connected panes">
+          <svg viewBox="0 0 640 400" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path fill="#9db8d7" d="M0 0L6 3.5 0 7Z"/></marker>
+              <path id="first" pathLength="1" d="M320 108V138H147V172"/>
+              <path id="fork" pathLength="1" d="M320 108V138H493V172"/>
+              <path id="next" pathLength="1" d="M294 282H346"/>
+            </defs>
+            <g stroke="#7894b5" stroke-width="1.6" marker-end="url(#tip)">
+              <use href="#first"/>
+              <use class="second" href="#next"/>
+            </g>
+            <g class="signals"><use href="#first"/><use class="second" href="#next"/></g>
+          </svg>
+          <div class="pane command">
+            <div class="strip">⠿<span>Terminal · ~/orbit</span></div>
+            <div class="body"><b>❯</b> <strong></strong><div></div></div>
+          </div>
+          <div class="pane source">
+            <div class="strip">⠿<span></span></div>
+            <div class="body"></div>
+          </div>
+          <div class="pane result">
+            <div class="strip">⠿<span></span></div>
+            <div class="body"></div>
+          </div>
+        </div>
+        <noscript><img src="components/flight-deck.png" alt="Terminal connected to Activity and Preview in Space."></noscript>
+      </figure>
+      <a class="more" href="docs/components.html">Build your own component ↗</a>
+    </section>
+    <section id="sponsor" class="wrap">
+      <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true"><path d="M1 1h1V0h3v1h1v1h1V1h1V0h3v1h1v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z"/><path fill="#fff2f8" d="M2 2h2v1H3v1H2z"/></svg>
+      <h2>Sponsor the development.</h2>
+      <p>It's early days for Ratspace. We're&nbsp;still&nbsp;cooking!<br>
+        Fully open source and built with <img src="assets/cheese.svg" alt="🧀" width="24" height="20"></p>
+      <div class="links">
+        <a class="button" href="https://github.com/orhun/ratspace">Star on GitHub
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="m12 1 3.4 7 7.6 1.1-5.5 5.4 1.3 7.5-6.8-3.6L5.2 22l1.3-7.5L1 9.1 8.6 8z"/>
+          </svg>
+        </a>
+        <a class="button sponsor-button" href="https://github.com/sponsors/orhun">Sponsor on GitHub ↗</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><span>By a terminal rat, for terminal rats.</span><a href="https://github.com/orhun">Made by @orhun</a></footer>
+</body>
+</html>

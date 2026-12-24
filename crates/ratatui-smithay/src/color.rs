@@ -18,6 +18,10 @@ impl ColorResolver {
         }
     }
 
+    pub(super) fn background(&self) -> [u8; 3] {
+        self.default_background
+    }
+
     /// Returns resolved foreground and background colors for a cell.
     pub(super) fn cell_colors(&self, cell: &Cell) -> ([u8; 3], [u8; 3]) {
         let mut foreground = Self::rgb(cell.fg, self.default_foreground);

@@ -2,7 +2,9 @@
 //!
 //! Key bindings use key names such as `F2`, `Enter`, or `t`, prefixed by a configured leader modifier.
 
+mod component;
 mod layout;
+mod movement;
 mod pane;
 
 use ratatui::layout::Rect;
@@ -10,14 +12,19 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 
 use self::layout::PaneLayout;
+use crate::terminal::status::State as ProgramState;
 
 pub(crate) use layout::SplitAxis;
+pub(crate) use movement::PaneMove;
 pub(crate) use pane::Pane;
 
 /// Actions available to multiplexer key bindings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
+    ToggleComponent,
+    Copy,
+    Paste,
     /// Show the status bar while the binding is held.
     ShowBar,
     /// Switch between the multiplexer and the space overview.
@@ -36,6 +43,8 @@ pub(crate) enum MultiplexerAction {
     PanRight,
     PanUp,
     PanDown,
+    MoveMode,
+    ExitMove,
     MoveLeft,
     MoveRight,
     MoveUp,
@@ -71,6 +80,10 @@ pub(crate) enum MultiplexerAction {
     DecreaseFontSize,
     /// Restore the configured terminal font size.
     ResetFontSize,
+    /// Adjust text in a single pane without changing its layout or the Space camera.
+    IncreasePaneFontSize,
+    DecreasePaneFontSize,
+    ResetPaneFontSize,
     /// Create another multiplexer tab.
     NewTab,
     /// Select the next multiplexer tab.
@@ -104,6 +117,18 @@ impl MultiplexerAction {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct PaneId(usize);
 
+impl PaneId {
+    pub(crate) fn first() -> Self {
+        Self(0)
+    }
+    pub(crate) fn external(self) -> String {
+        format!("pane-{}", self.0 + 1)
+    }
+    pub(crate) fn from_external(number: u64) -> Option<Self> {
+        Some(Self(usize::try_from(number).ok()?.checked_sub(1)?))
+    }
+}
+
 /// Owns panes and assigns each one a terminal-cell area.
 pub(crate) struct Multiplexer {
     /// Shell processes and terminal state indexed by stable pane ID.
@@ -124,6 +149,15 @@ pub(crate) enum LayoutMode {
 }
 
 impl LayoutMode {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Bsp => "split",
+            Self::MasterStack => "master-stack",
+            Self::Grid => "grid",
+            Self::Scrolling => "scrolling",
+        }
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Bsp => "Split",
@@ -143,7 +177,18 @@ impl LayoutMode {
     }
 }
 
+pub(crate) struct TabInfo<'a> {
+    pub index: usize,
+    pub id: String,
+    pub number: &'a str,
+    pub panes: Vec<PaneId>,
+    pub layout: LayoutMode,
+    pub floating: &'a FxHashSet<PaneId>,
+}
+
 struct Tab {
+    // The founding pane's slot is never reused, even if it moves or closes.
+    id: PaneId,
     name: String,
     layout: PaneLayout,
     resized_layout: Option<PaneLayout>,
@@ -158,20 +203,10 @@ struct Tab {
 impl Multiplexer {
     /// Creates a multiplexer with one pane using the full available area.
     pub(crate) fn new(pane: Pane) -> Self {
-        let first_pane = PaneId(0);
+        let first_pane = PaneId::first();
         Self {
             panes: vec![Some(pane)],
-            tabs: vec![Tab {
-                name: "1".to_owned(),
-                layout: PaneLayout::new(first_pane),
-                resized_layout: None,
-                scrolling_width: 2.0 / 3.0,
-                active_pane: first_pane,
-                mode: LayoutMode::Bsp,
-                floating: FxHashSet::default(),
-                floating_positions: FxHashMap::default(),
-                floating_sizes: FxHashMap::default(),
-            }],
+            tabs: vec![Tab::new(first_pane, 1)],
             active_tab: 0,
         }
     }
@@ -196,17 +231,53 @@ impl Multiplexer {
         self.panes.get(id.0)?.as_ref()
     }
 
+    /// Store only the latest output and wake linked components without cloning their frames.
+    pub(crate) fn publish(&mut self, id: PaneId, data: serde_json::Value) {
+        let Some(source) = self.pane_mut(id) else {
+            return;
+        };
+        source.output = data;
+        for pane in self.panes.iter_mut().flatten() {
+            if pane.sources.contains(&id) {
+                pane.invalidate();
+            }
+        }
+    }
+
     /// Returns a pane mutably by its stable identifier.
     pub(crate) fn pane_mut(&mut self, id: PaneId) -> Option<&mut Pane> {
         self.panes.get_mut(id.0)?.as_mut()
     }
 
-    /// Returns every stable pane identifier in creation order.
-    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+    /// Returns live panes with their stable identifiers in creation order.
+    pub(crate) fn panes(&self) -> impl Iterator<Item = (PaneId, &Pane)> {
         self.panes
             .iter()
             .enumerate()
-            .filter_map(|(index, pane)| pane.as_ref().map(|_| PaneId(index)))
+            .filter_map(|(index, pane)| Some((PaneId(index), pane.as_ref()?)))
+    }
+
+    pub(crate) fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
+        self.panes.iter_mut().flatten()
+    }
+
+    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+        self.panes().map(|(id, _)| id)
+    }
+
+    pub(crate) fn next_pane_id(&self) -> PaneId {
+        PaneId(self.panes.len())
+    }
+
+    pub(crate) fn tab_info(&self) -> impl Iterator<Item = TabInfo<'_>> {
+        self.tabs.iter().enumerate().map(|(index, tab)| TabInfo {
+            index,
+            id: format!("tab-{}", tab.id.0 + 1),
+            number: &tab.name,
+            panes: tab.layout.pane_ids(),
+            layout: tab.mode,
+            floating: &tab.floating,
+        })
     }
 
     /// Returns every pane identifier with its terminal-cell rectangle.
@@ -303,6 +374,23 @@ impl Multiplexer {
             .map(|(index, tab)| (index, tab.name.as_str()))
     }
 
+    /// Tab labels in display order, with the most urgent pane status.
+    pub(crate) fn tab_labels(&self) -> impl Iterator<Item = (&str, Option<ProgramState>)> {
+        self.tabs.iter().map(|tab| {
+            let mut priority = 0;
+            let mut status = None;
+            tab.layout.for_each_pane(|id| {
+                if let Some(report) = self.pane(id).and_then(|p| p.statuses().indicator())
+                    && report.priority() > priority
+                {
+                    priority = report.priority();
+                    status = Some(report.state);
+                }
+            });
+            (tab.name.as_str(), status)
+        })
+    }
+
     pub(crate) fn active_tab_index(&self) -> usize {
         self.active_tab
     }
@@ -360,6 +448,9 @@ impl Multiplexer {
 
     /// Creates a tab containing a newly allocated pane and selects it.
     pub(crate) fn add_tab(&mut self, pane: Pane) -> PaneId {
+        if self.tabs.len() == 1 && self.active_pane().is_none() {
+            self.tabs.clear();
+        }
         let number = (1..)
             .find(|number| !self.tabs.iter().any(|tab| tab.name == number.to_string()))
             .unwrap();
@@ -367,27 +458,14 @@ impl Multiplexer {
     }
 
     pub(crate) fn add_named_tab(&mut self, pane: Pane, number: usize) -> PaneId {
-        let pane_id = PaneId(self.panes.len());
+        let pane_id = self.next_pane_id();
         self.panes.push(Some(pane));
         let position = self
             .tabs
             .iter()
             .position(|tab| tab.name.parse::<usize>().is_ok_and(|n| n > number))
             .unwrap_or(self.tabs.len());
-        self.tabs.insert(
-            position,
-            Tab {
-                name: number.to_string(),
-                layout: PaneLayout::new(pane_id),
-                resized_layout: None,
-                scrolling_width: 2.0 / 3.0,
-                active_pane: pane_id,
-                mode: LayoutMode::Bsp,
-                floating: FxHashSet::default(),
-                floating_positions: FxHashMap::default(),
-                floating_sizes: FxHashMap::default(),
-            },
-        );
+        self.tabs.insert(position, Tab::new(pane_id, number));
         self.active_tab = position;
         pane_id
     }
@@ -540,7 +618,7 @@ impl Multiplexer {
 
     /// Adds a pane along the selected axis and focuses it.
     pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
-        let new_id = PaneId(self.panes.len());
+        let new_id = self.next_pane_id();
         let tab = self.active_tab_mut();
         if !tab.layout.split(tab.active_pane, new_id, axis) {
             return None;
@@ -579,11 +657,16 @@ impl Multiplexer {
         self.tabs[tab_index].floating_positions.remove(&id);
         self.tabs[tab_index].floating_sizes.remove(&id);
         let was_active = tab_index == self.active_tab;
-        let replacement = self.tabs[tab_index].layout.pane_ids().first().copied();
-        if self.tabs[tab_index].active_pane == id {
-            if let Some(replacement) = replacement {
-                self.tabs[tab_index].active_pane = replacement;
-            }
+        let remaining = self.tabs[tab_index].layout.pane_ids();
+        let replacement = self
+            .pane(id)
+            .and_then(Pane::source)
+            .filter(|source| remaining.contains(source))
+            .or_else(|| remaining.first().copied());
+        if self.tabs[tab_index].active_pane == id
+            && let Some(replacement) = replacement
+        {
+            self.tabs[tab_index].active_pane = replacement;
         }
         if replacement.is_none() && self.tabs.len() > 1 {
             self.tabs.remove(tab_index);
@@ -665,6 +748,21 @@ impl Multiplexer {
 }
 
 impl Tab {
+    fn new(id: PaneId, number: usize) -> Self {
+        Self {
+            id,
+            name: number.to_string(),
+            layout: PaneLayout::new(id),
+            resized_layout: None,
+            scrolling_width: 2.0 / 3.0,
+            active_pane: id,
+            mode: LayoutMode::Bsp,
+            floating: FxHashSet::default(),
+            floating_positions: FxHashMap::default(),
+            floating_sizes: FxHashMap::default(),
+        }
+    }
+
     fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
         let ids = self.layout.pane_ids();
         let tiled: Vec<_> = ids

@@ -21,8 +21,9 @@ use self::{renderer::TerminalRenderer, state::State};
 
 /// Owns Ratspace's Wayland server, shell, and selected display backend.
 pub struct Compositor {
-    event_loop: EventLoop<'static, State>,
+    // Drop the host keyboard and clipboard before winit disconnects its Wayland display.
     state: State,
+    event_loop: EventLoop<'static, State>,
 }
 
 impl Compositor {
@@ -54,7 +55,8 @@ impl Compositor {
         let mut event_loop = EventLoop::try_new().context("create compositor event loop")?;
         let display =
             smithay::reexports::wayland_server::Display::new().context("create Wayland display")?;
-        let state = State::new(&mut event_loop, display, config)?;
+        let mut state = State::new(&mut event_loop, display, config)?;
+        state.start_api(&mut event_loop)?;
         Ok((event_loop, state))
     }
 
@@ -92,6 +94,7 @@ impl Compositor {
                     if let Err(error) = state.animate_splash() {
                         state.stop_with_error(error.context("animate startup splash"));
                     }
+                    state.publish_api_events();
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
                         Duration::from_millis(10),
                     )
@@ -110,6 +113,10 @@ impl Compositor {
     /// Returns the socket name used by this compositor's Wayland clients.
     pub fn wayland_display(&self) -> &std::ffi::OsStr {
         &self.state.socket_name
+    }
+
+    pub(crate) fn environment(&self) -> &std::collections::HashMap<String, String> {
+        self.state.shell_environment()
     }
 
     /// Runs the compositor until all shells exit or a compositor error occurs.

@@ -1,24 +1,43 @@
+mod api;
+mod components;
 mod compositor;
 mod config;
 mod multiplexer;
 mod output;
 mod terminal;
 
+use clap::Parser;
 use compositor::Compositor;
 use config::Config;
-use multiplexer::{Multiplexer, Pane};
+use multiplexer::{Multiplexer, Pane, PaneId};
 
 fn main() -> anyhow::Result<()> {
+    let cli = api::cli::Cli::parse();
+    if cli.command.is_some() {
+        if cli.tty {
+            anyhow::bail!("--tty cannot be used with a command");
+        }
+        return api::cli::run(cli);
+    }
+    if cli.socket.is_some() || cli.json {
+        anyhow::bail!("--socket and --json require a command");
+    }
     println!("🐀🌌");
 
     let config = Config::load()?;
-    let compositor = match std::env::args().nth(1).as_deref() {
-        Some("--tty") => create_tty_compositor(&config)?,
-        Some(argument) => anyhow::bail!("unknown argument: {argument}"),
-        None => Compositor::new(&config)?,
+    let compositor = if cli.tty {
+        create_tty_compositor(&config)?
+    } else {
+        Compositor::new(&config)?
     };
     let (cols, rows) = compositor.terminal_size();
-    let pane = Pane::new(cols, rows, compositor.wayland_display(), &config.env)?;
+    let pane = Pane::new(
+        cols,
+        rows,
+        compositor.wayland_display(),
+        compositor.environment(),
+        PaneId::first(),
+    )?;
 
     compositor.run(Multiplexer::new(pane))
 }

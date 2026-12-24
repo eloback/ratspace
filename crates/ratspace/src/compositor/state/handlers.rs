@@ -16,12 +16,9 @@ use smithay::{
         compositor::{CompositorClientState, CompositorHandler, CompositorState},
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         output::OutputHandler,
-        selection::{
-            SelectionHandler,
-            data_device::{
-                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-                set_data_device_focus,
-            },
+        selection::data_device::{
+            ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+            set_data_device_focus,
         },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -95,7 +92,12 @@ impl CompositorHandler for State {
             self.window_pane_id(surface)
                 .and_then(|pane_id| self.pane_bounds_target(pane_id).map(|(_, size)| size))
         };
-        super::xdg_shell::handle_commit(&self.desktop, surface, pane_size);
+        super::xdg_shell::handle_commit(
+            &self.desktop,
+            surface,
+            pane_size,
+            self.space.resizing_app() == Some(surface),
+        );
         self.desktop.refresh();
         self.request_redraw();
     }
@@ -126,6 +128,13 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
         set_data_device_focus(&self.display_handle, seat, client);
+    }
+
+    #[cfg(feature = "tty")]
+    fn led_state_changed(&mut self, _: &Seat<Self>, leds: smithay::input::keyboard::LedState) {
+        for keyboard in &mut self.keyboards {
+            keyboard.led_update(leds.into());
+        }
     }
 
     fn cursor_image(
@@ -163,11 +172,6 @@ delegate_output!(State);
 delegate_xdg_shell!(State);
 delegate_data_device!(State);
 delegate_viewporter!(State);
-
-/// Stores per-seat clipboard selection state for connected Wayland clients.
-impl SelectionHandler for State {
-    type SelectionUserData = ();
-}
 
 /// Handles client initiated drag-and-drop requests.
 impl ClientDndGrabHandler for State {}
@@ -216,10 +220,14 @@ impl XdgShellHandler for State {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
-        let pane_id = wl_surface
+        let pid = wl_surface
             .client()
             .and_then(|client| client.get_credentials(&self.display_handle).ok())
-            .and_then(|credentials| self.pane_for_process(credentials.pid as u32))
+            .and_then(|credentials| u32::try_from(credentials.pid).ok())
+            .filter(|pid| *pid > 0);
+        self.api.register_app(wl_surface.clone(), pid);
+        let pane_id = pid
+            .and_then(|pid| self.pane_for_process(pid))
             .or_else(|| self.multiplexer.as_ref().map(Multiplexer::active_pane_id));
         let location = pane_id
             .and_then(|pane_id| {
@@ -230,6 +238,11 @@ impl XdgShellHandler for State {
         let window = Window::new_wayland_window(surface.clone());
         self.desktop.map_element(window, location, true);
         if let Some(pane_id) = pane_id {
+            self.api.record(
+                pane_id,
+                "Window opened",
+                &format!("app-{}", self.api.app_number(&wl_surface)),
+            );
             self.terminal_visible_panes.remove(&pane_id);
             self.window_panes.push((wl_surface.clone(), pane_id));
             if self.space.visible {
@@ -292,10 +305,16 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface();
+        let number = self.api.app_number(wl_surface);
+        self.api.unregister_app(wl_surface);
         let pane = self
             .window_panes
             .iter()
             .find_map(|(window, pane)| (window == wl_surface).then_some(*pane));
+        if let Some(id) = pane {
+            self.api
+                .record(id, "Window closed", &format!("app-{number}"));
+        }
         let was_space_focus =
             self.space.focus == Some(super::space::Target::App(wl_surface.clone()));
         let was_app_focus = self
