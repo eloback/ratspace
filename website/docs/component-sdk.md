@@ -15,12 +15,12 @@ and add `--sdk /path/to/ratspace/crates/ratspace-component` to the first command
 "$RATSPACE_BIN" component run my-panel
 ```
 
-Click the button or press **Enter**. Try changing its label in `my-panel/src/main.rs`,
+Click the button or press <kbd>Enter</kbd>. Try changing its label in `my-panel/src/main.rs`,
 then run the second command again. The counter resets in the same pane.
 If the build fails, the previous version keeps running.
 
 To try the component in a regular terminal, run `cargo run` inside `my-panel`.
-Press **Ctrl+C** to exit the preview.
+Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to exit the preview.
 
 The generated project uses the SDK in your checkout. Keep that directory in place.
 
@@ -108,4 +108,4 @@ the other shortcuts. Use the executable path from `component run --json`.
 { key = "u", action = "ToggleComponent", component = "/absolute/path/to/my-panel" },
 ```
 
-Restart Ratspace. **Leader+U** now opens and closes your component.
+Restart Ratspace. <kbd>Leader</kbd>+<kbd>U</kbd> now opens and closes your component.

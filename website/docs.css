@@ -22,6 +22,25 @@ body { font-family: "Space Grotesk", sans-serif }
 main { line-height: 1.65 }
 main h1, main h2, main h3 { line-height: 1.2; letter-spacing: -.035em }
 main h2, main h3 { margin-block: 1.5em .75em }
+main kbd {
+  display: inline;
+  vertical-align: baseline;
+  font-size: .85em;
+  line-height: 1;
+  padding: .08em .38em;
+  margin-inline: .08em;
+  white-space: nowrap;
+}
+.navy main kbd {
+  color: #ffda9d;
+  background: #222f43;
+  border: 1px solid #485b73;
+  border-bottom-width: 2px;
+  box-shadow: none;
+}
+#key-bindings ~ .table-wrapper table { width: 100%; text-align: left }
+#key-bindings ~ .table-wrapper :is(th, td) { padding: .3em .75em }
+#key-bindings ~ .table-wrapper td:first-child { width: 1%; white-space: nowrap }
 
 /* mdBook inserts the home link just before its toolbar. Share one sticky row. */
 .page { margin-block-start: 0 }
@@ -65,8 +84,8 @@ main h2, main h3 { margin-block: 1.5em .75em }
 @media print { #walkthrough { display: none } }
 
 @media (max-width: 520px) {
-  #comparison ~ .table-wrapper table { font-size: 1.4rem; line-height: 1.45 }
-  #comparison ~ .table-wrapper :is(th, td) { padding: .5em .4em }
+  :is(#comparison, #key-bindings) ~ .table-wrapper table { font-size: 1.4rem; line-height: 1.45 }
+  :is(#comparison, #key-bindings) ~ .table-wrapper :is(th, td) { padding: .5em .4em }
 }
 
 .component-grid {

@@ -45,7 +45,7 @@ ratspace capture -b greet
 You should see `Hello, Ada!`. The label lets you refer to the same command
 after it exits. Use the pane ID if you plan to reuse the label.
 
-- `send` types one line. Use `--submit` for Enter or `--key ctrl+c` for a key.
+- `send` types one line. Use `--submit` for <kbd>Enter</kbd> or `--key ctrl+c` for <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 - `wait` returns the command's exit code. A timeout leaves it running.
 - `capture` reads visible text. If a graphical app covers the terminal,
   `send` and `capture` still target the terminal underneath.
@@ -75,7 +75,7 @@ try `ratspace component run activity --scope workspace`.
 
 ## Program status
 
-Press **Leader+A** to open Activity. Run this in the original Ratspace terminal
+Press <kbd>Leader</kbd>+<kbd>A</kbd> to open Activity. Run this in the original Ratspace terminal
 and watch the build go from 37% to complete.
 
 ```sh

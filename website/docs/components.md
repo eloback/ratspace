@@ -8,8 +8,8 @@ Preview to read files as you browse a project.
 
 ## Open a component
 
-Focus a pane and press **Leader+C**. Choose a component with **Tab** and **Enter**,
-or click one. **Esc** closes the picker.
+Focus a pane and press <kbd>Leader</kbd>+<kbd>C</kbd>. Choose a component with <kbd>Tab</kbd> and <kbd>Enter</kbd>,
+or click one. <kbd>Esc</kbd> closes the picker.
 
 The component opens beside your program, which keeps running.
 
@@ -22,7 +22,7 @@ The component opens beside your program, which keeps running.
 ## Connect panes
 
 In Space, hover over the middle of a pane's edge. Drag **⊕** to a component.
-Repeat to disconnect, or press **Esc** to cancel.
+Repeat to disconnect, or press <kbd>Esc</kbd> to cancel.
 
 You can link several panes. When the last one closes, only components in
 the workspace view stay open.
@@ -39,8 +39,8 @@ the workspace view stay open.
 
 [![Explorer showing Git changes in a project tree](../components/explorer.png)](../components/explorer.png)
 
-Press **Leader+E** to browse the terminal's current directory. Try `cd src` in
-the terminal. Explorer follows along. Press **c** to see changes and **d**
+Press <kbd>Leader</kbd>+<kbd>E</kbd> to browse the terminal's current directory. Try `cd src` in
+the terminal. Explorer follows along. Press <kbd>c</kbd> to see changes and <kbd>d</kbd>
 to view a diff.
 
 </section>
@@ -50,7 +50,7 @@ to view a diff.
 
 [![Preview rendering a Markdown checklist and table](../components/preview.png)](../components/preview.png)
 
-Press **p** on a file in Explorer. Preview follows your selection and reloads
+Press <kbd>p</kbd> on a file in Explorer. Preview follows your selection and reloads
 the file when it changes. It supports plain text, Markdown and JSON.
 
 </section>
@@ -61,7 +61,7 @@ the file when it changes. It supports plain text, Markdown and JSON.
 [![Artifacts listing recently changed files and their sizes](../components/artifacts.png)](../components/artifacts.png)
 
 Find the files a build or agent just changed. Artifacts lists modified and
-untracked files, newest first. Press **Enter** to preview one.
+untracked files, newest first. Press <kbd>Enter</kbd> to preview one.
 
 </section>
 <section>
@@ -70,7 +70,7 @@ untracked files, newest first. Press **Enter** to preview one.
 
 [![Worktrees showing Git branches and checkout paths](../components/worktrees.png)](../components/worktrees.png)
 
-Select a Git worktree and press **Enter** to open a terminal there in a new
+Select a Git worktree and press <kbd>Enter</kbd> to open a terminal there in a new
 tab. Your current checkout stays on the same branch.
 
 </section>
@@ -78,8 +78,8 @@ tab. Your current checkout stays on the same branch.
 
 ## Monitor your workspace
 
-Press **Tab** in any of these components to switch between the linked panes
-and the whole workspace. Press **Enter** on a row to focus its pane.
+Press <kbd>Tab</kbd> in any of these components to switch between the linked panes
+and the whole workspace. Press <kbd>Enter</kbd> on a row to focus its pane.
 
 <div class="component-grid">
 <section>
@@ -88,7 +88,7 @@ and the whole workspace. Press **Enter** on a row to focus its pane.
 
 [![Activity showing an approval request and build progress](../components/activity.png)](../components/activity.png)
 
-Press **Leader+A** to see which tasks need your attention. Activity shows
+Press <kbd>Leader</kbd>+<kbd>A</kbd> to see which tasks need your attention. Activity shows
 [status reports](api.md#program-status) from programs, with blocked tasks first.
 
 </section>
@@ -108,7 +108,7 @@ For other tools, [report session totals](api.md#session-costs).
 
 [![Ports showing Python services listening on localhost](../components/ports.png)](../components/ports.png)
 
-Press **Leader+P** to see which ports a program uses. With Firefox in front,
+Press <kbd>Leader</kbd>+<kbd>P</kbd> to see which ports a program uses. With Firefox in front,
 you'll see its connections. Switch to the terminal to see the shell's services.
 
 </section>
@@ -119,7 +119,7 @@ you'll see its connections. Switch to the terminal to see the shell's services.
 [![Processes showing process IDs, state and memory use](../components/processes.png)](../components/processes.png)
 
 See which processes a command started and how much memory each one uses.
-Press **r** to refresh the list.
+Press <kbd>r</kbd> to refresh the list.
 
 </section>
 </div>
