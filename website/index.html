@@ -37,7 +37,6 @@
 </head>
 <body id="top" class="opening">
   <canvas id="stars" aria-hidden="true"></canvas>
-  <img class="astronaut" src="assets/rat.svg" alt="" width="112" height="96" hidden>
   <header class="wrap">
     <a class="brand" href="#top" aria-label="Ratspace"><pre aria-hidden="true">               __
    _________ _/ /__________  ____ _________
@@ -257,7 +256,12 @@
       <a class="more" href="docs/components.html">Build your own component ↗</a>
     </section>
     <section id="sponsor" class="wrap">
-      <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true"><path d="M1 1h1V0h3v1h1v1h1V1h1V0h3v1h1v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z"/><path fill="#fff2f8" d="M2 2h2v1H3v1H2z"/></svg>
+      <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true">
+        <g id="pixel-heart">
+          <path d="M1 1h1V0h3v1h1v1h1V1h1V0h3v1h1v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z"/>
+          <path fill="#fff2f8" d="M2 2h2v1H3v1H2z"/>
+        </g>
+      </svg>
       <h2>Sponsor the development.</h2>
       <p>It's early days for Ratspace. We're&nbsp;still&nbsp;cooking!<br>
         Fully open source and built with <img src="assets/cheese.svg" alt="🧀" width="24" height="20"></p>
@@ -272,5 +276,12 @@
     </section>
   </main>
   <footer class="wrap"><span>By a terminal rat, for terminal rats.</span><a href="https://github.com/orhun">Made by @orhun</a></footer>
+  <button type="button" class="astronaut" aria-label="Feed the astronaut rat" hidden>
+    <img src="assets/rat.svg" alt="" width="112" height="96">
+    <img class="snack" src="assets/cheese.svg" alt="" width="36" height="29">
+    <svg width="34" height="32" viewBox="0 0 13 12" fill="#ff9fb2" aria-hidden="true">
+      <use href="#pixel-heart"/>
+    </svg>
+  </button>
 </body>
 </html>

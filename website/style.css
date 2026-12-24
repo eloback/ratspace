@@ -28,8 +28,22 @@ p { color: var(--dim); text-wrap: pretty }
 .wrap { width: min(89%, 1320px); margin-inline: auto }
 #stars { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1 }
 .astronaut {
-  position: fixed; left: -56px; top: -48px; z-index: 2; pointer-events: none;
+  position: fixed; left: -56px; top: -48px; z-index: 2;
+  border-radius: 50%; touch-action: manipulation; user-select: none;
   filter: drop-shadow(0 4px 6px #0005); animation: drift 5s ease-in-out infinite alternate;
+}
+.astronaut > * { display: block; pointer-events: none }
+.astronaut .snack, .astronaut svg { position: absolute; opacity: 0 }
+.astronaut .snack { left: 70px; top: 28px }
+.astronaut svg { left: 85px; top: 4px }
+@media (hover: hover) {
+  .astronaut:hover { animation-play-state: paused }
+  .astronaut img:first-child { transition: scale .15s }
+  .astronaut:hover img:first-child { scale: 1.1 }
+}
+@media (pointer: coarse) and (max-width: 1150px) {
+  /* Keep a 44px tap target when the astronaut shrinks beside the demo. */
+  .astronaut::before { content: ""; position: absolute; inset: -25px -17px }
 }
 @keyframes drift {
   from { transform: translate(-8px, 11px) rotate(-5deg) }

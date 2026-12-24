@@ -7,6 +7,32 @@
   const sponsor = document.querySelector('#sponsor')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
+  rat.addEventListener('click', () => {
+    const heart = rat.querySelector('svg')
+    if (reduced.matches) {
+      heart.animate({ opacity: [1, 1, 0] }, 800)
+      return
+    }
+    rat.querySelector('.snack').animate([
+      { transform: 'translate(46px, 12px) rotate(30deg) scale(.5)', opacity: 0 },
+      { transform: 'translate(26px, -18px) rotate(-12deg)', opacity: 1, offset: .4 },
+      { transform: 'none', opacity: 1, offset: .8 },
+      { transform: 'scale(0)', opacity: 0 }
+    ], 420)
+    rat.firstElementChild.animate([
+      { transform: 'none' },
+      { transform: 'translateY(5px) rotate(8deg)' },
+      { transform: 'translateY(-16px) rotate(-10deg)' },
+      { transform: 'none' }
+    ], { delay: 240, duration: 540, easing: 'ease-in-out' })
+    heart.animate([
+      { transform: 'scale(0)', opacity: 0 },
+      { transform: 'translateY(-12px) scale(1.2)', opacity: 1, offset: .25 },
+      { transform: 'translateY(-32px)', opacity: 1, offset: .7 },
+      { transform: 'translateY(-48px) scale(.8)', opacity: 0 }
+    ], { delay: 440, duration: 800, easing: 'ease-out' })
+  })
+
   // The rat has one resting place per section, independent of demo playback.
   function destination() {
     const box = desktop.getBoundingClientRect()
@@ -60,16 +86,13 @@
     frame = moving ? requestAnimationFrame(fly) : 0
   }
   function follow() {
-    if (reduced.matches) {
-      rat.hidden = true
-      cancelAnimationFrame(frame)
-      frame = 0
-      return
-    }
     target = destination()
     const inset = target[3] / 2 + 8
     target[1] = Math.max(inset, Math.min(innerHeight - inset, target[1]))
-    position ??= [...target]
+    if (!position || reduced.matches) {
+      position = [...target]
+      velocity.fill(0)
+    }
     if (!frame) {
       last = performance.now()
       frame = requestAnimationFrame(fly)
