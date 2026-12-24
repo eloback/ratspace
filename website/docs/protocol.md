@@ -88,6 +88,7 @@ Capture reads text from terminals and components, never graphical pixels.
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
 | `component.connect`, `component.disconnect` | Destination `id`, `source` | Add or remove one input |
 | `component.inputs` | `id` | Sources, directories and published values |
+| `component.title` | `id`, `title` | Set a one-line caption next to the component name. Use an empty string to clear it. |
 | `component.publish` | `id`, JSON `data` | Replace output, up to 8 KiB |
 | `component.snapshot` | `id` | Workspace filtered to linked panes |
 

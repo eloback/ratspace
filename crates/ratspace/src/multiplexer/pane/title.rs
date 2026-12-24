@@ -8,6 +8,22 @@ impl Pane {
         &self.title
     }
 
+    pub(crate) fn set_component_title(&mut self, caption: &str) -> bool {
+        let Some(name) = self.component_name() else {
+            return false;
+        };
+        let mut next = component(name);
+        if !caption.is_empty() {
+            next.push_str(" · ");
+            next.push_str(caption);
+        }
+        if self.title == next {
+            return false;
+        }
+        self.title = next;
+        true
+    }
+
     /// Foreground jobs and directory changes don't always produce PTY output.
     pub(crate) fn refresh_title(&mut self) -> bool {
         let Content::Shell { pty, .. } = &self.content else {

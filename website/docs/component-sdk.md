@@ -60,6 +60,9 @@ Return `true` from `event` or `tick` to redraw. Mouse coordinates start at
 `(0, 0)` in the pane's content area. For interactive [ratcn](https://ratcn.com/) controls, see how
 the counter pairs `render_into` with `handle_event`.
 
+Call `workspace::set_title("README.md")?` when the selected file changes.
+The caption appears next to the component name. Pass `""` to clear it.
+
 Use stderr for logs. The SDK uses stdin and stdout for its
 [display protocol](protocol.md#display-protocol).
 

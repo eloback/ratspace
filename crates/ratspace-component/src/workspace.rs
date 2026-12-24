@@ -63,6 +63,15 @@ pub fn inputs() -> io::Result<Vec<Input>> {
         .map_err(io::Error::other)
 }
 
+/// Show a short caption next to the component name. An empty string clears it.
+pub fn set_title(title: &str) -> io::Result<()> {
+    call(
+        "component.title",
+        &json!({"id":component_id()?,"title":title}),
+    )
+    .map(|_| ())
+}
+
 /// Replace this component's latest JSON value and wake connected consumers.
 pub fn publish(data: &Value) -> io::Result<()> {
     call(

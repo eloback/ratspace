@@ -44,6 +44,7 @@ pub(super) fn run() -> anyhow::Result<()> {
 #[derive(Default)]
 struct Preview {
     path: PathBuf,
+    inline_name: Option<String>,
     fallback: PathBuf,
     inputs: Vec<(String, Option<PathBuf>)>,
     lines: Vec<Line<'static>>,
@@ -152,6 +153,16 @@ impl Preview {
                     .collect(),
             );
         }
+        // The current selection can change even when two files have identical text.
+        if self.stamp.is_none() && self.lines.is_empty() {
+            let name = self
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .replace(char::is_control, "");
+            self.inline_name = workspace::set_title(&name).err().map(|_| name);
+        }
         use std::os::unix::fs::MetadataExt;
         let stamp = fs::symlink_metadata(&self.path)
             .ok()
@@ -231,18 +242,15 @@ impl Component for Preview {
             return;
         }
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
-        let name = self
-            .path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .replace(char::is_control, "");
-        Line::from(vec![" Preview  ".bold(), name.fg(BLUE)])
-            .render(area.rows().next().unwrap(), buf);
-        let body = area.inner(Margin {
+        let mut body = area.inner(Margin {
             horizontal: 1,
-            vertical: 1,
+            vertical: 0,
         });
+        if let Some(name) = &self.inline_name {
+            Line::from(name.as_str()).fg(BLUE).render(body, buf);
+            body.y += 1;
+            body.height = body.height.saturating_sub(1);
+        }
         if self.width != body.width && body.width != 0 {
             self.width = body.width;
             if let Some(source) = &self.table_source {

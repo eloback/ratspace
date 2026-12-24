@@ -174,6 +174,7 @@ impl State {
                 {"method":"component.connect","description":"Connect a source pane to a component"},
                 {"method":"component.disconnect","description":"Remove a component input"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
+                {"method":"component.title","description":"Set the caption next to a component name"},
                 {"method":"component.publish","description":"Publish a component value to downstream components"},
                 {"method":"component.snapshot","description":"Read the workspace filtered to connected sources"},
                 {"method":"component.list","description":"List available built-in components"},
@@ -248,6 +249,7 @@ impl State {
             "component.connect"
             | "component.disconnect"
             | "component.inputs"
+            | "component.title"
             | "component.publish"
             | "component.snapshot" => self.api_links(request),
             "component.open" => self.api_open_component(request),

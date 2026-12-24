@@ -83,6 +83,21 @@ impl State {
                 });
                 Ok(Value::Array(inputs.collect()))
             }
+            "component.title" => {
+                let title = request.params["title"]
+                    .as_str()
+                    .filter(|s| s.len() <= 1024 && !s.contains(char::is_control))
+                    .ok_or_else(|| {
+                        RpcError::invalid("expected a single-line title up to 1024 bytes")
+                    })?;
+                if let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+                    && pane.set_component_title(title)
+                {
+                    self.redraw_terminal()?;
+                    self.request_redraw();
+                }
+                Ok(json!({"title":title}))
+            }
             "component.publish" => {
                 let data = request
                     .params
