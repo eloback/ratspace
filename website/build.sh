@@ -7,5 +7,9 @@ mdbook build
 cp install.sh ../crates/ratspace/config/ratspace.toml "$out/"
 cp -R index.html style.css site.js assets architecture components demo "$out/"
 
-# Keep source links relative on GitHub and point Pages readers to the repository.
-sed -i 's|href="\.\./\.\./crates/|href="https://github.com/orhun/ratspace/blob/main/crates/|g' "$out"/docs/*.html
+# mdBook gives the template Markdown paths. Share the published page URLs.
+sed -i \
+  -e '/property="og:url"/s|/index\.md"|/"|' \
+  -e '/property="og:url"/s|\.md"|.html"|' \
+  -e 's|href="\.\./\.\./crates/|href="https://github.com/orhun/ratspace/blob/main/crates/|g' \
+  "$out"/docs/*.html
