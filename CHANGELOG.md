@@ -1,6 +1,6 @@
 # Changelog
 
-### 🐀 Ratspace v0.2.0
+### ratspace v0.2.0 🐀🌌
 
 - **[Native components](https://ratspace.io/docs/components.html)**: Explorer, Preview, Activity, Costs, Processes, Ports, Artifacts and Worktrees.
 - **[Connected workflows](https://ratspace.io/docs/components.html#connect-panes)**: Drag connections between panes and components to share live data.
