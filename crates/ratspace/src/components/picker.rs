@@ -59,11 +59,8 @@ impl Component for Picker {
         }
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
         let mut lines = area.rows();
-        Line::from(vec![
-            " Components  ".bold(),
-            format!("{}▏", self.query).fg(BLUE),
-        ])
-        .render(lines.next().unwrap(), buf);
+        Line::from(vec![" ".into(), format!("{}▏", self.query).fg(BLUE)])
+            .render(lines.next().unwrap(), buf);
         let count = self.choices().count();
         self.stride = if area.width < 56 && area.height >= 6 {
             2

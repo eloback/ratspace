@@ -136,6 +136,7 @@ pub(crate) struct State {
     terminal_scroll: (Option<PaneId>, f64),
     tab_swipe: touchpad::TabSwipe,
     shell_poll_cursor: usize,
+    next_title_check: Instant,
     selecting: Option<terminal_pointer::Drag>,
     terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
     /// Pane being dragged from its border, if any.
@@ -441,6 +442,7 @@ impl State {
             terminal_scroll: (None, 0.0),
             tab_swipe: touchpad::TabSwipe::default(),
             shell_poll_cursor: 0,
+            next_title_check: Instant::now(),
             selecting: None,
             terminal_mouse_button: None,
             dragged_pane: None,

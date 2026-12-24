@@ -1,11 +1,12 @@
 mod connectors;
+mod header;
 mod pane_fonts;
 pub(super) use pane_fonts::FontLayer;
 
 use anyhow::{Context, Result, bail};
 use fux_vt::{Mode, Screen};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect, widgets::Widget};
+use ratatui::{buffer::Buffer as RatatuiBuffer, layout::Rect};
 use ratatui_smithay::RatatuiSmithay;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::utils::Rectangle;
@@ -87,6 +88,7 @@ pub(super) struct PaneExit {
     started: std::time::Instant,
     origin: (f64, f64),
     frame: RatatuiBuffer,
+    title: String,
 }
 
 impl PaneExit {
@@ -101,10 +103,10 @@ impl PaneExit {
         let mut frame = RatatuiBuffer::empty(Rect::new(0, 0, width, height));
         let (ix, iy, w, h) = style.space_content(width, height);
         draw_pane(pane, Rect::new(ix, iy, w, h), &mut frame);
-        frame.set_string(ix, 0, "⠿", Color::DarkGray);
         Some(Self {
             started: std::time::Instant::now(),
             origin: (x, y),
+            title: pane.title().to_owned(),
             frame,
         })
     }
@@ -185,7 +187,6 @@ fn draw_space_frame(
         }
     };
     for x in (left + 1).max(0)..right.min(width) {
-        put(x, top, symbols.horizontal_top);
         put(x, bottom, symbols.horizontal_bottom);
     }
     for y in (top + 1).max(0)..bottom.min(height) {
@@ -565,6 +566,16 @@ impl TerminalRenderer {
                     border,
                 );
             }
+            let (inset, _, content_width, _) = self.pane_style.space_content(width, height);
+            header::draw(
+                &mut self.cells,
+                (x + i32::from(inset), y),
+                content_width,
+                inset != 0,
+                self.ui.header(false, false),
+                &exit.title,
+                None,
+            );
         }
         let mut cursor = None;
         for item in &space.items {
@@ -590,14 +601,6 @@ impl TerminalRenderer {
                 (i32::from(width), i32::from(height)).into(),
             ));
             let selected = space.selected.as_ref() == Some(&item.target);
-            let header = if focused {
-                Style::default().fg(self.ui.text).bg(self.ui.active)
-            } else if selected {
-                Style::default().fg(self.ui.text).bg(self.ui.selected)
-            } else {
-                Style::default().fg(self.ui.muted).bg(self.ui.inactive)
-            };
-            // Paint a background and a small drag handle without reserving a pane layout.
             let left = x.max(0);
             let right = (x + i32::from(width)).min(i32::from(area.width));
             let top = y.max(0);
@@ -606,9 +609,6 @@ impl TerminalRenderer {
                 for sx in left..right {
                     let cell = &mut self.cells[(sx as u16, sy as u16)];
                     cell.reset();
-                    if sy == y {
-                        cell.set_style(header);
-                    }
                 }
             }
             let (inset_x, inset_y, content_width, content_height) =
@@ -623,45 +623,19 @@ impl TerminalRenderer {
                     symbols,
                     border,
                 );
-                if width >= 3 && height >= 3 {
-                    ports.join(*id, &mut self.cells);
-                }
-            }
-            if y >= 0 && y < i32::from(area.height) && x >= 0 && x < i32::from(area.width) {
-                self.cells.set_stringn(
-                    (x as u16).saturating_add(inset_x),
-                    y as u16,
-                    "⠿",
-                    usize::from(
-                        content_width.min(
-                            area.width
-                                .saturating_sub((x as u16).saturating_add(inset_x)),
-                        ),
-                    ),
-                    header,
-                );
             }
             let Some(pane) = mux.pane(*id) else { continue };
-            if y >= 0
-                && y < i32::from(area.height)
-                && let Some(report) = pane.statuses().indicator()
-            {
-                let (symbol, color) = program_marker(report.state);
-                let left = x + i32::from(inset_x);
-                let end = left + i32::from(content_width);
-                // Keep the handle and corners intact even on narrow, zoomed-out panes.
-                if end > left + 1 && end > 0 && end <= i32::from(area.width) {
-                    let percentage = report.progress.map(|n| match report.state {
-                        ProgramState::Blocked => format!("? {n}%"),
-                        _ => format!("{n}%"),
-                    });
-                    let (label, width) = percentage
-                        .as_deref()
-                        .filter(|text| end - text.len() as i32 > left && end >= text.len() as i32)
-                        .map_or((symbol, 1), |text| (text, text.len() as i32));
-                    self.cells
-                        .set_string((end - width) as u16, y as u16, label, header.fg(color));
-                }
+            header::draw(
+                &mut self.cells,
+                (x + i32::from(inset_x), y),
+                content_width,
+                inset_x != 0,
+                self.ui.header(focused, selected),
+                pane.title(),
+                pane.statuses().indicator(),
+            );
+            if inset_x != 0 && width >= 3 && height >= 3 {
+                ports.join(*id, &mut self.cells);
             }
             let scale = pane.font_scale * space.text_scale();
             if scale != 1.0 {
@@ -845,59 +819,34 @@ impl TerminalRenderer {
         let area = Self::area(&self.renderer);
         self.cells = RatatuiBuffer::empty(area);
         self.pane_fonts.begin();
-        for (pane_id, screen, pane_area) in panes.iter().filter(|(pane_id, _, _)| {
-            !floating_panes.contains(pane_id) && !hidden_panes.contains(pane_id)
-        }) {
-            self.draw_grid_pane(*pane_id, screen, *pane_area, cursor_pane)?;
+        for floating in [false, true] {
+            if floating {
+                connectors::join_tiled(
+                    &mut self.cells,
+                    panes,
+                    self.pane_style,
+                    floating_panes,
+                    hidden_panes,
+                );
+            }
+            for &(id, pane, frame) in panes {
+                if floating_panes.contains(&id) != floating || hidden_panes.contains(&id) {
+                    continue;
+                }
+                self.draw_grid_pane(id, pane, frame, cursor_pane)?;
+                self.draw_grid_frame(pane, frame, id == active_pane, Some(id) == grabbed_pane);
+            }
         }
-
-        let changed_rows: Vec<_> = (0..area.height).collect();
-        self.palette.resolve_rows(&mut self.cells, &changed_rows);
-        for (pane_id, _, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| !floating_panes.contains(pane_id))
-        {
-            self.pane_style
-                .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
-                .render(*pane_area, &mut self.cells);
-        }
-        connectors::join_tiled(
-            &mut self.cells,
-            panes,
-            self.pane_style,
-            floating_panes,
-            hidden_panes,
-        );
-        for (pane_id, screen, pane_area) in panes.iter().filter(|(pane_id, _, _)| {
-            floating_panes.contains(pane_id) && !hidden_panes.contains(pane_id)
-        }) {
-            let content_area = self.pane_style.inner_area(*pane_area);
-            self.draw_grid_pane(*pane_id, screen, *pane_area, cursor_pane)?;
-            let visible_rows: Vec<_> = (content_area.y
-                ..content_area.y.saturating_add(content_area.height))
-                .filter(|row| *row < area.height)
-                .collect();
-            self.palette.resolve_rows(&mut self.cells, &visible_rows);
-            self.pane_style
-                .frame(*pane_id == active_pane, Some(*pane_id) == grabbed_pane)
-                .render(*pane_area, &mut self.cells);
-        }
-        let mut hidden_rows = Vec::new();
-        for (_, _, pane_area) in panes
-            .iter()
-            .filter(|(pane_id, _, _)| hidden_panes.contains(pane_id))
-        {
-            let clipped = pane_area.intersection(area);
-            for y in clipped.y..clipped.y.saturating_add(clipped.height) {
-                hidden_rows.push(y);
-                for x in clipped.x..clipped.x.saturating_add(clipped.width) {
-                    self.cells[(x, y)].reset();
+        // Clear covered cells before resolving the palette once for the complete scene.
+        for (id, _, frame) in panes {
+            if hidden_panes.contains(id) {
+                for pos in frame.intersection(area).positions() {
+                    self.cells[pos].reset();
                 }
             }
         }
-        hidden_rows.sort_unstable();
-        hidden_rows.dedup();
-        self.palette.resolve_rows(&mut self.cells, &hidden_rows);
+        let changed_rows: Vec<_> = (0..area.height).collect();
+        self.palette.resolve_rows(&mut self.cells, &changed_rows);
 
         let cursor = cursor_pane.and_then(|active| {
             panes

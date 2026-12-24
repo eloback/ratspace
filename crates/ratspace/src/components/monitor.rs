@@ -63,7 +63,6 @@ enum Source {
 }
 
 struct Monitor {
-    title: &'static str,
     empty: &'static str,
     source: Source,
     scope: Scope,
@@ -77,30 +76,27 @@ struct Monitor {
     error: Option<String>,
 }
 
-pub(super) fn run(title: &'static str, empty: &'static str, load: Load) -> anyhow::Result<()> {
-    start(title, empty, Source::Monitor(load))
+pub(super) fn run(empty: &'static str, load: Load) -> anyhow::Result<()> {
+    start(empty, Source::Monitor(load))
 }
 
 pub(super) fn costs() -> anyhow::Result<()> {
     start(
-        "Costs",
         "Run Codex or Claude Code to track usage",
         Source::Costs(Default::default()),
     )
 }
 
 pub(super) fn project(
-    title: &'static str,
     empty: &'static str,
     list: fn(&std::path::Path) -> Rows,
     open: fn(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    start(title, empty, Source::Project { list, open })
+    start(empty, Source::Project { list, open })
 }
 
-fn start(title: &'static str, empty: &'static str, source: Source) -> anyhow::Result<()> {
+fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
     let mut monitor = Monitor {
-        title,
         empty,
         source,
         scope: Scope::current(),
@@ -316,11 +312,7 @@ impl Component for Monitor {
             Constraint::Length(if area.width > 20 { 8 } else { 0 }),
         ])
         .areas(header);
-        Line::from(vec![
-            format!(" {}  ", self.title).bold(),
-            self.context.as_str().fg(BLUE),
-        ])
-        .render(title, buf);
+        Line::from(vec![" ".into(), self.context.as_str().fg(BLUE)]).render(title, buf);
         if area.width > 20 {
             Line::from(toggle)
                 .fg(MUTED)

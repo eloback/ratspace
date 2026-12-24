@@ -59,6 +59,10 @@ enum Mark {
 
 impl Port {
     fn join(&self, cells: &mut Buffer) {
+        // A top edge is a title strip, so its connector stops one cell above it.
+        if matches!(self.mark, Mark::Join("╵")) {
+            return;
+        }
         if let (Ok(x), Ok(y)) = (u16::try_from(self.x), u16::try_from(self.y))
             && let Some(cell) = cells.cell_mut((x, y))
         {
@@ -140,14 +144,13 @@ fn route(
         let y1 = middle(a.top, a.bottom);
         let y2 = middle(b.top, b.bottom);
         draw_step(cells, color, vertical, (start, y1), (end, y2));
-        // A framed arrow belongs on the destination border itself. Only
-        // borderless panes need a marker in the gap to protect their content.
+        // Keep downward arrows in the gap, clear of the destination title.
         let (u, v) = if reversed {
             (start + 1, y1)
         } else {
             (end - 1, y2)
         };
-        inline = !framed && (y1 == y2 || u != middle(start, end));
+        inline = (vertical && !reversed) || (!framed && (y1 == y2 || u != middle(start, end)));
         if inline {
             port(u, v, Mark::Arrow(arrow)).join(cells);
         }
@@ -161,7 +164,9 @@ fn route(
         ports.reverse();
     }
     if !inline {
-        ports[1].mark = Mark::Arrow(arrow);
+        // For touching rows, the upper pane's bottom border is the only free cell.
+        let tip = if vertical && !reversed { 0 } else { 1 };
+        ports[tip].mark = Mark::Arrow(arrow);
     }
     Some(ports)
 }
@@ -377,6 +382,18 @@ mod tests {
             assert_eq!(cells[tip].cell_width(), 1);
             assert_eq!(cells[((x + 1) as u16, (y + 1) as u16)].symbol(), " ");
         }
+    }
+
+    #[test]
+    fn vertical_links_leave_the_title_intact() {
+        let mut cells = Buffer::with_lines(["     ", "     ", "─────", "Title", "     ", "     "]);
+        let a = Bounds::new(0, 0, 5, 3);
+        let b = Bounds::new(0, 3, 5, 3);
+        for port in route(a, b, None).unwrap() {
+            port.join(&mut cells);
+        }
+        assert!(cells[(2, 2)].symbol().contains('▾'));
+        assert_eq!(cells[(2, 3)].symbol(), "t");
     }
 
     #[test]

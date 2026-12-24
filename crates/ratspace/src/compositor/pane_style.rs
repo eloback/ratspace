@@ -38,15 +38,15 @@ impl PaneStyle {
 
     /// Returns the terminal and application area inside the pane frame.
     pub(super) fn inner_area(self, area: Rect) -> Rect {
-        if self.frame_border(area).is_none() {
-            return area;
-        }
-
+        // Use the top border for the title. Even borderless panes keep a
+        // header, unless that would consume the last row of terminal content.
+        let side = u16::from(self.has_border(area));
+        let top = u16::from(area.height > 1);
         Rect::new(
-            area.x.saturating_add(1),
-            area.y.saturating_add(1),
-            area.width.saturating_sub(2),
-            area.height.saturating_sub(2),
+            area.x.saturating_add(side),
+            area.y.saturating_add(top),
+            area.width.saturating_sub(2 * side),
+            area.height.saturating_sub(top + side),
         )
     }
 
@@ -140,6 +140,14 @@ mod tests {
             ..PaneStyleConfig::default()
         };
         let style = PaneStyle::new(&config).unwrap();
+        assert_eq!(
+            style.inner_area(Rect::new(0, 0, 40, 20)),
+            Rect::new(0, 1, 40, 19)
+        );
+        assert_eq!(
+            style.inner_area(Rect::new(0, 4, 40, 1)),
+            Rect::new(0, 4, 40, 1)
+        );
         assert_eq!(style.space_content(40, 20), (0, 1, 40, 19));
         assert!(style.space_frame(true).is_none());
         assert!(!style.has_border(Rect::new(0, 0, 40, 20)));
@@ -165,6 +173,10 @@ mod tests {
             assert_eq!(
                 style.space_frame(false).unwrap().1.fg,
                 Some(Color::Rgb(0x65, 0x43, 0x21))
+            );
+            assert_eq!(
+                style.inner_area(Rect::new(0, 0, 40, 20)),
+                Rect::new(1, 1, 38, 18)
             );
             assert_eq!(style.space_content(40, 20), (1, 1, 38, 18));
             assert!(style.has_border(Rect::new(0, 0, 40, 20)));

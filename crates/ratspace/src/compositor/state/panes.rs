@@ -135,13 +135,17 @@ impl State {
         pane_ids.rotate_left(start);
         let poll_start = std::time::Instant::now();
         let mut visited = 0;
+        let check_titles = now >= self.next_title_check;
+        if check_titles {
+            self.next_title_check = now + std::time::Duration::from_millis(400);
+        }
         let tabs_visible = self.space.visible && self.tab_overlay().is_some();
         for (pane_id, component) in pane_ids {
             visited += 1;
             let mut chunks = 0;
             let visible = !self.space.visible || self.space_terminal_visible(pane_id);
             let watch_tab = !visible && tabs_visible;
-            let component_visible = component
+            let pane_visible = (component || check_titles)
                 && visible
                 && (self.space.visible
                     || self
@@ -160,7 +164,10 @@ impl State {
                     if !pane.is_open() {
                         break;
                     }
-                    pane.poll_output(component_visible, focused == Some(pane_id))
+                    if check_titles && chunks == 0 && pane_visible {
+                        changed |= pane.refresh_title();
+                    }
+                    pane.poll_output(pane_visible, focused == Some(pane_id))
                 };
                 match output {
                     OutputPoll::Data(bytes) => {
@@ -185,7 +192,7 @@ impl State {
                         }
                     }
                     OutputPoll::Redraw => {
-                        changed |= component_visible;
+                        changed |= pane_visible;
                         break;
                     }
                     OutputPoll::Empty => break,

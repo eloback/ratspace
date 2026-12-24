@@ -62,25 +62,15 @@ impl Builtin {
 
     pub fn run(self) -> anyhow::Result<()> {
         match self {
-            Self::Processes => monitor::run("Processes", "No live processes", processes::rows),
+            Self::Processes => monitor::run("No live processes", processes::rows),
             Self::Preview => preview::run(),
-            Self::Artifacts => monitor::project(
-                "Artifacts",
-                "No recent files",
-                artifacts::rows,
-                preview::open,
-            ),
-            Self::Worktrees => monitor::project(
-                "Worktrees",
-                "No worktrees",
-                worktrees::rows,
-                worktrees::open,
-            ),
+            Self::Artifacts => monitor::project("No recent files", artifacts::rows, preview::open),
+            Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
-            Self::Activity => monitor::run("Activity", "No reported activity", activity::rows),
-            Self::Ports => monitor::run("Ports", "No open TCP or UDP sockets", ports::rows),
+            Self::Activity => monitor::run("No reported activity", activity::rows),
+            Self::Ports => monitor::run("No open TCP or UDP sockets", ports::rows),
         }
     }
 }

@@ -1,3 +1,5 @@
+mod title;
+
 use anyhow::Result;
 use crossterm::event::Event;
 use ratatui::buffer::Buffer;
@@ -18,6 +20,7 @@ pub(crate) struct Pane {
     pub command: Option<String>,
     pub sources: Vec<PaneId>,
     pub output: serde_json::Value,
+    title: String,
     content: Content,
     open: bool,
 }
@@ -59,6 +62,15 @@ impl Pane {
     ) -> Result<Self> {
         Ok(Self {
             font_scale: 1.0,
+            title: match spec {
+                Some(spec) => spec
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| title::shell(Some(&spec.argv[0]), &spec.cwd)),
+                None => std::env::current_dir()
+                    .map(|cwd| title::shell(None, &cwd))
+                    .unwrap_or_default(),
+            },
             label: spec.and_then(|s| s.label.clone()),
             sources: vec![],
             output: serde_json::Value::Null,
@@ -90,6 +102,7 @@ impl Pane {
         let component = Component::spawn(launch, cwd, display, env, id, source)?;
         Ok(Self {
             font_scale: 1.0,
+            title: title::component(launch.name),
             label: None,
             command: None,
             sources: source.into_iter().collect(),
