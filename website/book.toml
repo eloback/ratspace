@@ -1,5 +1,6 @@
 [book]
 title = "Ratspace"
+description = "Ratspace: Your terminals and apps, together in one space 🐀🌌"
 src = "docs"
 
 [build]
