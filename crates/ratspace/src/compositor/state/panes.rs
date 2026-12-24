@@ -11,6 +11,19 @@ use crate::{
 
 use super::State;
 
+pub(super) struct PaneHit {
+    pub id: PaneId,
+    pub offset: (u16, u16),
+    pub part: PanePart,
+}
+
+pub(super) enum PanePart {
+    Content,
+    Header,
+    Border,
+    Resize(SplitAxis, i8),
+}
+
 impl State {
     /// Applies a configured terminal font-size action and resizes pane contents.
     pub(super) fn change_font_size(&mut self, action: MultiplexerAction) -> Result<()> {
@@ -389,8 +402,8 @@ impl State {
         Some(((x, y), (width, height).into()))
     }
 
-    /// Finds the pane under the pointer and whether it is on a draggable edge.
-    pub(super) fn pane_at_pointer(&self, location: (f64, f64)) -> Option<(PaneId, bool)> {
+    /// Hit test the same header and content rectangles used for drawing.
+    pub(super) fn pane_at_pointer(&self, location: (f64, f64)) -> Option<PaneHit> {
         let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
         let output_size = self.desktop.output_geometry(output)?.size;
@@ -400,24 +413,31 @@ impl State {
         }
         let col = (location.0 / f64::from(output_size.w) * f64::from(cols)).floor() as u16;
         let row = (location.1 / f64::from(output_size.h) * f64::from(rows)).floor() as u16;
-        multiplexer
+        let point = (col, row).into();
+        let (id, area) = multiplexer
             .arrange(Rect::new(0, 0, cols, rows))
             .into_iter()
             .rev()
-            .find_map(|(id, area)| {
-                let inside = col >= area.x
-                    && col < area.x.saturating_add(area.width)
-                    && row >= area.y
-                    && row < area.y.saturating_add(area.height);
-                inside.then_some((
-                    id,
-                    self.pane_style.has_border(area)
-                        && (col == area.x
-                            || row == area.y
-                            || col.saturating_add(1) == area.x.saturating_add(area.width)
-                            || row.saturating_add(1) == area.y.saturating_add(area.height)),
-                ))
-            })
+            .find(|(_, area)| area.contains(point))?;
+        let inner = self.pane_style.inner_area(area);
+        let part = if inner.contains(point) {
+            PanePart::Content
+        } else if row == area.y && (inner.x..inner.right()).contains(&col) {
+            PanePart::Header
+        } else if col == area.x && col > 0 {
+            PanePart::Resize(SplitAxis::LeftRight, -1)
+        } else if col + 1 == area.right() && area.right() < cols {
+            PanePart::Resize(SplitAxis::LeftRight, 1)
+        } else if row + 1 == area.bottom() && area.bottom() < rows {
+            PanePart::Resize(SplitAxis::TopBottom, 1)
+        } else {
+            PanePart::Border
+        };
+        Some(PaneHit {
+            id,
+            offset: (col - area.x, row - area.y),
+            part,
+        })
     }
 
     pub(super) fn tab_at_pointer(&self, location: (f64, f64)) -> Option<usize> {

@@ -65,17 +65,24 @@ impl State {
         let (cols, rows) = self.terminal_size();
         let col = location.0 / f64::from(size.w) * f64::from(cols);
         let row = location.1 / f64::from(size.h) * f64::from(rows);
-        self.pane_arrangement()
+        // A floating header must not pass clicks through to a pane behind it.
+        let (id, frame) = self
+            .pane_arrangement()
             .into_iter()
             .rev()
-            .find_map(|(id, area)| {
-                let area = self.pane_style.inner_area(area);
-                self.pane_cell(
-                    id,
-                    (col - f64::from(area.x), row - f64::from(area.y)),
-                    (area.width, area.height),
-                )
-            })
+            .find(|(id, area)| {
+                if let Some(drag) = self.selecting {
+                    drag.id == *id
+                } else {
+                    area.contains((col as u16, row as u16).into())
+                }
+            })?;
+        let area = self.pane_style.inner_area(frame);
+        self.pane_cell(
+            id,
+            (col - f64::from(area.x), row - f64::from(area.y)),
+            (area.width, area.height),
+        )
     }
 
     fn pane_cell(

@@ -139,8 +139,9 @@ pub(crate) struct State {
     next_title_check: Instant,
     selecting: Option<terminal_pointer::Drag>,
     terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
-    /// Pane being dragged from its border, if any.
+    /// Drag from the header or with the leader, keeping the grab point under the pointer.
     dragged_pane: Option<PaneId>,
+    drag_offset: (u16, u16),
     resize_drag: Option<(PaneId, crate::multiplexer::SplitAxis, i8, (f64, f64))>,
     /// Pane currently highlighted as the border-drag drop target.
     drag_target_pane: Option<PaneId>,
@@ -446,6 +447,7 @@ impl State {
             selecting: None,
             terminal_mouse_button: None,
             dragged_pane: None,
+            drag_offset: (0, 0),
             resize_drag: None,
             drag_target_pane: None,
             drag_preview_area: None,
