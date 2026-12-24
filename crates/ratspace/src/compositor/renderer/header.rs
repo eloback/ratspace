@@ -2,7 +2,7 @@
 use ratatui::{
     buffer::{Buffer, CellWidth},
     layout::Rect,
-    style::Style,
+    style::{Color, Style},
     text::Span,
     widgets::Widget,
 };
@@ -28,26 +28,57 @@ impl TerminalRenderer {
             .frame(active, grabbed)
             .render(area, &mut self.cells);
         let inner = self.pane_style.inner_area(area);
+        self.renderer
+            .cover_edges(area.x.into(), area.y.into(), area.width, area.height);
         if inner.y > area.y {
-            draw(
-                &mut self.cells,
+            self.draw_header(
                 (inner.x.into(), area.y.into()),
                 inner.width,
                 inner.x > area.x,
-                self.ui.header(active, grabbed),
+                (active, grabbed),
                 pane.title(),
                 pane.statuses().indicator(),
             );
         }
     }
+
+    pub(super) fn draw_header(
+        &mut self,
+        (x, y): (i32, i32),
+        width: u16,
+        framed: bool,
+        (focused, selected): (bool, bool),
+        title: &str,
+        status: Option<&Report>,
+    ) {
+        let style = self.ui.header(focused, selected);
+        let caps = if !framed || width == 0 {
+            Caps::None
+        } else if let Some(color) = self.pane_style.rounded_border(focused)
+            && let Color::Rgb(r, g, b) = self.palette.resolve_color(color, self.ui.text)
+        {
+            self.renderer
+                .rounded_top_edge(x - 1, y, width.saturating_add(2), [r, g, b]);
+            Caps::Rounded
+        } else {
+            Caps::Flat
+        };
+        draw(&mut self.cells, (x, y), width, caps, style, title, status);
+    }
+}
+
+enum Caps {
+    None,
+    Flat,
+    Rounded,
 }
 
 /// Clip in pane coordinates so panning past the left edge never shifts the title.
-pub(super) fn draw(
+fn draw(
     cells: &mut Buffer,
     (left, row): (i32, i32),
     width: u16,
-    framed: bool,
+    caps: Caps,
     style: Style,
     title: &str,
     status: Option<&Report>,
@@ -59,13 +90,17 @@ pub(super) fn draw(
     }
     let y = row as u16;
     // The side strokes run through the middle of their cells.
-    if framed {
+    if !matches!(caps, Caps::None) {
         for (x, cap) in [(left - 1, "▐"), (end, "▌")] {
             if let Ok(x) = u16::try_from(x)
                 && let Some(cell) = cells.cell_mut((x, y))
             {
                 cell.reset();
-                cell.set_symbol(cap).set_fg(style.bg.unwrap_or_default());
+                if matches!(caps, Caps::Rounded) {
+                    cell.set_style(style);
+                } else {
+                    cell.set_symbol(cap).set_fg(style.bg.unwrap_or_default());
+                }
             }
         }
     }
@@ -134,7 +169,7 @@ mod tests {
             &mut cells,
             (1, 0),
             8,
-            false,
+            Caps::None,
             Style::default(),
             "文abcdef",
             None,
@@ -149,7 +184,7 @@ mod tests {
             &mut cells,
             (-3, 0),
             10,
-            false,
+            Caps::None,
             Style::default(),
             "文abc",
             None,
@@ -167,7 +202,7 @@ mod tests {
             &mut cells,
             (0, 0),
             12,
-            false,
+            Caps::None,
             style,
             "Preview",
             Some(&report),
@@ -180,7 +215,7 @@ mod tests {
             &mut cells,
             (0, 0),
             2,
-            false,
+            Caps::None,
             style,
             "Preview",
             Some(&report),

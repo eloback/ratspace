@@ -75,12 +75,22 @@ impl PaneStyle {
         active: bool,
     ) -> Option<(ratatui::symbols::border::Set<'static>, Style)> {
         let border = self.border?;
-        let color = if active {
+        Some((
+            border.to_border_set(),
+            Style::default().fg(self.border_color(active)),
+        ))
+    }
+
+    pub(super) fn rounded_border(self, active: bool) -> Option<Color> {
+        (self.border == Some(BorderType::Rounded)).then(|| self.border_color(active))
+    }
+
+    fn border_color(self, active: bool) -> Color {
+        if active {
             self.active_border_color
         } else {
             self.inactive_border_color
-        };
-        Some((border.to_border_set(), Style::default().fg(color)))
+        }
     }
 
     /// Returns a border when the pane is large enough to frame.
@@ -113,12 +123,7 @@ impl Widget for PaneFrame {
         let Some(border) = self.style.frame_border(area) else {
             return;
         };
-        let color = if self.active || self.grabbed {
-            self.style.active_border_color
-        } else {
-            self.style.inactive_border_color
-        };
-
+        let color = self.style.border_color(self.active || self.grabbed);
         Block::default()
             .borders(Borders::ALL)
             .border_type(border)

@@ -567,12 +567,12 @@ impl TerminalRenderer {
                 );
             }
             let (inset, _, content_width, _) = self.pane_style.space_content(width, height);
-            header::draw(
-                &mut self.cells,
+            self.renderer.cover_edges(x, y, width, height);
+            self.draw_header(
                 (x + i32::from(inset), y),
                 content_width,
                 inset != 0,
-                self.ui.header(false, false),
+                (false, false),
                 &exit.title,
                 None,
             );
@@ -625,12 +625,12 @@ impl TerminalRenderer {
                 );
             }
             let Some(pane) = mux.pane(*id) else { continue };
-            header::draw(
-                &mut self.cells,
+            self.renderer.cover_edges(x, y, width, height);
+            self.draw_header(
                 (x + i32::from(inset_x), y),
                 content_width,
                 inset_x != 0,
-                self.ui.header(focused, selected),
+                (focused, selected),
                 pane.title(),
                 pane.statuses().indicator(),
             );
@@ -840,6 +840,12 @@ impl TerminalRenderer {
         // Clear covered cells before resolving the palette once for the complete scene.
         for (id, _, frame) in panes {
             if hidden_panes.contains(id) {
+                self.renderer.cover_edges(
+                    frame.x.into(),
+                    frame.y.into(),
+                    frame.width,
+                    frame.height,
+                );
                 for pos in frame.intersection(area).positions() {
                     self.cells[pos].reset();
                 }
