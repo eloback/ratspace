@@ -38,7 +38,7 @@ pub(super) struct GlyphMask {
 
 impl GlyphMask {
     // Align the visible pixels of strokes and markers from different fonts.
-    fn ink_center(&self) -> (isize, isize) {
+    pub(super) fn ink_center(&self) -> (isize, isize) {
         let (mut left, mut top, mut right, mut bottom) = (self.width, self.height, 0, 0);
         for (i, &coverage) in self.alpha.iter().enumerate() {
             if coverage > 0 {

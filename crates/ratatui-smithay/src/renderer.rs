@@ -10,6 +10,7 @@ use smithay::{
 
 use crate::{
     color::ColorResolver,
+    edge::Edges,
     font::{FontRenderer, GlyphKey},
     pixels::{self, PaintCell},
 };
@@ -20,6 +21,8 @@ pub struct RatatuiSmithay {
     height: i32,
     pixels: MemoryRenderBuffer,
     previous_cells: Buffer,
+    edges: Edges,
+    previous_edges: Edges,
     font: FontRenderer,
     colors: ColorResolver,
     bottom_margin_color: Option<[u8; 3]>,
@@ -53,6 +56,8 @@ impl RatatuiSmithay {
                 None,
             ),
             previous_cells: Buffer::empty(area),
+            edges: Edges::default(),
+            previous_edges: Edges::default(),
             font,
             colors: ColorResolver::new(default_foreground, default_background),
             bottom_margin_color: None,
@@ -91,6 +96,8 @@ impl RatatuiSmithay {
             self.font.cell_height(),
         );
         self.previous_cells = Buffer::empty(area);
+        self.edges.reset();
+        self.previous_edges.reset();
         self.cursor = None;
         self.needs_full_redraw = true;
     }
@@ -105,9 +112,32 @@ impl RatatuiSmithay {
             self.font.cell_height(),
         );
         self.previous_cells = Buffer::empty(area);
+        self.edges.reset();
+        self.previous_edges.reset();
         self.cursor = None;
         self.needs_full_redraw = true;
         Ok(())
+    }
+
+    /// Queue a rounded top edge over a text row for the next draw. The two
+    /// end cells join vertical box-drawing strokes in the following row.
+    /// Pass the unclipped origin and width so offscreen corners stay offscreen.
+    pub fn rounded_top_edge(&mut self, x: i32, y: i32, width: u16, color: [u8; 3]) {
+        let grid = self.previous_cells.area;
+        if width >= 3 && (0..i32::from(grid.height)).contains(&y) {
+            self.edges.set(
+                grid.width,
+                y as u16,
+                x,
+                x.saturating_add(i32::from(width) - 1),
+                color,
+            );
+        }
+    }
+
+    /// Mask queued edges behind a later widget in the same frame.
+    pub fn cover_edges(&mut self, x: i32, y: i32, width: u16, height: u16) {
+        self.edges.cover(x, y, width, height);
     }
 
     /// Draws changed cell rows and updates the cursor overlay.
@@ -145,6 +175,11 @@ impl RatatuiSmithay {
                 pixels::add_row(&mut rows_to_check, row, rows);
             }
         }
+        // Decoration-only changes must repaint even with no dirty text rows.
+        if !full_redraw {
+            rows_to_check.extend(self.edges.occupied_rows());
+            rows_to_check.extend(self.previous_edges.occupied_rows());
+        }
         rows_to_check.sort_unstable();
         rows_to_check.dedup();
 
@@ -154,6 +189,8 @@ impl RatatuiSmithay {
             if y >= rows {
                 continue;
             }
+            let edges = self.edges.row(y);
+            let previous_edges = self.previous_edges.row(y);
             let mut row_damaged = false;
             for x in 0..cols {
                 let cell = &cells[(x, y)];
@@ -164,7 +201,12 @@ impl RatatuiSmithay {
                             && cell.cell_width() > 1
                             && (previous_cursor == Some((x + 1, y))
                                 || cursor == Some((x + 1, y)))));
-                if !full_redraw && !cursor_cell && self.previous_cells[(x, y)] == *cell {
+                let edge = edges.get(usize::from(x)).copied().flatten();
+                if !full_redraw
+                    && !cursor_cell
+                    && self.previous_cells[(x, y)] == *cell
+                    && edge == previous_edges.get(usize::from(x)).copied().flatten()
+                {
                     continue;
                 }
 
@@ -202,6 +244,7 @@ impl RatatuiSmithay {
                     x,
                     y,
                     columns,
+                    edge,
                     glyph,
                     foreground,
                     background,
@@ -212,6 +255,9 @@ impl RatatuiSmithay {
                 damaged_rows.push(y);
             }
         }
+
+        std::mem::swap(&mut self.edges, &mut self.previous_edges);
+        self.edges.reset();
 
         let cursor_overwritten = cursor.is_some_and(|(x, y)| {
             paint_cells.iter().any(|paint| {
@@ -254,9 +300,17 @@ impl RatatuiSmithay {
                 (self.width, (pixel_height - grid_height) as i32).into(),
             ));
         }
+        let outside = self.bottom_margin_color.unwrap_or(self.colors.background());
         let right_edge_backgrounds: Vec<_> = damaged_rows
             .iter()
-            .map(|&row| (row, self.colors.cell_colors(&cells[(cols - 1, row)]).1))
+            .map(|&row| {
+                let background = if self.previous_edges.ends_in_corner(row) {
+                    outside
+                } else {
+                    self.colors.cell_colors(&cells[(cols - 1, row)]).1
+                };
+                (row, background)
+            })
             .collect();
         let bottom_edge_backgrounds: Vec<_> = if damaged_rows.contains(&(rows - 1)) {
             (0..cols)
@@ -274,12 +328,11 @@ impl RatatuiSmithay {
                     let glyph = paint.glyph.as_ref().and_then(|key| font.glyph(key));
                     pixels::paint_cell(
                         buffer,
-                        pixel_width,
-                        pixel_height,
-                        cell_width,
-                        cell_height,
+                        (pixel_width, pixel_height),
+                        (cell_width, cell_height),
                         paint,
                         glyph,
+                        outside,
                     );
                 }
                 let grid_width = cell_width * usize::from(cols);

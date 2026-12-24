@@ -8,6 +8,7 @@ pub(super) struct PaintCell {
     pub(super) x: u16,
     pub(super) y: u16,
     pub(super) columns: u16,
+    pub(super) edge: Option<crate::edge::Edge>,
     pub(super) glyph: Option<crate::font::GlyphKey>,
     pub(super) foreground: [u8; 3],
     pub(super) background: [u8; 3],
@@ -16,12 +17,11 @@ pub(super) struct PaintCell {
 /// Paints a cell background and blends its cached glyph mask.
 pub(super) fn paint_cell(
     buffer: &mut [u8],
-    pixel_width: usize,
-    pixel_height: usize,
-    cell_width: usize,
-    cell_height: usize,
+    (pixel_width, pixel_height): (usize, usize),
+    (cell_width, cell_height): (usize, usize),
     paint: &PaintCell,
     glyph: Option<&GlyphMask>,
+    outside: [u8; 3],
 ) {
     let x = usize::from(paint.x) * cell_width;
     let y = usize::from(paint.y) * cell_height;
@@ -36,13 +36,33 @@ pub(super) fn paint_cell(
         cell_height,
         paint.background,
     );
+    if let Some(edge) = paint.edge {
+        let visible = width.min(pixel_width.saturating_sub(x));
+        for dy in 0..cell_height.min(pixel_height.saturating_sub(y)) {
+            let start = ((y + dy) * pixel_width + x) * 4;
+            edge.paint(
+                &mut buffer[start..start + visible * 4],
+                dy,
+                cell_width,
+                outside,
+            );
+        }
+    }
     if let Some(glyph) = glyph {
+        // Six-dot Braille occupies the upper three rows of a four-row
+        // character. Center the grip below the stroke without moving text.
+        let offset = if paint.edge.is_some() && paint.glyph.as_ref().is_some_and(|k| k.text == "⠿")
+        {
+            (cell_height / 2).saturating_sub(glyph.ink_center().1 as usize)
+        } else {
+            0
+        };
         blend_mask(
             buffer,
             pixel_width,
-            pixel_height,
+            pixel_height.min(y + cell_height),
             x,
-            y,
+            y + offset,
             glyph,
             paint.foreground,
         );
