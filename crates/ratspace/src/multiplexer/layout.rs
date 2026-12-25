@@ -92,8 +92,9 @@ impl PaneLayout {
     }
 
     /// The layout of `saved` with only the panes `keep` accepts, if any.
-    pub(crate) fn restore(saved: &SavedNode, keep: &dyn Fn(PaneId) -> bool) -> Option<Self> {
-        fn restore(node: &SavedNode, keep: &dyn Fn(PaneId) -> bool) -> Option<Node> {
+    /// `keep` is asked once per leaf, so it can refuse a repeated pane.
+    pub(crate) fn restore(saved: &SavedNode, keep: &mut dyn FnMut(PaneId) -> bool) -> Option<Self> {
+        fn restore(node: &SavedNode, keep: &mut dyn FnMut(PaneId) -> bool) -> Option<Node> {
             match node {
                 SavedNode::Pane(id) => keep(PaneId(*id)).then_some(Node::Pane(PaneId(*id))),
                 SavedNode::Split {

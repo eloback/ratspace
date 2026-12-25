@@ -13,6 +13,11 @@ pub(crate) fn repaint(terminal: &Terminal) -> Vec<u8> {
     let alternate = screen.mode(Mode::AlternateScreen);
     paint(screen.main_rows(), &mut out);
     if alternate {
+        // Leave the main screen's cursor where leaving the alternate screen
+        // puts it back.
+        let main = terminal.probe(b"\x1b[?1049l");
+        let (row, col) = main.screen().cursor_position();
+        out.extend_from_slice(format!("\x1b[{};{}H", row + 1, col + 1).as_bytes());
         out.extend_from_slice(b"\x1b[?1049h\x1b[H\x1b[2J");
         let rows = screen.alternate_rows();
         let window = screen.size().rows() as usize;
@@ -56,6 +61,31 @@ pub(crate) fn repaint(terminal: &Terminal) -> Vec<u8> {
     }
     let (row, col) = screen.cursor_position();
     out.extend_from_slice(format!("\x1b[{};{}H", row + 1, col + 1).as_bytes());
+    if screen.pending_wrap() {
+        // Print the last glyph again, so the next one wraps as it would have.
+        let window = screen.window();
+        let wide = col > 0
+            && window
+                .cell(row, col)
+                .is_some_and(|c| c.is_wide_continuation());
+        let at = if wide { col - 1 } else { col };
+        if let Some(cell) = window.cell(row, at) {
+            out.extend_from_slice(format!("\x1b[{};{}H", row + 1, at + 1).as_bytes());
+            cell.attributes()
+                .write_sgr_change(Attributes::default(), &mut out, true);
+            out.extend_from_slice(cell.shown().as_bytes());
+            out.extend_from_slice(b"\x1b[0m");
+        }
+    }
+    // The pen and character set: what the next glyph printed would be.
+    let probe = terminal.probe(b"\x1b7\x1b[1;1Hq");
+    if let Some(cell) = probe.screen().window().cell(0, 0) {
+        cell.attributes()
+            .write_sgr_change(Attributes::default(), &mut out, true);
+        if cell.contents() != "q" {
+            out.extend_from_slice(b"\x1b(0");
+        }
+    }
     if !screen.mode(Mode::Autowrap) {
         out.extend_from_slice(b"\x1b[?7l");
     }
@@ -200,6 +230,37 @@ mod tests {
                 .map(|r| r.cell(0).map(|c| c.shown().to_owned()))
         };
         assert_eq!(main(&copy), main(&original));
+    }
+
+    /// Feeds the same bytes after the original and after its repaint.
+    fn after(source: &[u8], next: &[u8], cols: u16, rows: u16) -> (Terminal, Terminal) {
+        let mut original = replay(source, cols, rows);
+        let mut copy = replay(&repaint(&original), cols, rows);
+        original.process_output(next).unwrap();
+        copy.process_output(next).unwrap();
+        (original, copy)
+    }
+
+    #[test]
+    fn leaving_the_alternate_screen_restores_the_main_cursor() {
+        let (original, copy) = after(b"$ \x1b[?1049h\x1b[5;5Happ", b"\x1b[?1049lX", 20, 8);
+        assert_eq!(
+            copy.screen().cursor_position(),
+            original.screen().cursor_position()
+        );
+        assert_eq!(text(&copy), text(&original));
+    }
+
+    #[test]
+    fn keeps_a_pending_wrap_the_pen_and_the_character_set() {
+        let (original, copy) = after(b"abcdefghij", b"X", 10, 4);
+        assert_eq!(text(&copy), text(&original));
+        let (original, copy) = after(b"\x1b[31mred", b"m", 10, 4);
+        let cell = |t: &Terminal| t.screen().window().cell(0, 3).unwrap().attributes();
+        assert_eq!(cell(&copy), cell(&original));
+        let (original, copy) = after(b"\x1b(0", b"qqq", 10, 4);
+        assert_eq!(text(&copy), text(&original));
+        assert_eq!(text(&copy)[0], "───");
     }
 
     #[test]

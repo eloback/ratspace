@@ -11,8 +11,8 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, MutexGuard,
-        mpsc::{self, SyncSender, TrySendError},
+        Arc, Condvar, Mutex, MutexGuard,
+        mpsc::{self, Sender, SyncSender},
     },
     thread,
     time::{Duration, Instant},
@@ -26,8 +26,13 @@ use super::protocol::{Frame, Message, TermSummary, VERSION, read_frame, write_fr
 use crate::terminal::Terminal;
 
 const IDLE_EXIT: Duration = Duration::from_secs(30);
-const CLIENT_QUEUE: usize = 4096;
 const INPUT_QUEUE: usize = 1024;
+/// Output queued for a client before its terminals stop being read.
+const OUTPUT_BUDGET: usize = 4 << 20;
+/// How long a killed terminal's programs get to exit after the hangup.
+const KILL_GRACE: Duration = Duration::from_secs(3);
+const MAX_COLS: u16 = 1000;
+const MAX_ROWS: u16 = 500;
 
 struct Term {
     master: Box<dyn MasterPty + Send>,
@@ -36,17 +41,57 @@ struct Term {
     pid: Option<u32>,
     terminal: Terminal,
     owner: Option<u64>,
-    exited: Option<Option<u32>>,
     info: (Option<u32>, Option<String>, Option<String>),
+}
+
+/// The output queued for a client, in bytes. Terminals wait for it to drain,
+/// which in turn makes their programs wait, as a local PTY would.
+#[derive(Default)]
+struct Budget {
+    /// Bytes queued, and whether the client is gone.
+    state: Mutex<(usize, bool)>,
+    drained: Condvar,
+}
+
+impl Budget {
+    fn reserve(&self, bytes: usize) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        while state.0 >= OUTPUT_BUDGET && !state.1 {
+            state = self.drained.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
+        state.0 += bytes;
+        !state.1
+    }
+
+    fn release(&self, bytes: usize) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.0 = state.0.saturating_sub(bytes);
+        self.drained.notify_all();
+    }
+
+    fn close(&self) {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).1 = true;
+        self.drained.notify_all();
+    }
+}
+
+struct Client {
+    frames: Sender<Frame>,
+    budget: Arc<Budget>,
+    stream: UnixStream,
+    /// Whether its terminals outlive it.
+    keep: bool,
 }
 
 #[derive(Default)]
 struct Daemon {
     terms: BTreeMap<u64, Term>,
     next_term: u64,
-    clients: HashMap<u64, SyncSender<Frame>>,
+    clients: HashMap<u64, Client>,
     next_client: u64,
     idle_since: Option<Instant>,
+    /// Tells this run's terminal IDs from another run's.
+    instance: String,
 }
 
 type Shared = Arc<Mutex<Daemon>>;
@@ -56,26 +101,41 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Daemon> {
 }
 
 impl Daemon {
-    /// Queues a frame for a client. A client that falls this far behind is
-    /// cut off: it reattaches and is repainted, which loses nothing.
+    /// Queues a message for a client; output goes through `relay`.
     fn send(&mut self, client: u64, frame: Frame) {
-        let Some(tx) = self.clients.get(&client) else {
+        let Some(target) = self.clients.get(&client) else {
             return;
         };
-        if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) = tx.try_send(frame) {
+        if target.frames.send(frame).is_err() {
             self.drop_client(client);
         }
     }
 
+    /// Forgets a client and hangs up on it, so it reconnects if it can.
     fn drop_client(&mut self, client: u64) {
-        self.clients.remove(&client);
-        for term in self.terms.values_mut() {
-            if term.owner == Some(client) {
-                term.owner = None;
+        let keep = match self.clients.remove(&client) {
+            Some(gone) => {
+                gone.budget.close();
+                let _ = gone.stream.shutdown(std::net::Shutdown::Both);
+                gone.keep
+            }
+            None => true,
+        };
+        let owned: Vec<u64> = self
+            .terms
+            .iter()
+            .filter(|(_, term)| term.owner == Some(client))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in owned {
+            if keep {
+                if let Some(term) = self.terms.get_mut(&id) {
+                    term.owner = None;
+                }
+            } else if let Some(term) = self.terms.remove(&id) {
+                kill(term);
             }
         }
-        self.terms
-            .retain(|_, term| term.exited.is_none() || term.owner.is_some());
     }
 }
 
@@ -107,7 +167,15 @@ pub(crate) fn serve() -> Result<()> {
     let listener = UnixListener::bind(&path).context("bind the host socket")?;
     fs::set_permissions(&path, Permissions::from_mode(0o600))?;
     let shared: Shared = Arc::default();
-    lock(&shared).idle_since = Some(Instant::now());
+    {
+        let mut daemon = lock(&shared);
+        daemon.idle_since = Some(Instant::now());
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        daemon.instance = format!("{}-{started:x}", std::process::id());
+    }
     {
         let shared = shared.clone();
         let path = path.clone();
@@ -139,6 +207,9 @@ fn watch(shared: Shared, path: &Path, _lock: File) {
             let since = *daemon.idle_since.get_or_insert_with(Instant::now);
             if since.elapsed() >= IDLE_EXIT {
                 let _ = fs::remove_file(path);
+                if let Some(directory) = path.parent() {
+                    let _ = fs::remove_file(directory.join("host.pid"));
+                }
                 std::process::exit(0);
             }
         } else {
@@ -146,7 +217,7 @@ fn watch(shared: Shared, path: &Path, _lock: File) {
         }
         let mut updates = Vec::new();
         for (&id, term) in &mut daemon.terms {
-            let (Some(owner), None) = (term.owner, term.exited) else {
+            let Some(owner) = term.owner else {
                 continue;
             };
             let info = inspect(term);
@@ -188,23 +259,40 @@ fn inspect(term: &Term) -> (Option<u32>, Option<String>, Option<String>) {
 
 fn serve_client(shared: &Shared, stream: UnixStream) -> Result<()> {
     let mut reader = stream.try_clone()?;
+    let control = stream.try_clone()?;
     let mut writer = io::BufWriter::new(stream);
-    let (tx, rx) = mpsc::sync_channel::<Frame>(CLIENT_QUEUE);
+    let (frames, queue) = mpsc::channel::<Frame>();
+    let budget = Arc::new(Budget::default());
     let id = {
         let mut daemon = lock(shared);
         daemon.next_client += 1;
         let id = daemon.next_client;
-        daemon.clients.insert(id, tx);
+        daemon.clients.insert(
+            id,
+            Client {
+                frames,
+                budget: budget.clone(),
+                stream: control,
+                keep: true,
+            },
+        );
         id
     };
     let writer_thread = thread::Builder::new()
         .name("ratspace-host-writer".into())
         .spawn(move || {
-            for frame in rx {
-                if write_frame(&mut writer, &frame).is_err() {
+            for frame in queue {
+                let output = match &frame {
+                    Frame::Output(_, bytes) => bytes.len(),
+                    _ => 0,
+                };
+                let written = write_frame(&mut writer, &frame);
+                budget.release(output);
+                if written.is_err() {
                     break;
                 }
             }
+            budget.close();
         })?;
     let result = (|| -> Result<()> {
         while let Some(frame) = read_frame(&mut reader)? {
@@ -229,14 +317,19 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
         }
         Frame::Output(..) => anyhow::bail!("clients don't send output"),
         Frame::Message(message) => match message {
-            Message::Hello { .. } => {
+            Message::Hello { keep, .. } => {
+                if let Some(target) = daemon.clients.get_mut(&client) {
+                    target.keep = keep;
+                }
                 let host = hostname();
+                let instance = Some(daemon.instance.clone());
                 daemon.send(
                     client,
                     Frame::Message(Message::Welcome {
                         version: VERSION,
                         host,
                         home: dirs::home_dir().map(|home| home.to_string_lossy().into_owned()),
+                        instance,
                     }),
                 );
             }
@@ -285,12 +378,13 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                 }
             }
             Message::Kill { term } => {
-                if let Some(term) = daemon
+                if daemon
                     .terms
-                    .get_mut(&term)
-                    .filter(|t| t.owner == Some(client))
+                    .get(&term)
+                    .is_some_and(|t| t.owner == Some(client))
+                    && let Some(term) = daemon.terms.remove(&term)
                 {
-                    let _ = term.killer.kill();
+                    kill(term);
                 }
             }
             Message::Detach { term } => {
@@ -310,7 +404,7 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                         term,
                         pid: t.pid,
                         attached: t.owner.is_some(),
-                        exited: t.exited.is_some(),
+                        exited: false,
                         cwd: inspect(t).1,
                         command: inspect(t).2,
                     })
@@ -323,8 +417,47 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
     Ok(())
 }
 
+/// Hangs up a terminal: its PTY closes, its process groups get SIGHUP, and
+/// SIGKILL after a grace period.
+fn kill(term: Term) {
+    use smithay::reexports::rustix::process::{Pid, Signal, kill_process_group};
+    let Term {
+        master,
+        input,
+        mut killer,
+        pid,
+        ..
+    } = term;
+    let foreground = master
+        .process_group_leader()
+        .and_then(Pid::from_raw)
+        .filter(|group| u32::try_from(group.as_raw_nonzero().get()).ok() != pid);
+    drop(input);
+    drop(master);
+    // The shell leads its session, so its pid is its process group's.
+    let groups: Vec<Pid> = pid
+        .and_then(|pid| Pid::from_raw(pid as i32))
+        .into_iter()
+        .chain(foreground)
+        .collect();
+    for group in &groups {
+        let _ = kill_process_group(*group, Signal::HUP);
+    }
+    let _ = killer.kill();
+    thread::spawn(move || {
+        thread::sleep(KILL_GRACE);
+        for group in groups {
+            let _ = kill_process_group(group, Signal::KILL);
+        }
+    });
+}
+
+fn clamp(cols: u16, rows: u16) -> (u16, u16) {
+    (cols.clamp(1, MAX_COLS), rows.clamp(1, MAX_ROWS))
+}
+
 fn resize(term: &mut Term, cols: u16, rows: u16) {
-    let (cols, rows) = (cols.max(1), rows.max(1));
+    let (cols, rows) = clamp(cols, rows);
     let size = PtySize {
         rows,
         cols,
@@ -346,10 +479,6 @@ fn attach(
     let Some(term) = daemon.terms.get_mut(&id) else {
         return Err("no such terminal".into());
     };
-    if term.exited.is_some() {
-        daemon.terms.remove(&id);
-        return Err("the terminal's program exited".into());
-    }
     let previous = term.owner.replace(client);
     resize(term, cols, rows);
     term.info = Default::default();
@@ -372,7 +501,7 @@ fn spawn(
     cols: u16,
     rows: u16,
 ) -> Result<(u64, Option<u32>)> {
-    let (cols, rows) = (cols.max(1), rows.max(1));
+    let (cols, rows) = clamp(cols, rows);
     let pair = native_pty_system()
         .openpty(PtySize {
             rows,
@@ -432,7 +561,6 @@ fn spawn(
             pid,
             terminal: Terminal::new(cols, rows)?,
             owner: Some(client),
-            exited: None,
             info: Default::default(),
         },
     );
@@ -443,12 +571,11 @@ fn spawn(
             relay(&shared, id, reader);
             let code = child.wait().ok().map(|status| status.exit_code());
             let mut daemon = lock(&shared);
-            let Some(term) = daemon.terms.get_mut(&id) else {
+            // Exited terminals are forgotten: one attached later is gone.
+            let Some(term) = daemon.terms.remove(&id) else {
                 return;
             };
-            term.exited = Some(code);
             if let Some(owner) = term.owner {
-                daemon.terms.remove(&id);
                 daemon.send(owner, Frame::Message(Message::Exited { term: id, code }));
             }
         })?;
@@ -468,17 +595,31 @@ fn relay(shared: &Shared, id: u64, mut reader: Box<dyn Read + Send>) {
             Err(_) => break,
         };
         let bytes = &buffer[..count];
-        let mut daemon = lock(shared);
-        let Some(term) = daemon.terms.get_mut(&id) else {
-            break;
-        };
-        let replies = term.terminal.process_output(bytes).unwrap_or_default();
-        match term.owner {
-            Some(owner) => daemon.send(owner, Frame::Output(id, bytes.to_vec())),
-            None if !replies.is_empty() => {
-                let _ = term.input.try_send(replies);
+        let target = {
+            let mut daemon = lock(shared);
+            let Some(term) = daemon.terms.get_mut(&id) else {
+                break;
+            };
+            let replies = term.terminal.process_output(bytes).unwrap_or_default();
+            match term.owner {
+                Some(owner) => daemon
+                    .clients
+                    .get(&owner)
+                    .map(|c| (c.frames.clone(), c.budget.clone())),
+                None => {
+                    if !replies.is_empty() {
+                        let _ = term.input.try_send(replies);
+                    }
+                    None
+                }
             }
-            None => {}
+        };
+        // Wait for the client outside the lock: a slow client holds up only
+        // its own terminals.
+        if let Some((frames, budget)) = target
+            && budget.reserve(count)
+        {
+            let _ = frames.send(Frame::Output(id, bytes.to_vec()));
         }
     }
 }

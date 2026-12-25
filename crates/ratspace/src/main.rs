@@ -27,6 +27,7 @@ fn main() -> anyhow::Result<()> {
 
     let config = Config::load()?;
     host::set_enabled(config.session.host);
+    host::set_keep(config.session.restore);
     let mut compositor = if cli.tty {
         create_tty_compositor(&config)?
     } else {

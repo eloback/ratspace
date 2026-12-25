@@ -33,6 +33,14 @@ impl Terminal {
         })
     }
 
+    /// A copy of the emulator after `bytes`, to read state it doesn't
+    /// expose, such as the pen: print a glyph and read its cell.
+    pub(crate) fn probe(&self, bytes: &[u8]) -> Parser {
+        let mut copy = self.emulator.clone();
+        copy.process_all(bytes, &mut ReplySink::default());
+        copy
+    }
+
     /// Returns the current emulated screen for rendering.
     pub fn screen(&self) -> &Screen {
         self.emulator.screen()

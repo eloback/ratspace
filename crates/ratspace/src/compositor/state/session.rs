@@ -94,7 +94,13 @@ impl State {
             && saved.machine.is_none()
             && crate::host::enabled()
         {
-            match Pane::attach(cols, rows, term, saved.label.clone()) {
+            match Pane::attach(
+                cols,
+                rows,
+                term,
+                saved.instance.as_deref(),
+                saved.label.clone(),
+            ) {
                 Ok(pane) => return Some(pane),
                 Err(error) => eprintln!("ratspace: terminal {term}: {error:#}; starting over"),
             }
@@ -108,6 +114,7 @@ impl State {
                 // terminal is gone.
                 if saved.machine.as_deref() == desk.machine.as_deref() {
                     remote.term = saved.term;
+                    remote.instance = saved.instance.clone();
                 }
                 if let Some(argv) = saved.restore.as_ref().filter(|argv| !argv.is_empty()) {
                     remote.argv = argv.clone();
@@ -144,8 +151,18 @@ impl State {
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
     let directory = path.parent().context("session path has no directory")?;
     fs::create_dir_all(directory)?;
-    let temporary = directory.join(".session.json.tmp");
-    fs::write(&temporary, text)?;
+    // It names commands and directories: keep it private.
+    let temporary = directory.join(format!(".session.json.{}", std::process::id()));
+    {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(text.as_bytes())?;
+    }
     fs::rename(&temporary, path)?;
     Ok(())
 }

@@ -63,6 +63,9 @@ pub(crate) struct SavedPane {
     /// The machine of that daemon; none for this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// The daemon's run the terminal belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
     /// The directory on that machine, for a terminal on another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_cwd: Option<String>,
@@ -148,10 +151,13 @@ impl Multiplexer {
                 let pane = pane.as_ref()?;
                 (pane.is_open() && pane.component_name().is_none()).then(|| SavedPane {
                     id,
-                    term: pane.host_term().map(|(term, _)| term),
+                    term: pane.host_term().map(|(term, ..)| term),
                     machine: pane
                         .host_term()
-                        .and_then(|(_, machine)| machine.map(str::to_owned)),
+                        .and_then(|(_, machine, _)| machine.map(str::to_owned)),
+                    instance: pane
+                        .host_term()
+                        .and_then(|(.., instance)| instance.map(str::to_owned)),
                     remote_cwd: pane.remote_directory().map(str::to_owned),
                     label: pane.label.clone(),
                     cwd: pane.working_directory(),
@@ -187,8 +193,18 @@ impl Multiplexer {
             .collect();
         let mut panes: Vec<Option<Pane>> = Vec::new();
         let mut desks: Vec<(DeskInfo, Vec<Tab>, usize)> = Vec::new();
+        // A hostile or corrupt file can repeat panes, terminals and tabs.
+        let mut claimed = FxHashSet::default();
+        let mut terms = FxHashSet::default();
+        let mut tab_ids = FxHashSet::default();
+        let mut home = false;
         for desk in &session.desks {
-            let info = desk.info();
+            let mut info = desk.info();
+            // One home desk at most: the first.
+            if info.home {
+                info.home = !home;
+                home = true;
+            }
             let mut tabs = Vec::new();
             let mut active_tab = 0;
             for (index, tab) in desk.tabs.iter().enumerate() {
@@ -196,7 +212,19 @@ impl Multiplexer {
                 let mut ids = Vec::new();
                 collect(&tab.layout, &mut ids);
                 for id in ids {
-                    let Some(pane) = saved.get(&id).and_then(|p| spawn(p, &info)) else {
+                    if !claimed.insert(id) {
+                        continue;
+                    }
+                    let Some(saved) = saved.get(&id) else {
+                        continue;
+                    };
+                    let mut saved = (*saved).clone();
+                    if let Some(term) = saved.term
+                        && !terms.insert((saved.machine.clone(), term))
+                    {
+                        saved.term = None;
+                    }
+                    let Some(pane) = spawn(&saved, &info) else {
                         continue;
                     };
                     if panes.len() <= id {
@@ -207,20 +235,33 @@ impl Multiplexer {
                         started.insert(id);
                     }
                 }
-                let Some(layout) = PaneLayout::restore(&tab.layout, &|id| started.contains(&id.0))
+                let Some(layout) =
+                    PaneLayout::restore(&tab.layout, &mut |id| started.remove(&id.0))
                 else {
                     continue;
                 };
                 let ids = layout.pane_ids();
-                if tab.id < MAX_PANES && panes.len() <= tab.id {
-                    panes.resize_with(tab.id + 1, || None);
+                // A tab's ID is the slot of its founding pane: unique, and
+                // reserved in `panes` so no new pane takes it.
+                let tab_id = [tab.id, ids[0].0]
+                    .into_iter()
+                    .find(|id| *id < MAX_PANES && !tab_ids.contains(id))
+                    .unwrap_or_else(|| {
+                        (0..)
+                            .find(|id| !tab_ids.contains(id) && !claimed.contains(id))
+                            .unwrap()
+                    });
+                tab_ids.insert(tab_id);
+                claimed.insert(tab_id);
+                if panes.len() <= tab_id {
+                    panes.resize_with(tab_id + 1, || None);
                 }
                 if index == desk.active_tab {
                     active_tab = tabs.len();
                 }
                 let active_pane = PaneId(tab.active_pane);
                 tabs.push(Tab {
-                    id: PaneId(tab.id.min(MAX_PANES)),
+                    id: PaneId(tab_id),
                     name: tab.name.clone(),
                     active_pane: if ids.contains(&active_pane) {
                         active_pane
@@ -352,6 +393,55 @@ mod tests {
         assert_eq!(restored.tabs().count(), 2);
         assert!(restored.pane(right).is_some(), "pane IDs are kept");
         assert_eq!(restored.save().panes.len(), 4);
+    }
+
+    #[test]
+    fn repeated_panes_and_terminals_are_started_once() {
+        let mut mux = Multiplexer::new(pane());
+        mux.add_tab(pane());
+        let mut session = mux.save();
+        // Both tabs claim pane 0, twice in the first; both panes claim term 7.
+        session.desks[0].tabs[1].layout = SavedNode::Split {
+            vertical: false,
+            ratio: 0.5,
+            first: Box::new(SavedNode::Pane(0)),
+            second: Box::new(SavedNode::Pane(0)),
+        };
+        session.desks[0].tabs[0].layout = SavedNode::Pane(0);
+        for saved in &mut session.panes {
+            saved.term = Some(7);
+        }
+        session.desks.push(SavedDesk {
+            id: 1,
+            name: "home again".into(),
+            home: true,
+            project: None,
+            machine: None,
+            cwd: None,
+            meta: Default::default(),
+            active_tab: 0,
+            tabs: vec![SavedTab {
+                id: 1,
+                name: "1".into(),
+                mode: "split".into(),
+                layout: SavedNode::Pane(1),
+                active_pane: 1,
+                floating: vec![],
+                scrolling_width: 0.5,
+            }],
+        });
+        let mut started = Vec::new();
+        let restored = Multiplexer::restore(&session, |saved, _| {
+            started.push((saved.id, saved.term));
+            Some(pane())
+        })
+        .unwrap();
+        assert_eq!(started, [(0, Some(7)), (1, None)]);
+        assert_eq!(restored.desks().len(), 2);
+        assert_eq!(restored.desks().iter().filter(|d| d.info.home).count(), 1);
+        let ids: Vec<_> = restored.all_tabs().map(|t| t.id.clone()).collect();
+        let unique: FxHashSet<_> = ids.iter().collect();
+        assert_eq!(ids.len(), unique.len(), "tab IDs are unique");
     }
 
     #[test]

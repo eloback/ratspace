@@ -956,6 +956,7 @@ impl State {
         self.desks = desks::DeskSettings::from_config(&config);
         self.session.restore = config.session.restore;
         crate::host::set_enabled(config.session.host);
+        crate::host::set_keep(config.session.restore);
 
         self.status_generation = self.status_generation.wrapping_add(1);
         // Dropping the old provider kills its command.

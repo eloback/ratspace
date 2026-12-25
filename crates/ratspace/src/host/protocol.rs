@@ -18,9 +18,12 @@ const TAG_INPUT: u8 = 3;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Message {
-    /// First message from a client.
+    /// First message from a client. Without `keep`, the client's terminals
+    /// end when it disconnects.
     Hello {
         version: u32,
+        #[serde(default = "yes")]
+        keep: bool,
     },
     /// The daemon's answer to Hello.
     Welcome {
@@ -28,6 +31,9 @@ pub(crate) enum Message {
         host: String,
         #[serde(default)]
         home: Option<String>,
+        /// This run of the daemon: terminal IDs are its own.
+        #[serde(default)]
+        instance: Option<String>,
     },
     /// Start a terminal. An empty argv is the user's login shell; a cwd
     /// starting with "~" is relative to the daemon's home directory.
@@ -91,6 +97,10 @@ pub(crate) enum Message {
         req: u64,
         terms: Vec<TermSummary>,
     },
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,7 +192,10 @@ mod tests {
     #[test]
     fn frames_round_trip() {
         let frames = [
-            Frame::Message(Message::Hello { version: VERSION }),
+            Frame::Message(Message::Hello {
+                version: VERSION,
+                keep: true,
+            }),
             Frame::Output(7, b"\x1b[1mhi".to_vec()),
             Frame::Input(u64::MAX, Vec::new()),
             Frame::Message(Message::Info {

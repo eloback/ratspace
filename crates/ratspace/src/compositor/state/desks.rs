@@ -196,6 +196,7 @@ impl State {
                     cwd: cwd.unwrap_or("~").to_owned(),
                     argv: Vec::new(),
                     term: None,
+                    instance: None,
                 }),
             });
         }

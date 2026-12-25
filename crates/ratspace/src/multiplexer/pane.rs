@@ -99,8 +99,14 @@ impl Pane {
 
     /// A pane for a terminal the host daemon already runs.
     /// A pane for a terminal the local host daemon already runs.
-    pub(crate) fn attach(cols: u16, rows: u16, term: u64, label: Option<String>) -> Result<Self> {
-        let pty = PtySession::attach_local(term, cols, rows)?;
+    pub(crate) fn attach(
+        cols: u16,
+        rows: u16,
+        term: u64,
+        instance: Option<&str>,
+        label: Option<String>,
+    ) -> Result<Self> {
+        let pty = PtySession::attach_local(term, instance, cols, rows)?;
         Ok(Self {
             font_scale: 1.0,
             title: label.clone().unwrap_or_default(),
@@ -118,11 +124,13 @@ impl Pane {
         })
     }
 
-    /// The host daemon's terminal behind the pane, if it runs one, and the
-    /// machine of that daemon (`None` for this one).
-    pub(crate) fn host_term(&self) -> Option<(u64, Option<&str>)> {
+    /// The host daemon's terminal behind the pane, if it runs one: its ID,
+    /// the machine of that daemon (`None` for this one) and the daemon's run.
+    pub(crate) fn host_term(&self) -> Option<(u64, Option<&str>, Option<&str>)> {
         match &self.content {
-            Content::Shell { pty, .. } => pty.hosted().and_then(|h| Some((h.term()?, h.machine()))),
+            Content::Shell { pty, .. } => pty
+                .hosted()
+                .and_then(|h| Some((h.term()?, h.machine(), h.instance()))),
             Content::Component(_) => None,
         }
     }

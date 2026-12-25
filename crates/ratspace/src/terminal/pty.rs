@@ -69,6 +69,7 @@ impl PtySession {
             let pty = crate::host::client::HostedPty::remote(
                 &remote.machine,
                 remote.term,
+                remote.instance.clone(),
                 remote.argv.clone(),
                 remote.cwd.clone(),
                 env,
@@ -127,10 +128,15 @@ impl PtySession {
     }
 
     /// A terminal the local host daemon already runs.
-    pub(crate) fn attach_local(term: u64, cols: u16, rows: u16) -> Result<Self> {
+    pub(crate) fn attach_local(
+        term: u64,
+        instance: Option<&str>,
+        cols: u16,
+        rows: u16,
+    ) -> Result<Self> {
         Ok(Self::Hosted {
             pty: Box::new(crate::host::client::HostedPty::attach_local(
-                term, cols, rows,
+                term, instance, cols, rows,
             )?),
             fallback: None,
         })
@@ -286,8 +292,10 @@ pub(crate) struct Remote {
     pub cwd: String,
     /// The program to run there; empty for the login shell.
     pub argv: Vec<String>,
-    /// A terminal of the machine's daemon to attach to first.
+    /// A terminal of the machine's daemon to attach to first, and the
+    /// daemon run it belongs to.
     pub term: Option<u64>,
+    pub instance: Option<String>,
 }
 
 impl LocalPty {

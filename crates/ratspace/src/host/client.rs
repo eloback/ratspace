@@ -8,7 +8,7 @@ use std::{
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
     },
     thread,
     time::{Duration, Instant},
@@ -40,9 +40,12 @@ pub(crate) struct TermInfo {
 }
 
 struct Sink {
-    events: Sender<Event>,
+    events: SyncSender<Event>,
     info: Arc<Mutex<TermInfo>>,
 }
+
+/// Output chunks queued for a pane before its connection waits for it.
+const SINK_QUEUE: usize = 256;
 
 /// A request waiting for its answer, and the terminal it registers.
 type Pending = (SyncSender<Message>, Option<Sink>);
@@ -55,6 +58,10 @@ pub(crate) struct Connection {
     sinks: Mutex<HashMap<u64, Sink>>,
     /// The daemon's home directory, for titles of remote terminals.
     pub home: Option<String>,
+    /// The daemon's run, which its terminal IDs belong to.
+    pub instance: Option<String>,
+    /// Requests that timed out, and whether each created a terminal.
+    abandoned: Mutex<HashMap<u64, bool>>,
     /// The ssh process of a remote connection.
     child: Mutex<Option<Child>>,
 }
@@ -90,7 +97,7 @@ pub(crate) fn connection(machine: Option<&MachineConfig>) -> Result<Arc<Connecti
         None => {
             let stream = super::connect_or_start()?;
             let reader = stream.try_clone()?;
-            Connection::open(Box::new(reader), Box::new(stream), None)?
+            Connection::open(Box::new(reader), Box::new(stream), None, super::keep())?
         }
         Some(machine) => connect_remote(machine)?,
     };
@@ -132,7 +139,8 @@ fn connect_remote(machine: &MachineConfig) -> Result<Arc<Connection>> {
     let mut child = command.spawn().context("start ssh")?;
     let reader = child.stdout.take().context("ssh stdout")?;
     let writer = child.stdin.take().context("ssh stdin")?;
-    match Connection::open(Box::new(reader), Box::new(writer), Some(child)) {
+    // Terminals on other machines survive a lost connection.
+    match Connection::open(Box::new(reader), Box::new(writer), Some(child), true) {
         Ok(connection) => Ok(connection),
         Err(error) => {
             note_failure(machine);
@@ -146,11 +154,15 @@ impl Connection {
         mut reader: Box<dyn Read + Send>,
         writer: Box<dyn Write + Send>,
         child: Option<Child>,
+        keep: bool,
     ) -> Result<Arc<Self>> {
         let mut writer = BufWriter::new(writer);
         write_frame(
             &mut writer,
-            &Frame::Message(Message::Hello { version: VERSION }),
+            &Frame::Message(Message::Hello {
+                version: VERSION,
+                keep,
+            }),
         )?;
         // A pipe has no read timeout: wait for the answer on a thread.
         let (answer, answered) = mpsc::channel();
@@ -168,12 +180,13 @@ impl Connection {
                 bail!("the host daemon didn't answer")
             }
         };
-        let home = match frame {
-            Ok(Some(Frame::Message(Message::Welcome { version, home, .. })))
-                if version == VERSION =>
-            {
-                home
-            }
+        let (home, instance) = match frame {
+            Ok(Some(Frame::Message(Message::Welcome {
+                version,
+                home,
+                instance,
+                ..
+            }))) if version == VERSION => (home, instance),
             Ok(Some(Frame::Message(Message::Welcome { version, .. }))) => {
                 bail!(
                     "the host daemon speaks protocol {version}, not {VERSION}; restart it with 'ratspace host stop'"
@@ -189,6 +202,8 @@ impl Connection {
             replies: Mutex::default(),
             sinks: Mutex::default(),
             home,
+            instance,
+            abandoned: Mutex::default(),
             child: Mutex::new(child),
         });
         thread::Builder::new()
@@ -220,7 +235,8 @@ impl Connection {
     fn lost(&self) {
         self.alive.store(false, Ordering::Release);
         self.replies.lock().unwrap().clear();
-        for (_, sink) in self.sinks.lock().unwrap().drain() {
+        let sinks: Vec<_> = self.sinks.lock().unwrap().drain().collect();
+        for (_, sink) in sinks {
             let _ = sink.events.send(Event::Lost);
         }
         if let Some(mut child) = self.child.lock().unwrap().take() {
@@ -233,19 +249,29 @@ impl Connection {
         let sinks = || self.sinks.lock().unwrap_or_else(|p| p.into_inner());
         match frame {
             Frame::Output(term, bytes) => {
-                if let Some(sink) = sinks().get(&term) {
-                    let _ = sink.events.send(Event::Data(bytes));
+                // Wait for a busy pane without holding the table.
+                let events = sinks().get(&term).map(|sink| sink.events.clone());
+                if let Some(events) = events {
+                    let _ = events.send(Event::Data(bytes));
                 }
             }
             Frame::Input(..) => {}
             Frame::Message(message) => match message {
                 Message::Ready { req, term, .. } => {
                     // Register the terminal before reading its first output.
-                    if let Some((reply, sink)) = self.replies.lock().unwrap().remove(&req) {
+                    let pending = self.replies.lock().unwrap().remove(&req);
+                    if let Some((reply, sink)) = pending {
                         if let Some(sink) = sink {
                             sinks().insert(term, sink);
                         }
                         let _ = reply.send(message);
+                    } else if let Some(created) = self.abandoned.lock().unwrap().remove(&req) {
+                        // Nobody waits for it any more: don't leave it behind.
+                        let _ = self.frames.try_send(Frame::Message(if created {
+                            Message::Kill { term }
+                        } else {
+                            Message::Detach { term }
+                        }));
                     }
                 }
                 Message::Failed { req, .. } | Message::Terms { req, .. } => {
@@ -254,12 +280,14 @@ impl Connection {
                     }
                 }
                 Message::Exited { term, code } => {
-                    if let Some(sink) = sinks().remove(&term) {
+                    let sink = sinks().remove(&term);
+                    if let Some(sink) = sink {
                         let _ = sink.events.send(Event::Closed(code));
                     }
                 }
                 Message::Detached { term } => {
-                    if let Some(sink) = sinks().remove(&term) {
+                    let sink = sinks().remove(&term);
+                    if let Some(sink) = sink {
                         let _ = sink.events.send(Event::Closed(None));
                     }
                 }
@@ -290,14 +318,18 @@ impl Connection {
         let req = self.next_req.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::sync_channel(1);
         self.replies.lock().unwrap().insert(req, (tx, sink));
-        if !self.send(Frame::Message(build(req))) {
+        let message = build(req);
+        let creates = matches!(message, Message::Create { .. });
+        if !self.send(Frame::Message(message)) {
             self.replies.lock().unwrap().remove(&req);
             bail!("the host daemon is unavailable");
         }
         match rx.recv_timeout(REPLY_TIMEOUT) {
             Ok(message) => Ok(message),
             Err(RecvTimeoutError::Timeout) => {
-                self.replies.lock().unwrap().remove(&req);
+                if self.replies.lock().unwrap().remove(&req).is_some() {
+                    self.abandoned.lock().unwrap().insert(req, creates);
+                }
                 bail!("the host daemon didn't answer")
             }
             Err(RecvTimeoutError::Disconnected) => bail!("the host daemon went away"),
@@ -312,7 +344,7 @@ impl Connection {
     }
 
     fn open_term(self: &Arc<Self>, message: impl FnOnce(u64) -> Message) -> Result<Live> {
-        let (events, output) = mpsc::channel();
+        let (events, output) = mpsc::sync_channel(SINK_QUEUE);
         let info = Arc::new(Mutex::new(TermInfo::default()));
         let sink = Sink {
             events,
@@ -396,6 +428,8 @@ pub(crate) struct HostedPty {
     code: Option<u32>,
     info: TermInfo,
     home: Option<String>,
+    /// The daemon run `term` belongs to.
+    instance: Option<String>,
 }
 
 fn waiting() -> Link {
@@ -423,22 +457,29 @@ impl HostedPty {
         rows: u16,
     ) -> Result<Self> {
         let create = Create { argv, cwd, env };
-        let live = open(None, None, Some(&create), (cols, rows))
+        let live = open(None, None, None, Some(&create), (cols, rows))
             .context("start a terminal on the host")?;
         Ok(Self::live(None, live, (cols, rows)))
     }
 
-    /// Attaches to a terminal of the local daemon.
-    pub(crate) fn attach_local(term: u64, cols: u16, rows: u16) -> Result<Self> {
-        let live = open(None, Some(term), None, (cols, rows))?;
+    /// Attaches to a terminal of the local daemon, of its run `instance`.
+    pub(crate) fn attach_local(
+        term: u64,
+        instance: Option<&str>,
+        cols: u16,
+        rows: u16,
+    ) -> Result<Self> {
+        let live = open(None, Some(term), instance, None, (cols, rows))?;
         Ok(Self::live(None, live, (cols, rows)))
     }
 
     /// A terminal on another machine, connected in the background: attached
     /// to `term` if given (and still there), else started.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn remote(
         machine: &MachineConfig,
         term: Option<u64>,
+        instance: Option<String>,
         argv: Vec<String>,
         cwd: String,
         env: HashMap<String, String>,
@@ -458,6 +499,7 @@ impl HostedPty {
             code: None,
             info: TermInfo::default(),
             home: None,
+            instance,
         }
     }
 
@@ -468,6 +510,7 @@ impl HostedPty {
             pid: live.pid,
             size,
             home: live.connection.home.clone(),
+            instance: live.connection.instance.clone(),
             link: Link::Live(live),
             create: None,
             attached: true,
@@ -479,6 +522,11 @@ impl HostedPty {
 
     pub(crate) fn size(&self) -> (u16, u16) {
         self.size
+    }
+
+    /// The daemon run the terminal belongs to.
+    pub(crate) fn instance(&self) -> Option<&str> {
+        self.instance.as_deref()
     }
 
     /// The daemon's terminal, once known.
@@ -583,6 +631,7 @@ impl HostedPty {
                             self.term = Some(live.term);
                             self.pid = live.pid;
                             self.home = live.connection.home.clone();
+                            self.instance = live.connection.instance.clone();
                             self.attached = true;
                             if !self.pending.is_empty() {
                                 live.connection.send(Frame::Input(
@@ -630,8 +679,16 @@ impl HostedPty {
                     let (tx, rx) = mpsc::channel();
                     let machine = self.machine.clone();
                     let (term, size, create) = (self.term, self.size, self.create.clone());
+                    let instance = self.instance.clone();
                     thread::spawn(move || {
-                        let _ = tx.send(open(machine.as_ref(), term, create.as_ref(), size));
+                        let result = open(
+                            machine.as_ref(),
+                            term,
+                            instance.as_deref(),
+                            create.as_ref(),
+                            size,
+                        );
+                        let _ = tx.send(result);
                     });
                     *attempt = Some(rx);
                 }
@@ -656,13 +713,18 @@ impl HostedPty {
 }
 
 /// Attaches to `term`, or, without one or once it is gone, starts `create`.
+/// A terminal of another daemon run than `instance` is gone too.
 fn open(
     machine: Option<&MachineConfig>,
     term: Option<u64>,
+    instance: Option<&str>,
     create: Option<&Create>,
     (cols, rows): (u16, u16),
 ) -> Result<Live> {
     let connection = connection(machine)?;
+    let term = term.filter(|_| {
+        instance.is_none_or(|instance| connection.instance.as_deref() == Some(instance))
+    });
     if let Some(term) = term {
         match connection.open_term(|req| Message::Attach {
             req,

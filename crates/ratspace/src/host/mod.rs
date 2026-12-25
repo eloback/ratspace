@@ -18,6 +18,17 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static KEEP: AtomicBool = AtomicBool::new(true);
+
+/// Whether this compositor's local terminals outlive it: only when a
+/// restored session can attach them again.
+pub(crate) fn keep() -> bool {
+    KEEP.load(Ordering::Relaxed)
+}
+
+pub(crate) fn set_keep(keep: bool) {
+    KEEP.store(keep, Ordering::Relaxed);
+}
 
 /// Whether new terminals run in the host daemon.
 pub(crate) fn enabled() -> bool {
@@ -105,7 +116,8 @@ impl HostCommand {
                 };
                 let reader = stream.try_clone()?;
                 let terms =
-                    client::Connection::open(Box::new(reader), Box::new(stream), None)?.list()?;
+                    client::Connection::open(Box::new(reader), Box::new(stream), None, true)?
+                        .list()?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&terms)?);
                     return Ok(());
@@ -128,10 +140,29 @@ impl HostCommand {
                 Ok(())
             }
             Self::Stop => {
-                let Ok(pid) = std::fs::read_to_string(server::directory().join("host.pid")) else {
+                // The lock is free when no daemon runs: never trust a stale pid.
+                let directory = server::directory();
+                let Ok(lock) = std::fs::File::open(directory.join("host.lock")) else {
+                    return Ok(());
+                };
+                use smithay::reexports::rustix::fs::{FlockOperation, flock};
+                if flock(&lock, FlockOperation::NonBlockingLockShared).is_ok() {
+                    let _ = std::fs::remove_file(directory.join("host.pid"));
+                    return Ok(());
+                }
+                let Ok(pid) = std::fs::read_to_string(directory.join("host.pid")) else {
                     return Ok(());
                 };
                 let pid: i32 = pid.trim().parse().context("read the daemon's pid")?;
+                // Signal only a host daemon, whatever the file says.
+                let command = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+                let args: Vec<&[u8]> = command.split(|b| *b == 0).collect();
+                if !args
+                    .windows(2)
+                    .any(|w| w == [b"host".as_slice(), b"serve".as_slice()])
+                {
+                    anyhow::bail!("process {pid} is not a host daemon");
+                }
                 if let Some(pid) = smithay::reexports::rustix::process::Pid::from_raw(pid) {
                     let _ = smithay::reexports::rustix::process::kill_process(
                         pid,
