@@ -53,6 +53,12 @@ command = ["notify-send", "--app-name=Ratspace", "--action=focus=Focus", "--wait
 states = ["blocked", "done", "error"]
 focused = false # also notify for the pane you are looking at
 
+# A web app for phones: desks, agents, terminal screens and typing into them.
+# Pair a device with `ratspace web url`.
+[web]
+enabled = false
+listen = "127.0.0.1:7681" # one address, such as loopback behind tailscale serve
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },

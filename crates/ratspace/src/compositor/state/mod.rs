@@ -65,6 +65,7 @@ mod space_input;
 mod terminal_pointer;
 mod touchpad;
 mod virtual_keyboard;
+mod web;
 mod window_panes;
 mod windows;
 mod xdg_shell;
@@ -217,6 +218,7 @@ pub(crate) struct State {
     desks: desks::DeskSettings,
     session: session::SessionState,
     notifier: notify::Notifier,
+    web: web::Web,
     /// Apps Ratspace started for a pane (waypipe for remote ones), whose
     /// windows belong to that pane.
     launched: rustc_hash::FxHashMap<u32, PaneId>,
@@ -470,6 +472,7 @@ impl State {
             desks: desks::DeskSettings::from_config(config),
             session: session::SessionState::new(config),
             notifier: notify::Notifier::new(&config.notifications),
+            web: web::Web::new(&config.web),
             launched: Default::default(),
             multiplexer: None,
             terminal_renderer: None,
@@ -964,6 +967,8 @@ impl State {
         self.desks = desks::DeskSettings::from_config(&config);
         self.session.restore = config.session.restore;
         self.notifier.configure(&config.notifications);
+        self.web.config = config.web.clone();
+        self.update_web();
         crate::host::set_enabled(config.session.host);
         crate::host::set_keep(config.session.restore);
 

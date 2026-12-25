@@ -37,6 +37,11 @@ pub(crate) struct Cli {
 pub(crate) enum Command {
     #[command(hide = true)]
     Builtin { name: crate::components::Builtin },
+    /// Serve the web app for phones, or print its pairing link.
+    Web {
+        #[command(subcommand)]
+        command: crate::web::WebCommand,
+    },
     /// Run or query the host daemon that keeps terminals running.
     Host {
         #[command(subcommand)]
@@ -287,6 +292,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let (method, target) = match command.context("API command is required")? {
         Command::Builtin { name } => return name.run(),
         Command::Host { command } => return command.run(json_output),
+        Command::Web { command } => return command.run(),
         Command::Launch { local, pane, argv } => {
             let cwd = std::env::current_dir()
                 .map(|dir| dir.to_string_lossy().into_owned())

@@ -90,6 +90,7 @@ impl State {
                 .context("API socket path is not UTF-8")?
                 .to_owned(),
         );
+        self.update_web();
         event_loop
             .handle()
             .insert_source(receiver, |event, _, state| {

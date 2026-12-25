@@ -6,6 +6,7 @@ mod host;
 mod multiplexer;
 mod output;
 mod terminal;
+mod web;
 
 use clap::Parser;
 use compositor::Compositor;

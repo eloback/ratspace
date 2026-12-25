@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Ratspace</title>
+<style>
+:root { --bg: #111318; --fg: #e6e6e6; --dim: #8a8f98; --line: #2a2e36; --accent: #7aa2f7;
+  --blocked: #e0af68; --error: #f7768e; --done: #9ece6a; --working: #7dcfff; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+header { position: sticky; top: 0; display: flex; gap: .5rem; align-items: center; padding: .6rem .8rem;
+  background: var(--bg); border-bottom: 1px solid var(--line); z-index: 1; }
+header h1 { font-size: 1rem; margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button, select, input { font: inherit; color: var(--fg); background: #1b1e25; border: 1px solid var(--line);
+  border-radius: .4rem; padding: .45rem .7rem; }
+button:active { background: var(--line); }
+.chips { display: flex; gap: .4rem; overflow-x: auto; padding: .6rem .8rem; }
+.chips button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+section h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: .8rem .8rem .3rem; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: .65rem .8rem; border-bottom: 1px solid var(--line); display: flex; gap: .6rem; align-items: baseline; }
+li .main { flex: 1; min-width: 0; }
+li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li .sub { color: var(--dim); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state { font-size: .8rem; padding: .05rem .4rem; border-radius: .3rem; border: 1px solid currentColor; }
+.blocked { color: var(--blocked); } .error { color: var(--error); } .done { color: var(--done); }
+.working { color: var(--working); } .idle { color: var(--dim); }
+#screen { margin: 0; padding: .6rem; font: 12px/1.25 ui-monospace, monospace; white-space: pre; overflow: auto;
+  height: calc(100dvh - 11.5rem); background: #0b0c10; }
+#keys { display: flex; gap: .3rem; overflow-x: auto; padding: .4rem .6rem; }
+#keys button { padding: .35rem .55rem; font-size: .85rem; }
+form { display: flex; gap: .4rem; padding: .4rem .6rem calc(.4rem + env(safe-area-inset-bottom)); }
+form input { flex: 1; min-width: 0; }
+#error { color: var(--error); padding: .4rem .8rem; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="list-view">
+  <header><h1>Ratspace</h1><span id="conn" class="sub"></span><button id="notify" hidden>Notify me</button></header>
+  <div class="chips" id="filters"></div>
+  <section><h2>Agents</h2><ul id="agents"></ul></section>
+  <section><h2>Desks</h2><ul id="desks"></ul></section>
+</div>
+<div id="pane-view" hidden>
+  <header>
+    <button id="back" aria-label="Back">‹</button>
+    <h1 id="pane-title"></h1>
+    <button id="focus" title="Show it on the desktop">Focus</button>
+  </header>
+  <pre id="screen"></pre>
+  <div id="keys"></div>
+  <form id="send"><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type, then send">
+    <button>Send</button></form>
+</div>
+<div id="error" hidden></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const RANK = { blocked: 5, error: 4, done: 3, working: 2, idle: 1 };
+const LABEL = { blocked: "needs you", error: "failed", done: "done", working: "working", idle: "idle" };
+const FILTERS = ["all", "blocked", "working", "done", "error", "idle"];
+let workspace = null, filter = "all", open = null, timer = null;
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (key === "class") node.className = value; else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) if (child != null) node.append(child);
+  return node;
+}
+function fail(message) { const box = $("error"); box.textContent = message || ""; box.hidden = !message; }
+async function call(method, params) {
+  const response = await fetch("/api/call", { method: "POST", headers: { "Content-Type": "application/json", "X-Ratspace": "1" },
+    body: JSON.stringify({ method, params }) });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || response.statusText);
+  return body;
+}
+function top(pane) {
+  return (pane.statuses || []).reduce((best, r) => (RANK[r.state] || 0) > (RANK[best && best.state] || 0) ? r : best, null);
+}
+function place(pane) {
+  const desk = (workspace.desks || []).find((d) => d.id === pane.desk);
+  return desk ? desk.name + (desk.machine ? " @" + desk.machine : "") : "";
+}
+function name(pane) { const r = top(pane); return (r && r.app) || pane.label || pane.title || pane.id; }
+
+function render() {
+  if (!workspace) return;
+  const filters = $("filters"); filters.replaceChildren();
+  for (const f of FILTERS) filters.append(el("button", { "aria-pressed": String(f === filter), onclick: () => { filter = f; render(); } },
+    f === "all" ? "all" : LABEL[f]));
+  const agents = (workspace.panes || []).filter((p) => p.open && (p.statuses || []).length)
+    .map((p) => ({ pane: p, record: top(p) }))
+    .filter(({ record }) => filter === "all" || record.state === filter)
+    .sort((a, b) => (RANK[b.record.state] || 0) - (RANK[a.record.state] || 0));
+  const list = $("agents"); list.replaceChildren();
+  if (!agents.length) list.append(el("li", { class: "sub" }, "No agents" + (filter === "all" ? "" : " here")));
+  for (const { pane, record } of agents) {
+    list.append(el("li", { onclick: () => show(pane.id) },
+      el("span", { class: "state " + record.state }, LABEL[record.state] || record.state),
+      el("div", { class: "main" }, el("div", { class: "name" }, name(pane)),
+        el("div", { class: "sub" }, [record.message || record.title, place(pane)].filter(Boolean).join(" · ")))));
+  }
+  const desks = $("desks"); desks.replaceChildren();
+  for (const desk of workspace.desks || []) {
+    const panes = (workspace.panes || []).filter((p) => p.desk === desk.id && p.open && !p.component);
+    desks.append(el("li", {}, el("div", { class: "main" },
+      el("div", { class: "name" }, (desk.active ? "● " : "") + desk.name + (desk.machine ? " @" + desk.machine : "")),
+      el("div", { class: "sub" }, panes.length + (panes.length === 1 ? " terminal" : " terminals"))),
+      el("button", { onclick: () => call("desk.focus", { id: desk.id }).catch((e) => fail(e.message)) }, "Show")));
+    for (const pane of panes) desks.append(el("li", { onclick: () => show(pane.id) },
+      el("div", { class: "main" }, el("div", { class: "sub" }, "  " + (pane.title || pane.id)))));
+  }
+  if (open) {
+    const pane = (workspace.panes || []).find((p) => p.id === open);
+    if (!pane || !pane.open) back(); else $("pane-title").textContent = name(pane) + " · " + place(pane);
+  }
+}
+
+async function refresh() {
+  if (!open) return;
+  try {
+    const response = await fetch("/api/panes/" + encodeURIComponent(open) + "/screen");
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || response.statusText);
+    const screen = $("screen"), atBottom = screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 4;
+    screen.textContent = (body.text || "").replace(/\s+$/, "");
+    if (atBottom) screen.scrollTop = screen.scrollHeight;
+    fail("");
+  } catch (e) { fail(e.message); }
+}
+function show(id) {
+  open = id; $("list-view").hidden = true; $("pane-view").hidden = false; $("screen").textContent = "";
+  render(); refresh(); clearInterval(timer); timer = setInterval(refresh, 1000);
+  history.pushState({ pane: id }, "", "#" + id);
+}
+function back() { open = null; clearInterval(timer); $("pane-view").hidden = true; $("list-view").hidden = false; render(); }
+window.addEventListener("popstate", () => back());
+$("back").onclick = () => history.back();
+$("focus").onclick = () => call("pane.focus", { id: open }).catch((e) => fail(e.message));
+$("send").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("text").value; $("text").value = "";
+  call("pane.send", { id: open, text, submit: true }).then(() => setTimeout(refresh, 150)).catch((e) => fail(e.message));
+};
+for (const [label, key] of [["Esc", "Escape"], ["Tab", "Tab"], ["^C", "Ctrl+c"], ["↑", "Up"], ["↓", "Down"],
+  ["←", "Left"], ["→", "Right"], ["⏎", "Enter"], ["y", "y"], ["n", "n"], ["1", "1"], ["2", "2"], ["3", "3"]]) {
+  $("keys").append(el("button", { type: "button", onclick: () => call("pane.send", { id: open, key })
+    .then(() => setTimeout(refresh, 150)).catch((e) => fail(e.message)) }, label));
+}
+
+// Notifications while the page is open in the background (they need HTTPS,
+// such as through tailscale serve).
+const seen = new Map();
+function announce(next) {
+  for (const pane of next.panes || []) {
+    const record = top(pane), state = record ? record.state : null, key = state + "|" + (record && record.message);
+    const before = seen.get(pane.id);
+    seen.set(pane.id, key);
+    if (before === undefined || before === key || !["blocked", "done", "error"].includes(state)) continue;
+    if (document.visibilityState === "visible" || !("Notification" in window) || Notification.permission !== "granted") continue;
+    const note = new Notification(name(pane) + " " + (state === "blocked" ? "needs you" : LABEL[state]),
+      { body: [record.message, place(pane)].filter(Boolean).join(" · "), tag: pane.id });
+    note.onclick = () => { window.focus(); show(pane.id); note.close(); };
+  }
+}
+if ("Notification" in window && window.isSecureContext && Notification.permission === "default") {
+  $("notify").hidden = false;
+  $("notify").onclick = () => Notification.requestPermission().then(() => { $("notify").hidden = true; });
+}
+
+function connect() {
+  const events = new EventSource("/api/events");
+  events.onopen = () => { $("conn").textContent = ""; fail(""); };
+  events.onmessage = (message) => {
+    const data = JSON.parse(message.data);
+    if (data.workspace) { workspace = data.workspace; announce(workspace); render(); }
+  };
+  events.onerror = () => { $("conn").textContent = "reconnecting…"; };
+}
+connect();
+</script>
+</body>
+</html>

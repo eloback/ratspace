@@ -51,6 +51,29 @@ pub(crate) struct Config {
     /// waits for input.
     #[serde(default)]
     pub(crate) notifications: NotificationsConfig,
+    /// The web app for phones (`ratspace web`).
+    #[serde(default)]
+    pub(crate) web: WebConfig,
+}
+
+/// The web app for phones.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct WebConfig {
+    /// Serve it while Ratspace runs.
+    pub(crate) enabled: bool,
+    /// One address, such as a Tailscale address, or loopback behind
+    /// `tailscale serve`.
+    pub(crate) listen: std::net::SocketAddr,
+}
+
+impl Default for WebConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            listen: ([127, 0, 0, 1], 7681).into(),
+        }
+    }
 }
 
 /// Desktop notifications for program status.

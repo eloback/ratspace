@@ -161,12 +161,13 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 ### Web app
 
-- [ ] The host daemon serves a small web app, optimized for phones: desks,
-      agents and their status, a terminal view of any pane, and typing into it
-      to answer an agent.
-- [ ] Notifications in the web app (web push or an open page).
-- [ ] Listens only on an address you choose (meant for a private network such as
-      a VPN), never on all interfaces by default, and requires a token or pairing.
+- [x] A small web app, optimized for phones (`ratspace web`, started by
+      Ratspace with `[web] enabled`): desks, agents and their status, a
+      terminal view of any pane, and typing into it to answer an agent.
+- [x] Notifications in the web app while the page is open.
+- [ ] Notifications with the page closed (web push).
+- [x] Listens only on an address you choose (meant for a private network such as
+      a VPN), never on all interfaces, and requires a token or pairing.
 
 ### Extension points for later
 
