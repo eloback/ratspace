@@ -17,7 +17,8 @@ impl Multiplexer {
         }
         let tab = self.active_tab();
         let active = tab.active_pane;
-        let panes = tab.arrange(area);
+        // The layout under a zoom, so a zoomed pane swaps with its neighbours.
+        let panes = tab.arrange_layout(area);
         let (_, source) = panes.iter().find(|(id, _)| *id == active)?;
         if source.is_empty() {
             return None;

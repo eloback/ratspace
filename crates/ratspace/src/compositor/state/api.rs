@@ -5,7 +5,7 @@ use crate::{
         Request, Response, RpcError,
         server::{Server, Subscriber},
     },
-    multiplexer::{LayoutMode, PaneId},
+    multiplexer::PaneId,
     terminal::status::Report,
 };
 use anyhow::{Context, Result};
@@ -565,8 +565,7 @@ impl State {
                 .as_mut()
                 .context("multiplexer unavailable")?;
             let relayout = mux.focus_pane(pane)
-                && (mux.layout_mode() == LayoutMode::Scrolling
-                    || mux.floating_pane_ids().next().is_some());
+                && (mux.focus_relayouts() || mux.floating_pane_ids().next().is_some());
             self.set_app_focus(surface);
             if tab_changed || relayout {
                 self.resize_terminal()?;

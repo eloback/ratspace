@@ -810,6 +810,22 @@ impl State {
         Ok(())
     }
 
+    /// Zooms the active pane to the whole tab, or back.
+    pub(super) fn toggle_zoom(&mut self) -> Result<()> {
+        self.begin_pane_animation();
+        if let Some(multiplexer) = &mut self.multiplexer {
+            let zoomed = multiplexer.toggle_zoom();
+            self.notice = Some((
+                std::time::Instant::now(),
+                if zoomed { "Zoom" } else { "Unzoom" },
+            ));
+        }
+        self.finish_pane_animation();
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
     pub(super) fn toggle_floating_pane(&mut self) -> Result<()> {
         self.begin_pane_animation();
         if let Some(multiplexer) = &mut self.multiplexer {

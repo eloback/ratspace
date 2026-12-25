@@ -37,6 +37,8 @@ pub(crate) enum MultiplexerAction {
     ResetView,
     /// Toggle the full space view.
     ToggleFullscreen,
+    /// Zoom the active pane to the whole tab, or back. The zoom follows focus.
+    ToggleZoom,
     ResizeMode,
     ExitResize,
     ResizeLeft,
@@ -253,6 +255,8 @@ struct Tab {
     floating: FxHashSet<PaneId>,
     floating_positions: FxHashMap<PaneId, (u16, u16)>,
     floating_sizes: FxHashMap<PaneId, (u16, u16)>,
+    /// The active pane fills the tab, whichever pane that is.
+    zoomed: bool,
 }
 
 impl Multiplexer {
@@ -364,12 +368,26 @@ impl Multiplexer {
     }
 
     /// Return the layout of every tab without changing the active tab.
+    /// Space shows every pane, so a zoomed tab keeps its layout here.
     pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
         self.tabs
             .iter()
             .enumerate()
-            .map(|(index, tab)| (index, tab.arrange(area)))
+            .map(|(index, tab)| (index, tab.arrange_layout(area)))
             .collect()
+    }
+
+    /// Zooms the active tab's active pane, or back; returns whether it is zoomed.
+    pub(crate) fn toggle_zoom(&mut self) -> bool {
+        let tab = self.active_tab_mut();
+        tab.zoomed = !tab.zoomed;
+        tab.zoomed
+    }
+
+    /// Whether focusing another pane changes the arrangement (it follows focus).
+    pub(crate) fn focus_relayouts(&self) -> bool {
+        let tab = self.active_tab();
+        tab.zoomed || tab.mode == LayoutMode::Scrolling
     }
 
     /// Select a pane in any tab.
@@ -484,7 +502,8 @@ impl Multiplexer {
 
     /// Returns whether a pane is part of the active tab.
     pub(crate) fn pane_is_visible(&self, pane: PaneId) -> bool {
-        self.active_tab().layout.contains(pane)
+        let tab = self.active_tab();
+        tab.layout.contains(pane) && (!tab.zoomed || tab.active_pane == pane)
     }
 
     /// Returns the selected layout strategy.
@@ -601,6 +620,9 @@ impl Multiplexer {
         area: Rect,
     ) -> bool {
         let tab = self.active_tab_mut();
+        if tab.zoomed {
+            return false;
+        }
         if tab.floating.contains(&pane) {
             let Some((_, current)) = tab.arrange(area).into_iter().find(|(id, _)| *id == pane)
             else {
@@ -823,10 +845,20 @@ impl Tab {
             floating: FxHashSet::default(),
             floating_positions: FxHashMap::default(),
             floating_sizes: FxHashMap::default(),
+            zoomed: false,
         }
     }
 
+    /// The panes on screen: only the active one while zoomed.
     fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
+        if self.zoomed && self.layout.contains(self.active_pane) {
+            return vec![(self.active_pane, area)];
+        }
+        self.arrange_layout(area)
+    }
+
+    /// The tab's layout, ignoring the zoom.
+    fn arrange_layout(&self, area: Rect) -> Vec<(PaneId, Rect)> {
         let ids = self.layout.pane_ids();
         let tiled: Vec<_> = ids
             .iter()
@@ -975,4 +1007,69 @@ fn arrange_master_stack(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
         ));
     }
     panes
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::*;
+    use crate::terminal::pty::CommandSpec;
+
+    fn pane() -> Pane {
+        let spec = CommandSpec {
+            argv: vec!["sleep".into(), "30".into()],
+            cwd: "/".into(),
+            label: None,
+            remote: None,
+        };
+        Pane::spawn(
+            20,
+            5,
+            std::ffi::OsStr::new("wayland-test"),
+            &Default::default(),
+            PaneId(0),
+            Some(&spec),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn zoom_fills_the_tab_and_follows_focus() {
+        let area = Rect::new(0, 0, 80, 24);
+        let mut mux = Multiplexer::new(pane());
+        let first = mux.active_pane_id();
+        let second = mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        assert_eq!(mux.arrange(area).len(), 2);
+
+        assert!(mux.toggle_zoom());
+        assert!(mux.focus_relayouts());
+        assert_eq!(mux.arrange(area), vec![(second, area)]);
+        assert!(mux.pane_is_visible(second));
+        assert!(!mux.pane_is_visible(first));
+        // Space still lays out every pane.
+        assert_eq!(mux.space_tabs(area)[0].1.len(), 2);
+        // Resizing a zoomed pane changes nothing.
+        assert!(!mux.resize_pane(second, SplitAxis::LeftRight, 1, 4, area));
+
+        assert!(mux.focus_next_pane());
+        assert_eq!(mux.arrange(area), vec![(first, area)]);
+        assert!(mux.pane_is_visible(first));
+        assert!(!mux.pane_is_visible(second));
+
+        assert!(!mux.toggle_zoom());
+        assert_eq!(mux.arrange(area).len(), 2);
+        assert!(mux.pane_is_visible(second));
+    }
+
+    #[test]
+    fn zoom_is_per_tab() {
+        let area = Rect::new(0, 0, 80, 24);
+        let mut mux = Multiplexer::new(pane());
+        mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        mux.toggle_zoom();
+        mux.add_tab(pane());
+        mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        assert_eq!(mux.arrange(area).len(), 2, "the new tab is not zoomed");
+        mux.switch_tab(-1);
+        assert_eq!(mux.arrange(area).len(), 1, "the first tab still is");
+    }
 }

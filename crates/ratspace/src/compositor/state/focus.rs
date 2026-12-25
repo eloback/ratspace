@@ -62,9 +62,10 @@ impl State {
 
     /// Focuses the next pane's app, or returns to its shell.
     pub(super) fn focus_next_pane(&mut self) -> Result<()> {
-        let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-            multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-        });
+        let scrolling = self
+            .multiplexer
+            .as_ref()
+            .is_some_and(Multiplexer::focus_relayouts);
         if scrolling {
             self.begin_pane_animation();
         }
@@ -83,9 +84,10 @@ impl State {
 
     /// Focuses the previous pane's app, or returns to its shell.
     pub(super) fn focus_previous_pane(&mut self) -> Result<()> {
-        let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-            multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-        });
+        let scrolling = self
+            .multiplexer
+            .as_ref()
+            .is_some_and(Multiplexer::focus_relayouts);
         if scrolling {
             self.begin_pane_animation();
         }
@@ -542,6 +544,13 @@ impl State {
                     self.set_pane_fullscreen(None, None);
                 } else if let Err(error) = self.toggle_space_fullscreen() {
                     self.stop_with_error(error.context("toggle space fullscreen"));
+                }
+            }
+            Some(MultiplexerAction::ToggleZoom) => {
+                if !self.space.visible
+                    && let Err(error) = self.toggle_zoom()
+                {
+                    self.stop_with_error(error.context("toggle zoom"));
                 }
             }
             Some(MultiplexerAction::ToggleComponent) => {

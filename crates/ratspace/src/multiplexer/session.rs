@@ -69,6 +69,8 @@ pub(crate) struct SavedTab {
     #[serde(default)]
     pub floating: Vec<usize>,
     pub scrolling_width: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub zoomed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -172,6 +174,7 @@ fn save_desk(info: &DeskInfo, tabs: &[Tab], active_tab: usize) -> SavedDesk {
                     active_pane: tab.active_pane.0,
                     floating: tab.floating.iter().map(|id| id.0).collect(),
                     scrolling_width: tab.scrolling_width,
+                    zoomed: tab.zoomed,
                 })
             })
             .collect(),
@@ -461,6 +464,7 @@ impl Multiplexer {
                         .collect(),
                     floating_positions: FxHashMap::default(),
                     floating_sizes: FxHashMap::default(),
+                    zoomed: tab.zoomed,
                 });
             }
             if !tabs.is_empty() {
@@ -575,6 +579,18 @@ mod tests {
         assert_eq!(restored.tabs().count(), 2);
         assert!(restored.pane(right).is_some(), "pane IDs are kept");
         assert_eq!(restored.save().panes.len(), 4);
+    }
+
+    #[test]
+    fn sessions_keep_a_zoomed_tab() {
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut mux = Multiplexer::new(pane());
+        let right = mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        mux.toggle_zoom();
+        let text = serde_json::to_string(&mux.save()).unwrap();
+        let session: Session = serde_json::from_str(&text).unwrap();
+        let restored = Multiplexer::restore(&session, |_, _| Some(pane())).unwrap();
+        assert_eq!(restored.arrange(area), vec![(right, area)]);
     }
 
     #[test]
@@ -694,6 +710,7 @@ mod tests {
                 active_pane: 1,
                 floating: vec![],
                 scrolling_width: 0.5,
+                zoomed: false,
             }],
         });
         let mut started = Vec::new();
