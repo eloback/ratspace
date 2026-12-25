@@ -207,6 +207,9 @@ small, general fixes or features that could be proposed upstream as they are.
 | --- | --- |
 | Input event times are sent in milliseconds, as Wayland expects (they were microseconds truncated to 32 bits, which wrap) | fix, upstream candidate |
 | The TTY backend advertises linux-dmabuf, so GPU clients don't depend on wl_drm (unsupported on NVIDIA) | fix, upstream candidate |
+| Explicit sync (`linux-drm-syncobj-v1`), and waiting for the fences of a DMA-BUF without it: windows were drawn before their GPU work was done, which flickers on NVIDIA | fix, upstream candidate |
+| A click in an app's menu leaves the keyboard focus on its window: it went to the menu, which then closed, so "Copy image" in a browser's context menu was refused | fix, upstream candidate |
+| Drag and drop gives the window under the cursor its own coordinates; it got the screen's, so drops missed every window away from the top left corner | fix, upstream candidate |
 | No pointer motion before each scroll: it made Xwayland switch pointer devices, and Chromium over X11 dropped the scroll | fix, upstream candidate |
 | Costs finds agents started through Nix wrappers (`.claude-wrapped`, `.codex-wrapped`) | fix, upstream candidate |
 | Relative pointer motion and pointer constraints, so games can capture the mouse | feature, upstream candidate |
@@ -220,6 +223,7 @@ small, general fixes or features that could be proposed upstream as they are.
 | Each top-level window opens in a pane of its own; `RATSPACE_WINDOW_SLOT` names the component that holds its place | feature, to be redesigned with desks |
 | The API also opens root-owned executables, such as Nix store paths | feature |
 | `ratspace-run-*` components start without a pane (pickers that open a pane only once something is picked) | feature, to be redesigned as a proper action |
+| `scrolling-vertical` layout: the scrolling strip as a column | feature, upstream candidate |
 | `pane.run` takes a `tab` number (`ratspace run --tab N`) | feature (replaced `@N` labels) |
 | Tab layouts from the config (`[layout]`, per project) | feature (replaced `RATSPACE_SCROLLING_TABS`) |
 | `flake.nix` | packaging |
