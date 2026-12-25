@@ -52,8 +52,8 @@ pub(super) fn find(pid: u32) -> Option<SessionLog> {
     let proc = PathBuf::from(format!("/proc/{pid}"));
     let name = fs::read_to_string(proc.join("comm")).ok()?;
     let agent = match name.trim() {
-        "codex" | "codex-x86_64-un" | "codex-aarch64-u" => Agent::Codex,
-        "claude" | "claude-code" => Agent::Claude,
+        "codex" | ".codex-wrapped" | "codex-x86_64-un" | "codex-aarch64-u" => Agent::Codex,
+        "claude" | "claude-code" | ".claude-wrapped" => Agent::Claude,
         version
             if version.starts_with(|c: char| c.is_ascii_digit())
                 && fs::read_link(proc.join("exe"))
