@@ -35,6 +35,68 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    /// Desks, and the machines and projects they can be opened for.
+    #[serde(default)]
+    pub(crate) desks: DesksConfig,
+    /// Other machines that desks can run on.
+    #[serde(default)]
+    pub(crate) machines: Vec<MachineConfig>,
+    /// Projects offered by the desk switcher.
+    #[serde(default)]
+    pub(crate) projects: Vec<ProjectConfig>,
+}
+
+/// How desks open terminals.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct DesksConfig {
+    /// New tabs and splits start in the active pane's directory (on local
+    /// desks), else in the desk's directory.
+    pub(crate) inherit_cwd: bool,
+    /// Directories whose subdirectories are offered as projects on the local
+    /// machine, such as "~/src". A subdirectory counts when it has a .git.
+    pub(crate) project_roots: Vec<String>,
+}
+
+impl Default for DesksConfig {
+    fn default() -> Self {
+        Self {
+            inherit_cwd: true,
+            project_roots: Vec::new(),
+        }
+    }
+}
+
+/// A machine reached over SSH.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MachineConfig {
+    /// Name shown in the desk switcher and the bar.
+    pub(crate) name: String,
+    /// SSH destination; defaults to the name.
+    #[serde(default)]
+    pub(crate) ssh: Option<String>,
+    /// Extra arguments for ssh, such as ["-p", "2222"].
+    #[serde(default)]
+    pub(crate) ssh_args: Vec<String>,
+}
+
+impl MachineConfig {
+    pub(crate) fn destination(&self) -> &str {
+        self.ssh.as_deref().unwrap_or(&self.name)
+    }
+}
+
+/// A directory that desks can be opened for.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProjectConfig {
+    pub(crate) name: String,
+    /// Directory on the machine; "~/" is the home directory there.
+    pub(crate) path: String,
+    /// Machine name from [[machines]]; the local machine when unset.
+    #[serde(default)]
+    pub(crate) machine: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

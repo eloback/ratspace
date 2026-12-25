@@ -578,12 +578,13 @@ impl State {
                 Some(active_id),
             )?
         } else {
-            Pane::new(
+            Pane::spawn(
                 new_content_area.width.max(1),
                 new_content_area.height.max(1),
                 &self.socket_name,
                 &self.environment,
                 id,
+                self.new_shell_spec().as_ref(),
             )?
         };
         self.begin_pane_animation();
@@ -639,6 +640,12 @@ impl State {
         if content_area.width == 0 || content_area.height == 0 {
             return Ok(());
         }
+        let desk_spec = if spec.is_none() {
+            self.new_shell_spec()
+        } else {
+            None
+        };
+        let spec = spec.or(desk_spec.as_ref());
         let pane = Pane::spawn(
             content_area.width,
             content_area.height,

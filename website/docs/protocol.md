@@ -61,6 +61,31 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 - In Space, `space` includes position and size in world cells, stacking order
   and selection. In the multiplexer it's `null`.
 
+## Desks
+
+Each desk has its own tabs. `tab.list` and the snapshot include the tabs of
+every desk, with a `desk` field; `focused` marks the active desk's active
+tab. Panes also carry `desk`. Methods that take a desk `id` also accept its
+name.
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `desk.list` | None | Desks with `active`, `tabs`, `panes`, `status` and `used` |
+| `desk.get` | Optional `id` | One desk, the active one by default |
+| `desk.open` | Optional `name`, `project`, `machine`, `cwd`, `meta`, `home` | New desk `id`, now active |
+| `desk.focus` | `id` | Switch to the desk |
+| `desk.rename` | `id`, `name` | Rename it; names are unique |
+| `desk.close` | `id` | Close every pane; the desk closes with the last |
+| `desk.meta` | `id`, optional `set` object and `unset` list | The desk's metadata |
+| `desk.projects` | None | Projects with the `desks` open for them |
+| `desk.machines` | None | Machines from the config |
+
+`status` is the most urgent [program status](#program-status) among the
+desk's panes. `used` grows each time a desk is left or selected, so the most
+recently used desk has the highest value. `pane.focus`, `app.focus` and
+`tab.focus` switch desks when needed. Metadata is limited to 64 KiB per
+desk; events report desk changes with `kind: "desk"`.
+
 ## Commands
 
 | Method | Parameters | Result |

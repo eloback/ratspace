@@ -80,7 +80,12 @@ fn workspace_changes(previous: &Value, current: &Value) -> Vec<Value> {
     if previous["mode"] != current["mode"] {
         changes.push(json!({"kind": "workspace", "change": "updated", "fields": ["mode"]}));
     }
-    for (key, kind) in [("tabs", "tab"), ("panes", "pane"), ("apps", "app")] {
+    for (key, kind) in [
+        ("desks", "desk"),
+        ("tabs", "tab"),
+        ("panes", "pane"),
+        ("apps", "app"),
+    ] {
         if previous[key] == current[key] {
             continue;
         }

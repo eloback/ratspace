@@ -25,6 +25,7 @@ const MAX_FONT_SIZE: f32 = 72.0;
 
 struct TabCache {
     tabs: Vec<TabLabel>,
+    desk: Option<String>,
     active: usize,
     output_width: i32,
     notice: Option<&'static str>,
@@ -883,8 +884,17 @@ impl TerminalRenderer {
         status: &[super::status::Block],
     ) -> Result<()> {
         let active = mux.active_tab_index();
+        // The desk's name leads the tabs once there is more than one desk.
+        let desk = (mux.desks().len() > 1 || !mux.active_desk().home).then(|| {
+            let desk = mux.active_desk();
+            match &desk.machine {
+                Some(machine) => format!(" {} @{machine} ", desk.name),
+                None => format!(" {} ", desk.name),
+            }
+        });
         if self.tab_cache.as_ref().is_some_and(|old| {
             old.active == active
+                && old.desk == desk
                 && old.output_width == output_width
                 && old.notice == notice
                 && old.status == status
@@ -912,8 +922,24 @@ impl TerminalRenderer {
                 .min(u16::MAX as usize) as u16
         });
         let label_cols = label_cols.min(max_cols.saturating_sub(1));
-        self.tab_hits = tab_positions(&tabs, active, max_cols.saturating_sub(label_cols));
-        let tab_cols = self.tab_hits.last().map_or(0, |(_, x, width)| x + width);
+        let desk_cols = desk.as_ref().map_or(0, |desk| {
+            (ratatui::text::Line::from(desk.as_str())
+                .width()
+                .min(u16::MAX as usize) as u16)
+                .min(max_cols.saturating_sub(label_cols) / 2)
+        });
+        self.tab_hits = tab_positions(
+            &tabs,
+            active,
+            max_cols.saturating_sub(label_cols.saturating_add(desk_cols)),
+        );
+        for hit in &mut self.tab_hits {
+            hit.1 = hit.1.saturating_add(desk_cols);
+        }
+        let tab_cols = self
+            .tab_hits
+            .last()
+            .map_or(desk_cols, |(_, x, width)| x + width);
         if !status.is_empty() {
             self.status_widths
                 .resize_with(status.len(), StatusWidth::default);
@@ -977,6 +1003,18 @@ impl TerminalRenderer {
         self.tab_renderer
             .resize((usize::from(cols) * cell_width) as i32, cell_height as i32);
         let mut cells = RatatuiBuffer::empty(Self::area(&self.tab_renderer));
+        if let Some(desk) = &desk {
+            cells.set_stringn(
+                0,
+                0,
+                desk,
+                usize::from(desk_cols),
+                Style::default()
+                    .fg(self.bar.text)
+                    .bg(self.bar.selected)
+                    .add_modifier(Modifier::BOLD),
+            );
+        }
         for &(index, start, width) in &self.tab_hits {
             let TabLabel { name, status } = &tabs[index];
             let style = if index == active {
@@ -1053,6 +1091,7 @@ impl TerminalRenderer {
         self.tab_renderer.draw(&cells, &[0], None)?;
         self.tab_cache = Some(TabCache {
             tabs,
+            desk,
             active,
             output_width,
             notice,

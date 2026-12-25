@@ -1,0 +1,412 @@
+//! Desks: switching, opening and closing them, and where their terminals run.
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use ratatui::layout::Rect;
+
+use super::State;
+use crate::{
+    config::{DesksConfig, MachineConfig, ProjectConfig},
+    multiplexer::{DeskInfo, Pane},
+    terminal::pty::CommandSpec,
+};
+
+/// The desk part of the config, kept for opening desks and listing projects.
+#[derive(Clone, Debug, Default)]
+pub(in crate::compositor) struct DeskSettings {
+    pub config: DesksConfig,
+    pub machines: Vec<MachineConfig>,
+    pub projects: Vec<ProjectConfig>,
+}
+
+impl DeskSettings {
+    pub(in crate::compositor) fn from_config(config: &crate::config::Config) -> Self {
+        Self {
+            config: config.desks.clone(),
+            machines: config.machines.clone(),
+            projects: config.projects.clone(),
+        }
+    }
+
+    pub(in crate::compositor) fn machine(&self, name: &str) -> Option<&MachineConfig> {
+        self.machines.iter().find(|m| m.name == name)
+    }
+
+    /// Configured projects, then local Git checkouts under the project roots.
+    pub(in crate::compositor) fn projects(&self) -> Vec<Project> {
+        let mut projects: Vec<Project> = self
+            .projects
+            .iter()
+            .map(|p| Project {
+                name: p.name.clone(),
+                path: p.path.clone(),
+                machine: p.machine.clone(),
+            })
+            .collect();
+        for root in &self.config.project_roots {
+            let Some(dir) = expand_home(root) else {
+                continue;
+            };
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            let mut found: Vec<_> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.join(".git").exists())
+                .collect();
+            found.sort();
+            for path in found {
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                let Some(text) = path.to_str() else {
+                    continue;
+                };
+                if projects
+                    .iter()
+                    .any(|p| p.machine.is_none() && expand_home(&p.path).as_deref() == Some(&path))
+                {
+                    continue;
+                }
+                let name = if projects.iter().any(|p| p.name == name) {
+                    text.to_owned()
+                } else {
+                    name.to_owned()
+                };
+                projects.push(Project {
+                    name,
+                    path: text.to_owned(),
+                    machine: None,
+                });
+            }
+        }
+        projects
+    }
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub(in crate::compositor) struct Project {
+    pub name: String,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+}
+
+/// What to open a desk for. Everything is optional: a bare request opens a
+/// local desk in the home directory.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::compositor) struct DeskRequest {
+    pub name: Option<String>,
+    pub project: Option<String>,
+    pub machine: Option<String>,
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub meta: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Open the home desk (the only fields used are name and meta).
+    #[serde(default)]
+    pub home: bool,
+}
+
+/// Expands a leading "~" to the local home directory.
+pub(in crate::compositor) fn expand_home(path: &str) -> Option<PathBuf> {
+    if path == "~" {
+        return dirs::home_dir();
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return Some(dirs::home_dir()?.join(rest));
+    }
+    Path::new(path).is_absolute().then(|| PathBuf::from(path))
+}
+
+/// Single-quotes a word for a POSIX shell.
+fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// A remote directory for `cd`, with "~/" left for the remote shell to expand.
+fn remote_dir(path: &str) -> String {
+    if path == "~" {
+        return "~".into();
+    }
+    match path.strip_prefix("~/") {
+        Some(rest) => format!("~/{}", shell_quote(rest)),
+        None => shell_quote(path),
+    }
+}
+
+/// argv for a login shell on a machine, starting in `cwd` when it exists there.
+pub(in crate::compositor) fn ssh_shell(machine: &MachineConfig, cwd: Option<&str>) -> Vec<String> {
+    let mut argv = vec!["ssh".to_owned()];
+    argv.extend(machine.ssh_args.iter().cloned());
+    argv.extend([
+        "-t".to_owned(),
+        machine.destination().to_owned(),
+        "--".to_owned(),
+    ]);
+    let cd = cwd
+        .map(|dir| format!("cd {} 2>/dev/null; ", remote_dir(dir)))
+        .unwrap_or_default();
+    argv.push(format!("{cd}exec $SHELL -l"));
+    argv
+}
+
+impl State {
+    /// The command a new terminal in the active desk starts with.
+    pub(super) fn new_shell_spec(&self) -> Option<CommandSpec> {
+        let mux = self.multiplexer.as_ref()?;
+        let desk = mux.active_desk();
+        let inherited = (self.desks.config.inherit_cwd && !desk.is_remote())
+            .then(|| {
+                mux.active_pane()
+                    .filter(|pane| pane.component_name().is_none() && pane.is_open())
+                    .and_then(Pane::working_directory)
+            })
+            .flatten();
+        self.shell_spec_for(desk, inherited)
+    }
+
+    fn shell_spec_for(&self, desk: &DeskInfo, inherited: Option<PathBuf>) -> Option<CommandSpec> {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        if let Some(name) = &desk.machine {
+            let machine = self.desks.machine(name)?;
+            let cwd = desk.cwd.as_deref().and_then(Path::to_str);
+            return Some(CommandSpec {
+                argv: ssh_shell(machine, cwd),
+                cwd: home,
+                label: None,
+            });
+        }
+        let cwd = inherited
+            .or_else(|| {
+                desk.cwd
+                    .as_deref()
+                    .and_then(|p| p.to_str())
+                    .and_then(expand_home)
+            })
+            .filter(|dir| dir.is_dir())?;
+        Some(CommandSpec {
+            argv: Vec::new(),
+            cwd,
+            label: None,
+        })
+    }
+
+    /// Selects a desk with its own active tab, pane and windows.
+    pub(super) fn switch_desk(&mut self, id: u64) -> Result<bool> {
+        let changed = self
+            .multiplexer
+            .as_mut()
+            .is_some_and(|mux| mux.switch_desk(id));
+        if !changed {
+            return Ok(false);
+        }
+        self.after_desk_change()?;
+        Ok(true)
+    }
+
+    fn after_desk_change(&mut self) -> Result<()> {
+        self.pending_pane_geometry = None;
+        self.tab_transition = None;
+        // Show the bar briefly, with the new desk's name and tabs.
+        self.tab_notice = Some(std::time::Instant::now());
+        if self.space.visible {
+            self.sync_space_layout();
+            self.sync_space_focus();
+        }
+        self.set_app_focus(self.focused_window_for_active_pane());
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Opens a desk and selects it. A home request selects the home desk,
+    /// opening it again if it was closed.
+    pub(super) fn open_desk(&mut self, request: DeskRequest) -> Result<u64, crate::api::RpcError> {
+        use crate::api::RpcError;
+        let mux = self
+            .multiplexer
+            .as_ref()
+            .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        if request.home
+            && let Some(id) = mux.home_desk()
+        {
+            self.switch_desk(id)?;
+            return Ok(id);
+        }
+        let mut info = if request.home {
+            DeskInfo::home()
+        } else {
+            DeskInfo::default()
+        };
+        if let Some(name) = &request.project {
+            let project = self
+                .desks
+                .projects()
+                .into_iter()
+                .find(|p| &p.name == name)
+                .ok_or_else(|| RpcError::not_found("project"))?;
+            info.project = Some(project.name);
+            info.machine = project.machine;
+            info.cwd = Some(project.path.into());
+        }
+        if let Some(machine) = request.machine {
+            info.machine = Some(machine);
+        }
+        if let Some(cwd) = request.cwd {
+            info.cwd = Some(cwd.into());
+        }
+        if let Some(machine) = &info.machine
+            && self.desks.machine(machine).is_none()
+        {
+            return Err(RpcError::not_found("machine"));
+        }
+        if !info.is_remote()
+            && let Some(cwd) = &info.cwd
+            && !cwd
+                .to_str()
+                .and_then(expand_home)
+                .is_some_and(|dir| dir.is_dir())
+        {
+            return Err(RpcError::invalid(
+                "cwd must be an existing absolute directory",
+            ));
+        }
+        info.meta = request.meta;
+        let base = request
+            .name
+            .or_else(|| info.project.clone())
+            .or_else(|| info.machine.clone())
+            .or_else(|| {
+                info.cwd
+                    .as_deref()
+                    .and_then(Path::file_name)
+                    .and_then(|n| n.to_str())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "desk".into());
+        if base.is_empty() || base.len() > 64 || base.contains(char::is_control) {
+            return Err(RpcError::invalid(
+                "desk names are 1 to 64 characters, single line",
+            ));
+        }
+        info.name = unique_name(mux, &base);
+        let spec = self.shell_spec_for(&info, None);
+        let (cols, rows) = self.terminal_size();
+        let content = self.pane_style.inner_area(Rect::new(0, 0, cols, rows));
+        if content.width == 0 || content.height == 0 {
+            return Err(RpcError::new(-32000, "not enough space"));
+        }
+        let pane = Pane::spawn(
+            content.width,
+            content.height,
+            &self.socket_name,
+            &self.environment,
+            mux.next_pane_id(),
+            spec.as_ref(),
+        )
+        .context("start the desk's first terminal")?;
+        if self.idle() {
+            self.dismiss_splash();
+        }
+        let name = info.name.clone();
+        let mux = self
+            .multiplexer
+            .as_mut()
+            .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        let (id, pane) = mux.create_desk(info, pane);
+        self.api.record(pane, "Desk opened", &name);
+        self.after_desk_change()?;
+        Ok(id)
+    }
+
+    /// Desk key bindings.
+    pub(super) fn desk_action(
+        &mut self,
+        action: crate::multiplexer::MultiplexerAction,
+    ) -> Result<()> {
+        use crate::multiplexer::MultiplexerAction;
+        let Some(mux) = self.multiplexer.as_ref() else {
+            return Ok(());
+        };
+        let target = match action {
+            MultiplexerAction::NextDesk => mux.adjacent_desk(1),
+            MultiplexerAction::PreviousDesk => mux.adjacent_desk(-1),
+            MultiplexerAction::LastDesk => mux.previous_desk(),
+            MultiplexerAction::HomeDesk => {
+                if mux.home_desk().is_none() {
+                    self.open_desk(DeskRequest {
+                        home: true,
+                        ..DeskRequest::default()
+                    })
+                    .map_err(|e| anyhow::anyhow!(e.message))?;
+                    return Ok(());
+                }
+                mux.home_desk()
+            }
+            _ => None,
+        };
+        if let Some(id) = target {
+            self.switch_desk(id)?;
+        }
+        Ok(())
+    }
+
+    /// Closes every pane of a desk; the desk goes with its last pane.
+    pub(super) fn close_desk(&mut self, id: u64) -> Result<usize> {
+        let panes = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| {
+                mux.desks()
+                    .into_iter()
+                    .find(|d| d.info.id == id)
+                    .map(|d| d.panes)
+            })
+            .unwrap_or_default();
+        for pane in &panes {
+            self.request_close_pane(*pane)?;
+        }
+        Ok(panes.len())
+    }
+}
+
+/// "name", or "name 2", "name 3"... when a desk already has the name.
+fn unique_name(mux: &crate::multiplexer::Multiplexer, base: &str) -> String {
+    let taken = |name: &str| mux.desks().iter().any(|d| d.info.name == name);
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|name| !taken(name))
+        .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ssh_shell_starts_in_the_remote_directory() {
+        let machine = MachineConfig {
+            name: "box".into(),
+            ssh: Some("me@box".into()),
+            ssh_args: vec!["-p".into(), "2222".into()],
+        };
+        assert_eq!(
+            ssh_shell(&machine, Some("~/src/it's")),
+            [
+                "ssh",
+                "-p",
+                "2222",
+                "-t",
+                "me@box",
+                "--",
+                "cd ~/'src/it'\\''s' 2>/dev/null; exec $SHELL -l"
+            ]
+        );
+        assert_eq!(ssh_shell(&machine, None).last().unwrap(), "exec $SHELL -l");
+    }
+}

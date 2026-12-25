@@ -11,9 +11,9 @@ impl State {
             .multiplexer
             .as_ref()
             .context("multiplexer unavailable")?;
-        let active_tab = mux.active_tab_index();
         let active_pane = mux.active_pane_id();
-        let info: Vec<_> = mux.tab_info().filter(|tab| !tab.panes.is_empty()).collect();
+        let active_desk = mux.active_desk().id;
+        let info: Vec<_> = mux.all_tabs().filter(|tab| !tab.panes.is_empty()).collect();
         let (cols, rows) = if self.space.visible {
             self.space.layout_size
         } else {
@@ -61,7 +61,9 @@ impl State {
             .filter(|tab| tab.panes.iter().any(|id| included(*id)))
             .map(|tab| {
                 json!({
-                    "id": tab.id, "number": tab.number, "focused": tab.index == active_tab,
+                    "id": tab.id, "number": tab.number,
+                    "focused": tab.active && tab.desk == active_desk,
+                    "desk": crate::multiplexer::desk_external(tab.desk),
                     "layout": tab.layout.name(),
                     "panes": tab.panes.iter().filter(|id| included(**id)).map(|id| id.external()).collect::<Vec<_>>()
                 })
@@ -90,6 +92,7 @@ impl State {
                     && (!self.space.visible || self.space.focus == Some(Target::Terminal(pane)));
                 let mut value = json!({
                     "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
+                    "desk": tab.map(|tab| crate::multiplexer::desk_external(tab.desk)),
                     "active": pane == active_pane, "pid": owner.process_id(),
                     "label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "source_pane": owner.source().map(|id| id.external()),
@@ -161,6 +164,7 @@ impl State {
             "multiplexer"
         };
         let mut snapshot = json!({"mode": mode});
+        snapshot["desks"] = Value::Array(self.desk_values());
         snapshot["tabs"] = Value::Array(tabs);
         snapshot["panes"] = Value::Array(panes);
         snapshot["apps"] = Value::Array(apps.into_iter().map(|(_, value)| value).collect());

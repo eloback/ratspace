@@ -91,9 +91,20 @@ impl PtySession {
         let (cancel_read, cancel_write) =
             UnixStream::pair().context("create PTY cancellation signal")?;
         let writer = pair.master.take_writer().context("open PTY writer")?;
-        let mut command = if let Some(spec) = spec {
+        let mut command = if let Some(spec) = spec
+            && !spec.argv.is_empty()
+        {
             let mut command = CommandBuilder::new(&spec.argv[0]);
             command.args(&spec.argv[1..]);
+            command.cwd(&spec.cwd);
+            command
+        } else if let Some(spec) = spec {
+            // No argv: the user's shell, in the requested directory.
+            let mut command = CommandBuilder::new_default_prog();
+            anyhow::ensure!(
+                !Self::is_current_executable(Path::new(&command.get_shell())),
+                "the user's default shell points to Ratspace; choose a different default shell"
+            );
             command.cwd(&spec.cwd);
             command
         } else {

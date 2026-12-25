@@ -2,7 +2,9 @@
 mod activity;
 mod artifacts;
 mod costs;
+mod desks;
 mod explorer;
+mod fuzzy;
 mod monitor;
 mod picker;
 mod ports;
@@ -40,6 +42,8 @@ pub(crate) enum Builtin {
     Costs,
     /// Choose a component for this pane
     Picker,
+    /// Switch desks, or open one for a project
+    Desks,
 }
 
 impl Builtin {
@@ -68,6 +72,7 @@ impl Builtin {
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
             Self::Picker => picker::run(),
+            Self::Desks => desks::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("No reported activity", activity::rows),
             Self::Ports => monitor::run("No open TCP or UDP sockets", ports::rows),

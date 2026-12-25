@@ -1,6 +1,7 @@
 # Summary
 
 - [Getting started](README.md)
+- [Desks](desks.md)
 - [Components](components.md)
 - [Workspace CLI](api.md)
 - [Comparison](comparison.md)

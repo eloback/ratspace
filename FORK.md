@@ -35,73 +35,85 @@ developed here instead of being proposed upstream right away.
 
 ## Objectives
 
-1. **The whole desktop is organized in spaces.** A space groups tabs, panes and
-   graphical windows. One local desktop space is always there for everyday
-   apps, and you switch between it and project spaces with a fuzzy finder.
-2. **Spaces can live on other machines.** A project space can be bound to a
+1. **The whole desktop is organized in desks.** A desk groups tabs, panes and
+   graphical windows. One local home desk is always there for everyday
+   apps, and you switch between it and project desks with a fuzzy finder.
+2. **Desks can live on other machines.** A project desk can be bound to a
    remote machine. Its terminals run there, and its graphical apps can too, but
-   it feels like a local space.
-3. **Nothing is lost on restart or disconnect.** Spaces, layouts and terminals
+   it feels like a local desk.
+3. **Nothing is lost on restart or disconnect.** Desks, layouts and terminals
    come back after a restart, and remote terminals keep running while you're
    away.
 4. **Agents are first-class.** You're told when an agent is done or blocked, and
-   you can jump to any agent on any space or machine.
+   you can jump to any agent on any desk or machine.
 5. **Reachable from a phone.** A small web app on a private network shows
-   spaces and agents and lets you answer an agent from a phone.
+   desks and agents and lets you answer an agent from a phone.
 6. **Easy to install on NixOS.** The flake provides the package, a session
    entry and a NixOS module.
 
 ## Concepts
 
+The fork calls its grouping a **desk**, since upstream already uses "Space"
+for its canvas view (<kbd>Leader</kbd>+<kbd>Space</kbd>) and "workspace" for
+the whole session in the API.
+
 - **Machine**: the local host, or a remote host reached over SSH. Each machine
   runs a host daemon that owns its terminals.
 - **Project**: a directory on a machine. Projects can be declared in the config
   or discovered.
-- **Space**: a named set of tabs, bound to a project (so to a machine and a
-  working directory) or to no project (the desktop space). **A project can have
-  several spaces**, for example one per feature or experiment. New panes in a
-  space open on its machine, in its working directory.
-- **Tab** and **pane**: as in upstream, but scoped to a space. `Leader+N` and the
-  bar show the active space's tabs only.
+- **Desk**: a named set of tabs, bound to a project (so to a machine and a
+  working directory) or to no project (the home desk). **A project can have
+  several desks**, for example one per feature or experiment. New panes in a
+  desk open on its machine, in its working directory.
+- **Tab** and **pane**: as in upstream, but scoped to a desk. `Leader+N` and the
+  bar show the active desk's tabs only.
 
 ## Scope
 
 Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
-### Spaces
+### Desks
 
-- [ ] Spaces above tabs: each tab belongs to one space, and the active space
-      decides which tabs are numbered, shown in the bar and reachable with
-      `Leader+N`.
-- [ ] A desktop space that always exists, is local and is never archived.
-- [ ] Several spaces per project, each with its own name, tabs and layout.
-- [ ] Graphical windows belong to the space of the pane that started them, so
-      switching spaces switches windows too.
-- [ ] A space switcher component: fuzzy search over open spaces and over
-      projects (opening a project creates a new space for it), with each space's
-      machine and agent state shown.
-- [ ] API: `space.list`, `space.open`, `space.switch`, `space.rename`,
-      `space.close`, plus events when spaces change.
-- [ ] Per-tab and per-space layout defaults in the config, replacing the
+- [x] Desks above tabs: each desk keeps its own tabs, layouts and focus, and
+      the active desk decides which tabs are numbered, shown in the bar and
+      reachable with `Leader+N`.
+- [x] A home desk, local and without a project. It can be closed like any
+      desk and is reopened with `HomeDesk`.
+- [x] Several desks per project, each with its own name, tabs and layout.
+- [x] Graphical windows belong to the desk of the pane that started them, so
+      switching desks switches windows too.
+- [x] A desk switcher component (`desks`): fuzzy search over open desks (most
+      recently used first) and over projects, with each desk's machine and
+      most urgent program status. Opening a project creates a new desk.
+- [x] Desk actions: `NextDesk`, `PreviousDesk`, `LastDesk`, `HomeDesk`.
+- [x] The bar shows the desk's name (and machine) before its tabs.
+- [x] API and CLI: `desk.list`, `desk.get`, `desk.open`, `desk.focus`,
+      `desk.rename`, `desk.close`, `desk.meta`, `desk.projects`,
+      `desk.machines`; desks in snapshots and events; `pane.focus`,
+      `app.focus` and `tab.focus` switch desks when needed.
+- [x] New tabs and splits start in the active pane's directory
+      (`desks.inherit_cwd`), or the desk's.
+- [ ] Per-tab and per-desk layout defaults in the config, replacing the
       `RATSPACE_SCROLLING_TABS` variable and `@N` labels carried from earlier
       patches.
 
 ### Machines
 
-- [ ] Machines in the config (name and SSH destination), plus the local machine.
-- [ ] Panes in a space bound to a remote machine run there, in the space's
-      directory. Splits and new tabs stay on that machine.
+- [x] Machines in the config (name, SSH destination and arguments), plus the
+      local machine. Projects in the config or found under `project_roots`.
+- [x] Panes in a desk bound to a remote machine run there (over `ssh -t` for
+      now), in the desk's directory. Splits and new tabs stay on that machine.
 - [ ] Pane titles and working directories come from the machine the pane runs
       on, not from the local `ssh` process.
 - [ ] Remote machines show as unreachable instead of failing when they are
-      offline. Their spaces reconnect when they come back.
+      offline. Their desks reconnect when they come back.
 
 ### Session restore
 
 - [ ] A host daemon (`ratspace host`) that owns the PTYs of a machine. The
       compositor attaches to the local daemon and, over SSH, to remote ones.
       Terminals survive a compositor restart, a lost connection or logging out.
-- [ ] Spaces, tabs, layouts, floating panes and each pane's directory and
+- [ ] Desks, tabs, layouts, floating panes and each pane's directory and
       command are saved, and restored on the next start.
 - [ ] Graphical apps that were open are started again where it makes sense (a
       per-app rule), since their windows can't survive the compositor.
@@ -110,10 +122,10 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 ### Graphical apps from remote machines
 
-- [ ] Graphical apps started in a remote space run on that machine and show
+- [ ] Graphical apps started in a remote desk run on that machine and show
       locally through [waypipe](https://gitlab.freedesktop.org/mstoeckl/waypipe),
       joining the pane that started them like local apps do.
-- [ ] A per-space choice between running an app remotely or locally.
+- [ ] A per-desk choice between running an app remotely or locally.
 
 ### Agents
 
@@ -122,16 +134,16 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
       through the API, with output heuristics as a fallback.
 - [ ] Status for remote panes too, reported by each machine's host daemon.
 - [ ] Notifications when an agent finishes or needs input, through the desktop
-      notification daemon and a badge in the bar and the space switcher.
+      notification daemon and a badge in the bar and the desk switcher.
       Clicking a notification focuses the pane.
-- [ ] An agents panel: every agent on every space and machine, with fuzzy search
-      and a status filter. Picking one focuses its pane and switches space when
+- [ ] An agents panel: every agent on every desk and machine, with fuzzy search
+      and a status filter. Picking one focuses its pane and switches desk when
       needed.
 - [ ] Agent events in the API (`events.subscribe`), so other tools can react.
 
 ### Web app
 
-- [ ] The host daemon serves a small web app, optimized for phones: spaces,
+- [ ] The host daemon serves a small web app, optimized for phones: desks,
       agents and their status, a terminal view of any pane, and typing into it
       to answer an agent.
 - [ ] Notifications in the web app (web push or an open page).
@@ -142,13 +154,13 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 These are needed by plugins planned later, not by the core features above:
 
-- [ ] Space metadata: arbitrary labels and key-value data on a space, kept with
+- [ ] Desk metadata: arbitrary labels and key-value data on a desk, kept with
       the saved session and exposed in the API, so a plugin can attach tasks or
-      notes to spaces.
-- [ ] Archive and restore spaces: an archived space keeps its layout, metadata
+      notes to desks.
+- [ ] Archive and restore desks: an archived desk keeps its layout, metadata
       and agent sessions, closes its terminals, and can be reopened later with
       its agents resumed.
-- [ ] Lifecycle events (space created, archived, restored, closed) for plugins.
+- [ ] Lifecycle events (desk created, archived, restored, closed) for plugins.
 
 ### Nix
 
@@ -178,28 +190,29 @@ small, general fixes or features that could be proposed upstream as they are.
 | `ReloadConfig` action and `ratspace reload`: re-read key bindings and restart the bar in place | feature, upstream candidate |
 | Fullscreen panes (`ToggleFullscreen` and client fullscreen requests) | feature, upstream candidate |
 | `ratspace screenshot FILE [--region X Y W H]`, since there is no screencopy protocol | feature |
-| Each top-level window opens in a pane of its own; `RATSPACE_WINDOW_SLOT` names the component that holds its place | feature, to be redesigned with spaces |
+| Each top-level window opens in a pane of its own; `RATSPACE_WINDOW_SLOT` names the component that holds its place | feature, to be redesigned with desks |
 | The API also opens root-owned executables, such as Nix store paths | feature |
 | `ratspace-run-*` components start without a pane (pickers that open a pane only once something is picked) | feature, to be redesigned as a proper action |
-| `pane.run` labels ending in `@N` get tab number N | feature, to be replaced by spaces |
+| `pane.run` labels ending in `@N` get tab number N | feature, to be replaced by desks |
 | Tabs listed in `RATSPACE_SCROLLING_TABS` start in the scrolling layout | feature, to be replaced by layout config |
 | `flake.nix` | packaging |
+| Desks, machines and projects ([docs](website/docs/desks.md)) | feature |
 
 ## Non-goals
 
-- Running panes of one space on different machines. A space has one machine;
+- Running panes of one desk on different machines. A desk has one machine;
   SSH by hand from a pane for anything else.
 - Exposing the web app to the public internet.
 - Replacing the terminal emulator or the component SDK.
 
 ## Order of work
 
-1. Spaces and the space switcher (local only).
+1. Desks and the desk switcher.
 2. The host daemon, with local terminals moved into it, then session restore.
 3. Remote machines through the host daemon, then waypipe for graphical apps.
 4. Agent status, notifications and the agents panel.
 5. The web app.
-6. Space metadata, archive and restore.
+6. Desk metadata, archive and restore.
 
 ## Keeping up with upstream
 

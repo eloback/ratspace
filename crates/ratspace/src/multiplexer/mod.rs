@@ -3,6 +3,7 @@
 //! Key bindings use key names such as `F2`, `Enter`, or `t`, prefixed by a configured leader modifier.
 
 mod component;
+mod desk;
 mod layout;
 mod movement;
 mod pane;
@@ -14,6 +15,8 @@ use serde::Deserialize;
 use self::layout::PaneLayout;
 use crate::terminal::status::State as ProgramState;
 
+pub(crate) use desk::DeskInfo;
+pub(crate) use desk::{external as desk_external, from_external as desk_from_external};
 pub(crate) use layout::SplitAxis;
 pub(crate) use movement::PaneMove;
 pub(crate) use pane::Pane;
@@ -98,6 +101,14 @@ pub(crate) enum MultiplexerAction {
     CycleWindows,
     /// Re-read the config: key bindings and the bar command.
     ReloadConfig,
+    /// Select the next desk, in the order they were opened.
+    NextDesk,
+    /// Select the previous desk, in the order they were opened.
+    PreviousDesk,
+    /// Go back to the desk used before this one.
+    LastDesk,
+    /// Select the home desk, opening it again if it was closed.
+    HomeDesk,
 }
 
 impl MultiplexerAction {
@@ -141,6 +152,13 @@ pub(crate) struct Multiplexer {
     tabs: Vec<Tab>,
     /// Tab receiving keyboard input and displayed on the output.
     active_tab: usize,
+    /// The desk whose tabs are in `tabs`.
+    desk: DeskInfo,
+    /// Every other desk, with its tabs set aside.
+    stash: Vec<desk::Stashed>,
+    next_desk: u64,
+    /// Orders desks by when they were last used.
+    clock: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -185,9 +203,6 @@ pub(crate) struct TabInfo<'a> {
     pub index: usize,
     pub id: String,
     pub number: &'a str,
-    pub panes: Vec<PaneId>,
-    pub layout: LayoutMode,
-    pub floating: &'a FxHashSet<PaneId>,
 }
 
 struct Tab {
@@ -208,10 +223,16 @@ impl Multiplexer {
     /// Creates a multiplexer with one pane using the full available area.
     pub(crate) fn new(pane: Pane) -> Self {
         let first_pane = PaneId::first();
+        let mut desk = DeskInfo::home();
+        desk.id = 1;
         Self {
             panes: vec![Some(pane)],
             tabs: vec![Tab::new(first_pane, 1)],
             active_tab: 0,
+            desk,
+            stash: Vec::new(),
+            next_desk: 1,
+            clock: 0,
         }
     }
 
@@ -278,9 +299,6 @@ impl Multiplexer {
             index,
             id: format!("tab-{}", tab.id.0 + 1),
             number: &tab.name,
-            panes: tab.layout.pane_ids(),
-            layout: tab.mode,
-            floating: &tab.floating,
         })
     }
 
@@ -300,6 +318,11 @@ impl Multiplexer {
 
     /// Select a pane in any tab.
     pub(crate) fn select_pane_anywhere(&mut self, pane: PaneId) -> bool {
+        if let Some(desk) = self.desk_for_pane(pane)
+            && desk != self.desk.id
+        {
+            self.switch_desk(desk);
+        }
         let Some(index) = self.tabs.iter().position(|tab| tab.layout.contains(pane)) else {
             return false;
         };
@@ -648,40 +671,18 @@ impl Multiplexer {
     }
 
     /// Removes a pane, whether its shell has exited or is still running.
+    /// The pane can be on any desk.
     pub(crate) fn remove_pane(&mut self, id: PaneId) -> Option<(Pane, Option<PaneId>)> {
-        let tab_index = self.tabs.iter().position(|tab| tab.layout.contains(id));
-        let tab_index = tab_index?;
-        if !self.tabs[tab_index].layout.remove(id) {
-            return None;
+        if !self.tabs.iter().any(|tab| tab.layout.contains(id)) {
+            return self.remove_stashed_pane(id);
         }
-        if let Some(layout) = &mut self.tabs[tab_index].resized_layout {
-            layout.remove(id);
-        }
-        self.tabs[tab_index].floating.remove(&id);
-        self.tabs[tab_index].floating_positions.remove(&id);
-        self.tabs[tab_index].floating_sizes.remove(&id);
-        let was_active = tab_index == self.active_tab;
-        let remaining = self.tabs[tab_index].layout.pane_ids();
-        let replacement = self
-            .pane(id)
-            .and_then(Pane::source)
-            .filter(|source| remaining.contains(source))
-            .or_else(|| remaining.first().copied());
-        if self.tabs[tab_index].active_pane == id
-            && let Some(replacement) = replacement
-        {
-            self.tabs[tab_index].active_pane = replacement;
-        }
-        if replacement.is_none() && self.tabs.len() > 1 {
-            self.tabs.remove(tab_index);
-            if tab_index < self.active_tab {
-                self.active_tab -= 1;
-            } else if self.active_tab >= self.tabs.len() {
-                self.active_tab = self.tabs.len() - 1;
-            }
-        }
+        let was_active = self.tab_for_pane(id) == Some(self.active_tab);
+        let source = self.pane(id).and_then(Pane::source);
+        let replacement = desk::remove_from_tabs(&mut self.tabs, &mut self.active_tab, id, source)?;
+        // The desk's last pane: carry on in the most recently used desk.
+        let left = replacement.is_none() && self.leave_empty_desk();
         let replacement = replacement.or_else(|| {
-            (was_active && !self.active_tab().layout.pane_ids().is_empty())
+            ((was_active || left) && !self.active_tab().layout.pane_ids().is_empty())
                 .then(|| self.active_pane_id())
         });
         let pane = self.panes.get_mut(id.0)?.take()?;

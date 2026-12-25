@@ -95,6 +95,10 @@ mod tests {
             panes: Vec::new(),
             tabs: vec![tab],
             active_tab: 0,
+            desk: crate::multiplexer::DeskInfo::home(),
+            stash: Vec::new(),
+            next_desk: 1,
+            clock: 0,
         }
     }
 

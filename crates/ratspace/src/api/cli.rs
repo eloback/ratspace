@@ -86,6 +86,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ComponentCommand,
     },
+    /// List, open, switch and close desks.
+    Desk {
+        #[command(subcommand)]
+        command: DeskCommand,
+    },
     /// List, inspect or focus tabs.
     Tab {
         #[command(subcommand)]
@@ -153,6 +158,50 @@ pub(crate) enum EntityCommand {
     Inspect { id: Option<String> },
     /// Focus an item by ID.
     Focus { id: String },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum DeskCommand {
+    /// List desks.
+    List,
+    /// Inspect a desk by ID or name, the active one by default.
+    Inspect { id: Option<String> },
+    /// Switch to a desk by ID or name.
+    Focus { id: String },
+    /// Open a desk and switch to it.
+    Open {
+        /// Open it for a project from the config or the project roots.
+        #[arg(long)]
+        project: Option<String>,
+        /// Run its terminals on this machine.
+        #[arg(long)]
+        machine: Option<String>,
+        /// Directory its terminals start in.
+        #[arg(long)]
+        cwd: Option<String>,
+        /// Desk name; defaults to the project, machine or directory.
+        #[arg(long)]
+        name: Option<String>,
+        /// Open (or switch to) the home desk.
+        #[arg(long, conflicts_with_all = ["project", "machine", "cwd"])]
+        home: bool,
+    },
+    /// Rename a desk.
+    Rename { id: String, name: String },
+    /// Close every pane of a desk.
+    Close { id: String },
+    /// Set (key=JSON or key=text) or unset (key) plugin metadata.
+    Meta {
+        id: String,
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+        #[arg(long = "unset", value_name = "KEY")]
+        unset: Vec<String>,
+    },
+    /// List projects that desks can be opened for.
+    Projects,
+    /// List the machines desks can run on.
+    Machines,
 }
 
 #[derive(Subcommand)]
@@ -284,6 +333,48 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             params["text"] = json!(true);
             ("component.get".into(), Some(id))
         }
+        Command::Desk { command } => match command {
+            DeskCommand::List => ("desk.list".into(), None),
+            DeskCommand::Inspect { id } => ("desk.get".into(), id),
+            DeskCommand::Focus { id } => ("desk.focus".into(), Some(id)),
+            DeskCommand::Open {
+                project,
+                machine,
+                cwd,
+                name,
+                home,
+            } => {
+                let cwd = match cwd {
+                    // A local directory may be relative to where the CLI runs.
+                    Some(dir) if machine.is_none() && !dir.starts_with('~') => Some(
+                        std::path::absolute(&dir)?
+                            .to_str()
+                            .context("directory must be UTF-8")?
+                            .to_owned(),
+                    ),
+                    other => other,
+                };
+                params = json!({"project": project, "machine": machine, "cwd": cwd, "name": name, "home": home});
+                ("desk.open".into(), None)
+            }
+            DeskCommand::Rename { id, name } => {
+                params["name"] = json!(name);
+                ("desk.rename".into(), Some(id))
+            }
+            DeskCommand::Close { id } => ("desk.close".into(), Some(id)),
+            DeskCommand::Meta { id, set, unset } => {
+                let mut values = serde_json::Map::new();
+                for pair in set {
+                    let (key, value) = pair.split_once('=').context("use --set KEY=VALUE")?;
+                    let value = serde_json::from_str(value).unwrap_or_else(|_| json!(value));
+                    values.insert(key.to_owned(), value);
+                }
+                params = json!({"set": values, "unset": unset});
+                ("desk.meta".into(), Some(id))
+            }
+            DeskCommand::Projects => ("desk.projects".into(), None),
+            DeskCommand::Machines => ("desk.machines".into(), None),
+        },
         Command::Tab { command } => command.request("tab", None),
         Command::Pane { command } => command.request("pane", pane_context),
         Command::App { command } => command.request("app", None),
@@ -425,6 +516,42 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                     item["pane"].as_str().unwrap_or(""),
                     item["label"].as_str().unwrap_or(""),
                     item["detail"].as_str().unwrap_or("")
+                )?;
+                continue;
+            }
+            if method == "desk.list" {
+                let mut detail = Vec::new();
+                if let Some(machine) = item["machine"].as_str() {
+                    detail.push(format!("@{machine}"));
+                }
+                if let Some(project) = item["project"].as_str() {
+                    detail.push(project.to_owned());
+                }
+                if let Some(status) = item["status"].as_str() {
+                    detail.push(status.to_owned());
+                }
+                writeln!(
+                    output,
+                    "{} {} {}  {}",
+                    if item["active"] == true { "*" } else { " " },
+                    item["id"].as_str().unwrap_or("?"),
+                    item["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .replace(char::is_control, ""),
+                    detail.join("  ").replace(char::is_control, "")
+                )?;
+                continue;
+            }
+            if matches!(method.as_str(), "desk.projects" | "desk.machines") {
+                let where_ = item["path"].as_str().or_else(|| item["ssh"].as_str());
+                let machine = item["machine"].as_str().map(|m| format!("  @{m}"));
+                writeln!(
+                    output,
+                    "{}  {}{}",
+                    item["name"].as_str().unwrap_or(""),
+                    where_.unwrap_or(""),
+                    machine.unwrap_or_default()
                 )?;
                 continue;
             }

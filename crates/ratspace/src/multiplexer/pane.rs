@@ -63,10 +63,9 @@ impl Pane {
         Ok(Self {
             font_scale: 1.0,
             title: match spec {
-                Some(spec) => spec
-                    .label
-                    .clone()
-                    .unwrap_or_else(|| title::shell(Some(&spec.argv[0]), &spec.cwd)),
+                Some(spec) => spec.label.clone().unwrap_or_else(|| {
+                    title::shell(spec.argv.first().map(String::as_str), &spec.cwd)
+                }),
                 None => std::env::current_dir()
                     .map(|cwd| title::shell(None, &cwd))
                     .unwrap_or_default(),
@@ -74,7 +73,7 @@ impl Pane {
             label: spec.and_then(|s| s.label.clone()),
             sources: vec![],
             output: serde_json::Value::Null,
-            command: spec.map(|s| s.argv[0].clone()),
+            command: spec.and_then(|s| s.argv.first().cloned()),
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
                 pty: PtySession::new(

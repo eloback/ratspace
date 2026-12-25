@@ -22,6 +22,22 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
+[desks]
+inherit_cwd = true # new tabs and splits start in the active pane's directory
+project_roots = [] # e.g. ["~/src"]: Git checkouts in these are projects
+
+# Machines that desks can run on, over SSH:
+# [[machines]]
+# name = "server"
+# ssh = "me@server.example" # defaults to the name
+# ssh_args = ["-p", "2222"]
+
+# Projects the desk switcher offers (on top of project_roots):
+# [[projects]]
+# name = "website"
+# path = "~/src/website"
+# machine = "server" # omit for this machine
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },
@@ -34,6 +50,11 @@ keys = [
   { key = "Shift", action = "ShowBar" },
   { key = "n", action = "NewPane" },
   { key = "c", action = "ToggleComponent", component = "picker" },
+  { key = "d", action = "ToggleComponent", component = "desks" },
+  { key = "Tab", action = "LastDesk" },
+  { key = ".", action = "NextDesk" },
+  { key = ",", action = "PreviousDesk" },
+  { key = "`", action = "HomeDesk" },
   { key = "e", action = "ToggleComponent", component = "explorer" },
   { key = "a", action = "ToggleComponent", component = "activity" },
   { key = "p", action = "ToggleComponent", component = "ports" },

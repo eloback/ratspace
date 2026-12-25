@@ -17,6 +17,7 @@ use std::time::Instant;
 
 mod component;
 mod control;
+mod desks;
 mod events;
 mod links;
 mod snapshot;
@@ -133,6 +134,9 @@ impl State {
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
+                | "desk.open"
+                | "desk.focus"
+                | "desk.close"
         ) && (self.layer_focus.is_some()
             || self.pane_mode.is_some()
             || self.resize_drag.is_some()
@@ -163,7 +167,9 @@ impl State {
                     None | Some(Value::Null) => None,
                     Some(region) => {
                         let [x, y, w, h] = serde_json::from_value::<[i32; 4]>(region.clone())
-                            .map_err(|_| RpcError::invalid("region must be [x, y, width, height]"))?;
+                            .map_err(|_| {
+                                RpcError::invalid("region must be [x, y, width, height]")
+                            })?;
                         Some(smithay::utils::Rectangle::new((x, y).into(), (w, h).into()))
                     }
                 };
@@ -211,7 +217,16 @@ impl State {
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
                 {"method":"app.focus", "description":"Focus a graphical app"},
-                {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
+                {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"},
+                {"method":"desk.list", "description":"List desks"},
+                {"method":"desk.get", "description":"Inspect a desk, the active one by default"},
+                {"method":"desk.open", "description":"Open a desk for a project, machine or directory"},
+                {"method":"desk.focus", "description":"Switch to a desk"},
+                {"method":"desk.rename", "description":"Rename a desk"},
+                {"method":"desk.close", "description":"Close every pane of a desk"},
+                {"method":"desk.meta", "description":"Set or unset plugin metadata on a desk"},
+                {"method":"desk.projects", "description":"List projects that desks can be opened for"},
+                {"method":"desk.machines", "description":"List the machines desks can run on"}
             ])),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {
@@ -253,6 +268,17 @@ impl State {
                     .multiplexer
                     .as_ref()
                     .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+                let other_desk = mux
+                    .all_tabs()
+                    .find(|tab| tab.id == target && tab.desk != mux.active_desk().id)
+                    .map(|tab| tab.desk);
+                if let Some(desk) = other_desk {
+                    self.switch_desk(desk)?;
+                }
+                let mux = self
+                    .multiplexer
+                    .as_ref()
+                    .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
                 let index = mux
                     .tab_info()
                     .find_map(|tab| (tab.id == target || tab.number == target).then_some(tab.index))
@@ -278,6 +304,7 @@ impl State {
             | "component.publish"
             | "component.snapshot" => self.api_links(request),
             "component.open" => self.api_open_component(request),
+            method if method.starts_with("desk.") => self.api_desks(request),
             "cost.list" => Ok(self.api.costs.list(request.selector()?)),
             "cost.report" => {
                 let id = PaneId::from_external(request.numeric_id("pane")?)
@@ -387,6 +414,21 @@ impl State {
         pane: PaneId,
         surface: Option<WlSurface>,
     ) -> Result<(), RpcError> {
+        if let Some(desk) = self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.desk_for_pane(pane))
+            .filter(|desk| {
+                self.multiplexer
+                    .as_ref()
+                    .is_some_and(|m| m.active_desk().id != *desk)
+            })
+        {
+            if self.closing_panes.contains(&pane) {
+                return Err(RpcError::new(-32000, "pane is closing"));
+            }
+            self.switch_desk(desk)?;
+        }
         let tab = self
             .multiplexer
             .as_ref()

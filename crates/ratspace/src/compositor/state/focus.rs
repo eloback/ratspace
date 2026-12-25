@@ -651,6 +651,16 @@ impl State {
                     self.stop_with_error(error.context("switch multiplexer tab"));
                 }
             }
+            Some(
+                action @ (MultiplexerAction::NextDesk
+                | MultiplexerAction::PreviousDesk
+                | MultiplexerAction::LastDesk
+                | MultiplexerAction::HomeDesk),
+            ) => {
+                if let Err(error) = self.desk_action(action) {
+                    self.stop_with_error(error.context("switch desk"));
+                }
+            }
             Some(MultiplexerAction::CycleLayout) => {
                 if let Err(error) = self.cycle_layout() {
                     self.stop_with_error(error.context("change pane layout"));
@@ -772,7 +782,11 @@ impl State {
         let window = self
             .desktop
             .elements()
-            .find(|window| window.toplevel().is_some_and(|t| t.wl_surface() == &surface))
+            .find(|window| {
+                window
+                    .toplevel()
+                    .is_some_and(|t| t.wl_surface() == &surface)
+            })
             .cloned();
         if let Some(window) = window {
             self.terminal_visible_panes.remove(&pane);

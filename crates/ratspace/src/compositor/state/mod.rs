@@ -45,7 +45,9 @@ mod api;
 mod bar;
 mod clipboard;
 mod close;
+mod desks;
 mod focus;
+mod fullscreen;
 mod handlers;
 mod host_keyboard;
 mod layer_shell;
@@ -55,13 +57,12 @@ mod pane_mode;
 mod panes;
 mod pointer;
 mod pointer_lock;
-mod virtual_keyboard;
-mod window_panes;
-mod fullscreen;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
 mod touchpad;
+mod virtual_keyboard;
+mod window_panes;
 mod windows;
 mod xdg_shell;
 
@@ -134,7 +135,10 @@ pub(crate) struct State {
     /// own; applied once placed (a game would otherwise fullscreen Steam).
     fullscreen_after_placement: Vec<WlSurface>,
     /// A screenshot to take on the next frame: the file, and the region.
-    pub(crate) screenshot: Option<(std::path::PathBuf, Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>>)>,
+    pub(crate) screenshot: Option<(
+        std::path::PathBuf,
+        Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>>,
+    )>,
     api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
@@ -207,6 +211,7 @@ pub(crate) struct State {
     pub(super) pane_style: PaneStyle,
     /// Environment variables passed to every shell pane.
     environment: HashMap<String, String>,
+    desks: desks::DeskSettings,
     /// Multiplexer receiving PTY output and keyboard input.
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
@@ -454,6 +459,7 @@ impl State {
             status_ready_at: None,
             pane_style,
             environment: config.env.clone(),
+            desks: desks::DeskSettings::from_config(config),
             multiplexer: None,
             terminal_renderer: None,
             space: space::Space::default(),
@@ -941,6 +947,7 @@ impl State {
         self.space_bindings = space_bindings;
         self.resize_bindings = resize_bindings;
         self.move_bindings = move_bindings;
+        self.desks = desks::DeskSettings::from_config(&config);
 
         self.status_generation = self.status_generation.wrapping_add(1);
         // Dropping the old provider kills its command.
