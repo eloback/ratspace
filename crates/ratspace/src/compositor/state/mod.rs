@@ -55,6 +55,7 @@ mod pane_mode;
 mod panes;
 mod pointer;
 mod pointer_lock;
+mod window_panes;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
@@ -120,6 +121,10 @@ pub(crate) struct State {
     desktop: Space<Window>,
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
+    /// New windows waiting for their first commit, when their parent is known.
+    pending_window_panes: Vec<WlSurface>,
+    /// Panes opened for an extra window: (window pane, the pane it split from).
+    window_slots: Vec<(PaneId, PaneId)>,
     api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
@@ -383,6 +388,8 @@ impl State {
             _cursor_shape_state: cursor_shape_state,
             desktop: Space::default(),
             window_panes: Vec::new(),
+            pending_window_panes: Vec::new(),
+            window_slots: Vec::new(),
             api: api::WorkspaceApi::default(),
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),

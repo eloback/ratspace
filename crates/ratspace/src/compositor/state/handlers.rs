@@ -86,6 +86,7 @@ impl CompositorHandler for State {
                 window.on_commit();
             }
         }
+        self.place_new_window(surface);
         let pane_size = if self.space.visible {
             self.space_app_bounds(surface).map(|(_, size)| size)
         } else {
@@ -245,6 +246,7 @@ impl XdgShellHandler for State {
             );
             self.terminal_visible_panes.remove(&pane_id);
             self.window_panes.push((wl_surface.clone(), pane_id));
+            self.pending_window_panes.push(wl_surface.clone());
             if self.space.visible {
                 self.space_register_app(wl_surface.clone(), pane_id);
             }
@@ -325,6 +327,7 @@ impl XdgShellHandler for State {
             .forget(&super::space::Target::App(wl_surface.clone()));
         self.window_panes
             .retain(|(window_surface, _)| window_surface != wl_surface);
+        self.pending_window_panes.retain(|s| s != wl_surface);
         let window = self
             .desktop
             .elements()
@@ -341,6 +344,19 @@ impl XdgShellHandler for State {
             self.set_app_focus(None);
         }
         self.desktop.refresh();
+        if let Some(pane) = pane
+            && !self.window_panes.iter().any(|(_, id)| *id == pane)
+            && self.window_pane_emptied(pane)
+        {
+            if was_app_focus && !self.space.visible {
+                self.set_app_focus(self.focused_window_for_active_pane());
+            }
+            if let Err(error) = self.redraw_terminal() {
+                self.stop_with_error(error.context("close window pane"));
+            }
+            self.request_redraw();
+            return;
+        }
         if let Some(pane) = pane
             && self.closing_panes.contains(&pane)
             && !self.window_panes.iter().any(|(_, id)| *id == pane)
