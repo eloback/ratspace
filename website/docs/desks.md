@@ -82,7 +82,8 @@ machine = "server"          # omit for this machine
 
 Terminals in a desk on another machine run in that machine's host daemon
 (`ratspace host`, see [sessions](sessions.md)), reached over
-`ssh <destination> ratspace host bridge`. They keep running there while the
+`ssh <destination> ratspace host bridge`, one connection per machine, closed
+30 s after its last terminal here. They keep running there while the
 connection is down: the pane says so, reconnects with backoff and is repainted
 when the machine answers again. Their titles show the directory and program on
 that machine, and new tabs and splits start in the active pane's directory

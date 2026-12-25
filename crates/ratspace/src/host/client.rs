@@ -75,7 +75,13 @@ pub(crate) struct Connection {
     abandoned: Mutex<HashMap<u64, bool>>,
     /// The ssh process of a remote connection.
     child: Mutex<Option<Child>>,
+    /// When it was last handed out, so an idle one isn't closed under a
+    /// terminal about to open on it.
+    used: Mutex<Instant>,
 }
+
+/// How long a connection to another machine stays open with no terminal.
+const IDLE: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Registry {
@@ -101,11 +107,13 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
 pub(crate) fn connection(machine: Option<&MachineConfig>) -> Result<Arc<Connection>> {
     let key = machine.map(|m| m.name.clone());
     let live = |key: &Option<String>| {
-        registry()
+        let connection = registry()
             .connections
             .get(key)
             .filter(|c| c.alive.load(Ordering::Acquire))
-            .cloned()
+            .cloned()?;
+        *connection.used.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
+        Some(connection)
     };
     if let Some(connection) = live(&key) {
         return Ok(connection);
@@ -220,6 +228,81 @@ fn connect_remote(machine: &MachineConfig) -> Result<Arc<Connection>> {
             Err(error)
         }
     }
+}
+
+/// Closes a connection to another machine once it has had no terminal for
+/// `IDLE`: the bridge there ends with its ssh. Opening a terminal there
+/// again connects again.
+fn close_when_idle(connection: &Arc<Connection>) {
+    let weak = Arc::downgrade(connection);
+    thread::spawn(move || {
+        thread::sleep(IDLE);
+        let Some(connection) = weak.upgrade() else {
+            return;
+        };
+        let idle = || {
+            connection
+                .sinks
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_empty()
+                && connection
+                    .replies
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .is_empty()
+                && connection
+                    .used
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .elapsed()
+                    >= IDLE
+        };
+        {
+            // Out of the registry first: nothing hands it out any more.
+            let mut registry = registry();
+            let Some(key) = registry
+                .connections
+                .iter()
+                .find(|(_, c)| Arc::ptr_eq(c, &connection))
+                .map(|(key, _)| key.clone())
+            else {
+                return;
+            };
+            if !idle() {
+                return;
+            }
+            registry.connections.remove(&key);
+        }
+        connection.alive.store(false, Ordering::Release);
+        // What was queued (the last Detach or Kill) goes first, then ssh's
+        // input closes and it ends on its own.
+        let (tx, rx) = mpsc::channel();
+        if connection.frames.send(Out::Close(tx)).is_ok() {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+        }
+        // Out of the lock: the compositor checks it when panes close.
+        let child = connection
+            .child
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        if let Some(mut child) = child {
+            loop {
+                match child.try_wait() {
+                    Ok(None) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(50))
+                    }
+                    Ok(Some(_)) => break,
+                    _ => {
+                        reap(Some(child));
+                        break;
+                    }
+                }
+            }
+        }
+    });
 }
 
 /// Stops tracking a remote connection's ssh, reaping it.
@@ -418,6 +501,7 @@ impl Connection {
             instance,
             abandoned: Mutex::default(),
             child: Mutex::new(child),
+            used: Mutex::new(Instant::now()),
         });
         thread::Builder::new()
             .name("ratspace-host-send".into())
@@ -653,7 +737,15 @@ impl Live {
         } else {
             Message::Detach { term }
         }));
-        self.connection.sinks.lock().unwrap().remove(&term);
+        let none_left = {
+            let mut sinks = self.connection.sinks.lock().unwrap();
+            sinks.remove(&term);
+            sinks.is_empty()
+        };
+        let remote = self.connection.child.lock().unwrap().is_some();
+        if none_left && remote {
+            close_when_idle(&self.connection);
+        }
     }
 }
 
