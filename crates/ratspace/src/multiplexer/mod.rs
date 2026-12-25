@@ -756,7 +756,15 @@ impl Tab {
             resized_layout: None,
             scrolling_width: 2.0 / 3.0,
             active_pane: id,
-            mode: LayoutMode::Bsp,
+            // Tab numbers listed in RATSPACE_SCROLLING_TABS start scrolling.
+            mode: if std::env::var("RATSPACE_SCROLLING_TABS").is_ok_and(|tabs| {
+                tabs.split([',', ' '])
+                    .any(|n| n.trim().parse::<usize>().ok() == Some(number))
+            }) {
+                LayoutMode::Scrolling
+            } else {
+                LayoutMode::Bsp
+            },
             floating: FxHashSet::default(),
             floating_positions: FxHashMap::default(),
             floating_sizes: FxHashMap::default(),
