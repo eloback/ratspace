@@ -139,7 +139,10 @@ impl State {
                     .map_while(Result::ok)
                     .any(|line| line.trim() == "focus")
             });
-            if let Some(mut child) = child.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            // Not under the lock: the compositor takes it for the pane's
+            // next notification.
+            let taken = child.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(mut child) = taken {
                 let _ = child.wait();
             }
             if picked

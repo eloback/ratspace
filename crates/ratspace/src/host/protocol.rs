@@ -24,6 +24,10 @@ pub(crate) enum Message {
         version: u32,
         #[serde(default = "yes")]
         keep: bool,
+        /// Which compositor session this is, kept across its restarts: it
+        /// may hang up terminals it created that nobody shows.
+        #[serde(default)]
+        origin: Option<String>,
     },
     /// The daemon's answer to Hello.
     Welcome {
@@ -132,6 +136,9 @@ pub(crate) struct TermSummary {
     pub term: u64,
     pub pid: Option<u32>,
     pub attached: bool,
+    /// Created by a client with the asking client's origin.
+    #[serde(default)]
+    pub mine: bool,
     pub exited: bool,
     pub cwd: Option<String>,
     pub command: Option<String>,
@@ -219,6 +226,7 @@ mod tests {
             Frame::Message(Message::Hello {
                 version: VERSION,
                 keep: true,
+                origin: Some("a".into()),
             }),
             Frame::Output(7, b"\x1b[1mhi".to_vec()),
             Frame::Input(u64::MAX, Vec::new()),

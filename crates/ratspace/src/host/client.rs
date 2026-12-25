@@ -7,7 +7,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError},
     },
     thread,
@@ -246,6 +246,20 @@ pub(crate) fn shutdown() {
     for rx in done {
         let _ = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     }
+    // Give ssh until the deadline to pass the last messages on; it is
+    // killed only after that.
+    for connection in &connections {
+        let mut child = connection.child.lock().unwrap_or_else(|p| p.into_inner());
+        while let Some(running) = child.as_mut() {
+            match running.try_wait() {
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(Some(_)) => {
+                    child.take();
+                }
+                _ => break,
+            }
+        }
+    }
 }
 
 /// Asks this machine's daemon to have the compositor showing `term` launch
@@ -259,6 +273,7 @@ pub(crate) fn request_launch(term: u64, argv: Vec<String>, cwd: String) -> Resul
     let hello = Message::Hello {
         version: VERSION,
         keep: true,
+        origin: None,
     };
     write_frame(&mut writer, &Frame::Message(hello))?;
     match read_frame(&mut reader)? {
@@ -282,7 +297,40 @@ pub(crate) fn request_launch(term: u64, argv: Vec<String>, cwd: String) -> Resul
     }
 }
 
-/// Hangs up the local daemon's detached terminals.
+/// This compositor session's origin: a random ID kept in the state
+/// directory, so a restarted Ratspace may hang up terminals of its last run.
+fn origin() -> Option<String> {
+    static ORIGIN: OnceLock<Option<String>> = OnceLock::new();
+    ORIGIN
+        .get_or_init(|| {
+            use std::{io::Read, os::unix::fs::OpenOptionsExt};
+            let path = dirs::state_dir()?.join("ratspace").join("origin");
+            if let Ok(origin) = std::fs::read_to_string(&path)
+                && origin.trim().len() >= 16
+            {
+                return Some(origin.trim().to_owned());
+            }
+            let mut bytes = [0u8; 16];
+            std::fs::File::open("/dev/urandom")
+                .and_then(|mut random| random.read_exact(&mut bytes))
+                .ok()?;
+            let origin: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            std::fs::create_dir_all(path.parent()?).ok()?;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&path)
+                .ok()?;
+            std::io::Write::write_all(&mut file, origin.as_bytes()).ok()?;
+            Some(origin)
+        })
+        .clone()
+}
+
+/// Hangs up the local daemon's detached terminals this compositor session
+/// created.
 pub(crate) fn kill_detached_local() {
     let Ok(connection) = connection(None) else {
         return;
@@ -290,7 +338,7 @@ pub(crate) fn kill_detached_local() {
     let Ok(terms) = connection.list() else {
         return;
     };
-    for term in terms.iter().filter(|t| !t.attached) {
+    for term in terms.iter().filter(|t| !t.attached && t.mine) {
         eprintln!(
             "ratspace: hanging up terminal {} that no pane shows",
             term.term
@@ -320,6 +368,7 @@ impl Connection {
             &Frame::Message(Message::Hello {
                 version: VERSION,
                 keep,
+                origin: origin(),
             }),
         )?;
         // A pipe has no read timeout: wait for the answer on a thread.
@@ -377,8 +426,10 @@ impl Connection {
                         }
                         Out::Close(done) => {
                             let _ = writer.flush();
+                            // Closes ssh's input: it sends what it has, and ends.
+                            drop(writer);
                             let _ = done.send(());
-                            break;
+                            return;
                         }
                     }
                 }
@@ -420,11 +471,16 @@ impl Connection {
             Frame::Output(term, bytes) => {
                 // Wait for a busy pane without holding the table.
                 let events = sinks().get(&term).map(|sink| sink.events.clone());
-                if let Some(events) = events {
-                    let _ = events.send(Event::Data(bytes));
-                } else {
+                let unread = match events {
+                    Some(events) => events.send(Event::Data(bytes)).err().map(|e| match e.0 {
+                        Event::Data(bytes) => bytes.len(),
+                        _ => 0,
+                    }),
+                    None => Some(bytes.len()),
+                };
+                if let Some(bytes) = unread {
                     // Nobody reads it: don't hold the terminal up.
-                    let bytes = bytes.len() as u64;
+                    let bytes = bytes as u64;
                     self.send(Frame::Message(Message::Ack { term, bytes }));
                 }
             }
@@ -514,11 +570,11 @@ impl Connection {
             Err(RecvTimeoutError::Timeout) => {
                 if self.replies.lock().unwrap().remove(&req).is_some() {
                     self.abandoned.lock().unwrap().insert(req, creates);
-                } else if let Ok(message) = rx.try_recv() {
-                    // The answer came just now.
-                    return Ok(message);
+                    bail!("the host daemon didn't answer")
                 }
-                bail!("the host daemon didn't answer")
+                // The answer is being handed over right now: it is sent, or
+                // its sender dropped, at once.
+                rx.recv().map_err(|_| anyhow!("the host daemon went away"))
             }
             Err(RecvTimeoutError::Disconnected) => bail!("the host daemon went away"),
         }
@@ -638,7 +694,9 @@ pub(crate) struct HostedPty {
     /// reported so the caller can start the terminal another way.
     retry: bool,
     /// Set once the pane lets go, for an attempt still connecting.
-    cancel: Arc<AtomicU8>,
+    /// Held while a connection attempt hands its terminal over, so a pane
+    /// letting go meanwhile either gets it or has the attempt release it.
+    cancel: Arc<Mutex<u8>>,
     /// The next output is a repaint, and whether the last one was.
     repainting: bool,
     replayed: bool,
@@ -907,7 +965,10 @@ impl HostedPty {
                             self.link = Link::Live(live);
                             return HostedPoll::Empty;
                         }
-                        Ok(Err(error)) if gone(&error) && self.create.is_none() => {
+                        // Gone after it was attached here: it exited meanwhile.
+                        Ok(Err(error))
+                            if gone(&error) && (self.create.is_none() || self.attached) =>
+                        {
                             self.link = Link::Closed;
                             return HostedPoll::Closed;
                         }
@@ -954,8 +1015,16 @@ impl HostedPty {
                             size,
                         );
                         // The pane let go meanwhile: don't leave the terminal behind.
-                        if let Err(mpsc::SendError(Ok(live))) = tx.send(result) {
-                            live.release(cancel.load(Ordering::Acquire) == HANG_UP);
+                        let cancel = cancel.lock().unwrap_or_else(|p| p.into_inner());
+                        let unclaimed = match *cancel {
+                            KEEP_GOING => match tx.send(result) {
+                                Err(mpsc::SendError(Ok(live))) => Some(live),
+                                _ => None,
+                            },
+                            _ => result.ok(),
+                        };
+                        if let Some(live) = unclaimed {
+                            live.release(*cancel == HANG_UP);
                         }
                     });
                     *attempt = Some(rx);
@@ -972,11 +1041,30 @@ impl HostedPty {
     /// Hangs up the terminal's program. It stays attached, so the daemon
     /// forgets it once it exits.
     pub(crate) fn kill(mut self) {
-        self.cancel.store(HANG_UP, Ordering::Release);
-        if let Link::Live(live) = &self.link {
-            live.release(true);
-        }
+        self.let_go(true);
         self.link = Link::Closed;
+    }
+
+    /// Detaches from the terminal, or hangs it up, including one a
+    /// connection attempt is handing over right now.
+    fn let_go(&mut self, kill: bool) {
+        let mut cancel = self.cancel.lock().unwrap_or_else(|p| p.into_inner());
+        if *cancel == KEEP_GOING || kill {
+            *cancel = if kill { HANG_UP } else { LET_GO };
+        }
+        let kill = *cancel == HANG_UP;
+        match &self.link {
+            Link::Live(live) => live.release(kill),
+            Link::Waiting {
+                attempt: Some(attempt),
+                ..
+            } => {
+                if let Ok(Ok(live)) = attempt.try_recv() {
+                    live.release(kill);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1021,15 +1109,6 @@ impl Drop for HostedPty {
     /// A pane dropped without being closed leaves its program running, for
     /// a restored session; without session restore, it hangs up.
     fn drop(&mut self) {
-        let kill = !super::keep();
-        let _ = self.cancel.compare_exchange(
-            KEEP_GOING,
-            if kill { HANG_UP } else { LET_GO },
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-        if let Link::Live(live) = &self.link {
-            live.release(kill);
-        }
+        self.let_go(!super::keep());
     }
 }

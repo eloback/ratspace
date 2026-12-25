@@ -168,19 +168,16 @@ pub(crate) fn run(agent: Agent, args: &[String]) {
     };
     let report = update.report.filter(|report| report.validate().is_ok());
     let api = std::env::var_os("RATSPACE_SOCKET").zip(std::env::var("RATSPACE_PANE").ok());
-    // Only in Ratspace, here or on another machine.
-    if api.is_none() && std::env::var_os("RATSPACE_REMOTE").is_none() {
-        return;
-    }
     // Through the terminal: the status stays in order with the program's
     // output (a prompt mark clears it), and passes through the host daemon
-    // on other machines.
-    if let Some(report) = &report {
-        let _ = std::fs::OpenOptions::new()
+    // and plain ssh sessions on other machines. Other terminals ignore it.
+    let told = report.as_ref().is_some_and(|report| {
+        std::fs::OpenOptions::new()
             .write(true)
             .open("/dev/tty")
-            .and_then(|mut tty| tty.write_all(&report.to_osc()));
-    }
+            .and_then(|mut tty| tty.write_all(&report.to_osc()))
+            .is_ok()
+    });
     let Some((socket, pane)) = api else {
         return;
     };
@@ -191,9 +188,9 @@ pub(crate) fn run(agent: Agent, args: &[String]) {
             eprintln!("ratspace hook: {method}: {error}");
         }
     };
-    // And through the API, in case the terminal didn't pass it on (tmux,
-    // say); the same report twice changes nothing.
-    if let Some(report) = report {
+    // And through the API when the terminal didn't pass it on (tmux drops
+    // it). Not otherwise: it could land after a later prompt cleared it.
+    if let Some(report) = report.filter(|_| !told || std::env::var_os("TMUX").is_some()) {
         call("pane.status", json!({"id": pane, "status": report}));
     }
     if let Some(argv) = update.restore {

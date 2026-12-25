@@ -42,6 +42,8 @@ struct Term {
     pid: Option<u32>,
     terminal: Terminal,
     owner: Option<u64>,
+    /// The origin of the client that created it.
+    origin: Option<String>,
     credit: Arc<Credit>,
     info: (Option<u32>, Option<String>, Option<String>),
 }
@@ -108,6 +110,7 @@ struct Client {
     stream: UnixStream,
     /// Whether its terminals outlive it.
     keep: bool,
+    origin: Option<String>,
 }
 
 #[derive(Default)]
@@ -304,6 +307,7 @@ fn serve_client(shared: &Shared, stream: UnixStream) -> Result<()> {
                 frames,
                 stream: control,
                 keep: true,
+                origin: None,
             },
         );
         id
@@ -340,9 +344,10 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
         }
         Frame::Output(..) => anyhow::bail!("clients don't send output"),
         Frame::Message(message) => match message {
-            Message::Hello { keep, .. } => {
+            Message::Hello { keep, origin, .. } => {
                 if let Some(target) = daemon.clients.get_mut(&client) {
                     target.keep = keep;
+                    target.origin = origin.filter(|origin| !origin.is_empty());
                 }
                 let host = hostname();
                 let instance = Some(daemon.instance.clone());
@@ -401,12 +406,13 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                 }
             }
             Message::Kill { term } => {
-                // Its own terminal, or one nobody shows.
-                if daemon
-                    .terms
-                    .get(&term)
-                    .is_some_and(|t| t.owner.is_none_or(|owner| owner == client))
-                    && let Some(term) = daemon.terms.remove(&term)
+                // Its own terminal, or one nobody shows that a client of
+                // its origin created.
+                let origin = daemon.clients.get(&client).and_then(|c| c.origin.clone());
+                if daemon.terms.get(&term).is_some_and(|t| match t.owner {
+                    Some(owner) => owner == client,
+                    None => origin.is_some() && t.origin == origin,
+                }) && let Some(term) = daemon.terms.remove(&term)
                 {
                     kill(term);
                 }
@@ -459,6 +465,7 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                 }
             }
             Message::List { req } => {
+                let origin = daemon.clients.get(&client).and_then(|c| c.origin.clone());
                 let terms = daemon
                     .terms
                     .iter()
@@ -466,6 +473,7 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                         term,
                         pid: t.pid,
                         attached: t.owner.is_some(),
+                        mine: origin.is_some() && t.origin == origin,
                         exited: false,
                         cwd: inspect(t).1,
                         command: inspect(t).2,
@@ -652,6 +660,7 @@ fn spawn(
             pid,
             terminal: Terminal::new(cols, rows)?,
             owner: Some(client),
+            origin: daemon.clients.get(&client).and_then(|c| c.origin.clone()),
             credit: Arc::default(),
             info: Default::default(),
         },
