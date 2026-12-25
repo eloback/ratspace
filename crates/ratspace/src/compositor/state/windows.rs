@@ -362,6 +362,7 @@ impl State {
 
     /// Moves and resizes each application window to cover its assigned pane.
     pub(super) fn update_window_placements(&mut self) {
+        self.sync_fullscreen_state();
         let windows: Vec<_> = self.desktop.elements().cloned().collect();
         for window in windows {
             let Some(surface) = window

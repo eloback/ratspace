@@ -109,6 +109,9 @@ impl State {
         if !pane_changed {
             return Ok(());
         }
+        if self.fullscreen_pane.is_some() {
+            self.update_window_placements();
+        }
         let surface = self.focused_window_for_active_pane();
         let focus_changed = self.app_focus != surface;
         if focus_changed {

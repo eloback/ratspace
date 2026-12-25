@@ -171,6 +171,9 @@ impl State {
                                 self.drag_offset = hit.offset;
                                 self.drag_target_pane = None;
                                 self.drag_preview_area = None;
+                                if changed && self.fullscreen_pane.is_some() {
+                                    self.update_window_placements();
+                                }
                                 if changed || dragging || !border || surface.is_some() {
                                     let focused = surface
                                         .clone()

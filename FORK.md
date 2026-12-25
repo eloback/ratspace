@@ -215,6 +215,7 @@ small, general fixes or features that could be proposed upstream as they are.
 | `ReloadConfig` action and `ratspace reload`: re-read key bindings and restart the bar in place | feature, upstream candidate |
 | Fullscreen panes (`ToggleFullscreen` and client fullscreen requests) | feature, upstream candidate |
 | `ToggleZoom`: the active pane fills its tab in any layout, terminal or app, and the zoom follows focus (Space still shows every pane) | feature, upstream candidate |
+| A fullscreen window (a game's own request) is shown tiled while focus is on another pane of its tab, and fullscreen again when focus comes back; it used to keep covering the screen | fix, upstream candidate |
 | `ratspace screenshot FILE [--region X Y W H]`, since there is no screencopy protocol | feature |
 | Each top-level window opens in a pane of its own; `RATSPACE_WINDOW_SLOT` names the component that holds its place | feature, to be redesigned with desks |
 | The API also opens root-owned executables, such as Nix store paths | feature |

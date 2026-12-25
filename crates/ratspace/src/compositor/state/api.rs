@@ -565,7 +565,9 @@ impl State {
                 .as_mut()
                 .context("multiplexer unavailable")?;
             let relayout = mux.focus_pane(pane)
-                && (mux.focus_relayouts() || mux.floating_pane_ids().next().is_some());
+                && (mux.focus_relayouts()
+                    || mux.floating_pane_ids().next().is_some()
+                    || self.fullscreen_pane.is_some());
             self.set_app_focus(surface);
             if tab_changed || relayout {
                 self.resize_terminal()?;

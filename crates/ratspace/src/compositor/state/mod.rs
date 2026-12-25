@@ -134,8 +134,10 @@ pub(crate) struct State {
     /// Panes opened for an extra window: (window pane, the pane it split from).
     window_slots: Vec<(PaneId, PaneId)>,
     /// A pane whose windows cover the whole output (Leader+Shift+f or an
-    /// app's fullscreen request), while its tab is visible.
+    /// app's fullscreen request), while it is the focused pane of the visible tab.
     fullscreen_pane: Option<PaneId>,
+    /// The fullscreen pane is shown tiled for now: focus left it within its tab.
+    fullscreen_tiled: bool,
     /// Windows that asked for fullscreen before they had a pane of their
     /// own; applied once placed (a game would otherwise fullscreen Steam).
     fullscreen_after_placement: Vec<WlSurface>,
@@ -425,6 +427,7 @@ impl State {
             pending_window_panes: Vec::new(),
             window_slots: Vec::new(),
             fullscreen_pane: None,
+            fullscreen_tiled: false,
             fullscreen_after_placement: Vec::new(),
             screenshot: None,
             api: api::WorkspaceApi::default(),
