@@ -236,6 +236,7 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                     Frame::Message(Message::Welcome {
                         version: VERSION,
                         host,
+                        home: dirs::home_dir().map(|home| home.to_string_lossy().into_owned()),
                     }),
                 );
             }
@@ -508,7 +509,25 @@ pub(crate) fn bridge() -> Result<()> {
         let _ = io::copy(&mut io::stdin().lock(), &mut upstream);
         let _ = upstream.shutdown(std::net::Shutdown::Write);
     });
-    let _ = io::copy(&mut downstream, &mut io::stdout().lock());
+    // Stdout is line buffered: flush each read, frames have no newlines.
+    let mut stdout = io::stdout().lock();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        match downstream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => {
+                if stdout
+                    .write_all(&buffer[..count])
+                    .and_then(|()| stdout.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
     drop(up);
     Ok(())
 }

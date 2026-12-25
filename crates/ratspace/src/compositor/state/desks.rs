@@ -8,7 +8,7 @@ use super::State;
 use crate::{
     config::{DesksConfig, MachineConfig, ProjectConfig},
     multiplexer::{DeskInfo, Pane},
-    terminal::pty::CommandSpec,
+    terminal::pty::{CommandSpec, Remote},
 };
 
 /// The desk part of the config, kept for opening desks and listing projects.
@@ -157,11 +157,19 @@ impl State {
     pub(super) fn new_shell_spec(&self) -> Option<CommandSpec> {
         let mux = self.multiplexer.as_ref()?;
         let desk = mux.active_desk();
-        let inherited = (self.desks.config.inherit_cwd && !desk.is_remote())
+        let inherited = self
+            .desks
+            .config
+            .inherit_cwd
             .then(|| {
-                mux.active_pane()
-                    .filter(|pane| pane.component_name().is_none() && pane.is_open())
-                    .and_then(Pane::working_directory)
+                let pane = mux
+                    .active_pane()
+                    .filter(|pane| pane.component_name().is_none() && pane.is_open())?;
+                if desk.is_remote() {
+                    pane.remote_directory().map(PathBuf::from)
+                } else {
+                    pane.working_directory()
+                }
             })
             .flatten();
         self.shell_spec_for(desk, inherited)
@@ -175,11 +183,20 @@ impl State {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         if let Some(name) = &desk.machine {
             let machine = self.desks.machine(name)?;
-            let cwd = desk.cwd.as_deref().and_then(Path::to_str);
+            let cwd = inherited
+                .as_deref()
+                .or(desk.cwd.as_deref())
+                .and_then(Path::to_str);
             return Some(CommandSpec {
                 argv: ssh_shell(machine, cwd),
                 cwd: home,
                 label: None,
+                remote: Some(Remote {
+                    machine: machine.clone(),
+                    cwd: cwd.unwrap_or("~").to_owned(),
+                    argv: Vec::new(),
+                    term: None,
+                }),
             });
         }
         let cwd = inherited
@@ -194,6 +211,7 @@ impl State {
             argv: Vec::new(),
             cwd,
             label: None,
+            remote: None,
         })
     }
 
@@ -424,6 +442,8 @@ mod tests {
             name: "box".into(),
             ssh: Some("me@box".into()),
             ssh_args: vec!["-p".into(), "2222".into()],
+            transport: Default::default(),
+            ratspace: None,
         };
         assert_eq!(
             ssh_shell(&machine, Some("~/src/it's")),

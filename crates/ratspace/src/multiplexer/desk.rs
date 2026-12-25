@@ -349,6 +349,7 @@ mod tests {
             argv: vec!["sleep".into(), "30".into()],
             cwd: "/".into(),
             label: None,
+            remote: None,
         };
         Pane::spawn(
             20,

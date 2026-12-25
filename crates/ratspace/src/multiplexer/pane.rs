@@ -76,7 +76,11 @@ impl Pane {
             sources: vec![],
             output: serde_json::Value::Null,
             restore: None,
-            command: spec.and_then(|s| s.argv.first().cloned()),
+            // A terminal on another machine runs its remote argv, not ssh.
+            command: spec.and_then(|s| match &s.remote {
+                Some(remote) => remote.argv.first().cloned(),
+                None => s.argv.first().cloned(),
+            }),
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
                 pty: PtySession::new(
@@ -94,8 +98,9 @@ impl Pane {
     }
 
     /// A pane for a terminal the host daemon already runs.
+    /// A pane for a terminal the local host daemon already runs.
     pub(crate) fn attach(cols: u16, rows: u16, term: u64, label: Option<String>) -> Result<Self> {
-        let pty = crate::host::client::HostedPty::attach(term, cols, rows)?;
+        let pty = PtySession::attach_local(term, cols, rows)?;
         Ok(Self {
             font_scale: 1.0,
             title: label.clone().unwrap_or_default(),
@@ -106,17 +111,29 @@ impl Pane {
             command: None,
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
-                pty: PtySession::Hosted(pty),
+                pty,
                 reaped: false,
             },
             open: true,
         })
     }
 
-    /// The host daemon's terminal behind the pane, if it runs one.
-    pub(crate) fn host_term(&self) -> Option<u64> {
+    /// The host daemon's terminal behind the pane, if it runs one, and the
+    /// machine of that daemon (`None` for this one).
+    pub(crate) fn host_term(&self) -> Option<(u64, Option<&str>)> {
         match &self.content {
-            Content::Shell { pty, .. } => pty.host_term(),
+            Content::Shell { pty, .. } => pty.hosted().and_then(|h| Some((h.term()?, h.machine()))),
+            Content::Component(_) => None,
+        }
+    }
+
+    /// The directory of a terminal on another machine, there.
+    pub(crate) fn remote_directory(&self) -> Option<&str> {
+        match &self.content {
+            Content::Shell { pty, .. } => pty
+                .hosted()
+                .filter(|h| h.machine().is_some())
+                .and_then(|h| h.info().cwd.as_deref()),
             Content::Component(_) => None,
         }
     }

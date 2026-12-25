@@ -1,33 +1,38 @@
-//! The compositor's side of the host: one connection to the local daemon,
-//! shared by every hosted terminal.
+//! The compositor's side of the host: connections to host daemons, the
+//! local one over its socket and remote ones over
+//! `ssh machine ratspace host bridge`, shared by their terminals.
 use std::{
     collections::HashMap,
-    io,
-    os::unix::net::UnixStream,
+    io::{BufWriter, Read, Write},
+    process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, anyhow, bail};
 
 use super::protocol::{Frame, Message, TermSummary, VERSION, read_frame, write_frame};
+use crate::config::MachineConfig;
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a machine whose daemon couldn't be reached is not tried again
+/// for new terminals, which then fall back to plain SSH.
+const FAILURE_MEMORY: Duration = Duration::from_secs(60);
 
 pub(crate) enum Event {
     Data(Vec<u8>),
-    /// The program exited, another client took the terminal, or the
-    /// daemon went away.
+    /// The program exited, or another client took the terminal.
     Closed(Option<u32>),
+    /// The connection to the daemon went away; the terminal may still run.
+    Lost,
 }
 
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // cwd and command are for terminals on other machines.
 pub(crate) struct TermInfo {
     pub foreground: Option<u32>,
     pub cwd: Option<String>,
@@ -48,44 +53,134 @@ pub(crate) struct Connection {
     next_req: AtomicU64,
     replies: Mutex<HashMap<u64, Pending>>,
     sinks: Mutex<HashMap<u64, Sink>>,
-    #[allow(dead_code)]
-    pub host: String,
+    /// The daemon's home directory, for titles of remote terminals.
+    pub home: Option<String>,
+    /// The ssh process of a remote connection.
+    child: Mutex<Option<Child>>,
 }
 
-static CONNECTION: OnceLock<Mutex<Option<Arc<Connection>>>> = OnceLock::new();
+#[derive(Default)]
+struct Registry {
+    connections: HashMap<Option<String>, Arc<Connection>>,
+    failures: HashMap<String, Instant>,
+}
 
-/// The connection to the local daemon, opened (and the daemon started) on
-/// first use, and again after the daemon went away.
-pub(crate) fn connection() -> Result<Arc<Connection>> {
-    let slot = CONNECTION.get_or_init(Default::default);
-    let mut slot = slot.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(connection) = slot.as_ref().filter(|c| c.alive.load(Ordering::Acquire)) {
+static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
+
+fn registry() -> std::sync::MutexGuard<'static, Registry> {
+    REGISTRY
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
+/// The connection to a machine's daemon (the local one for `None`),
+/// opened, and the daemon started, on first use and after it went away.
+pub(crate) fn connection(machine: Option<&MachineConfig>) -> Result<Arc<Connection>> {
+    let key = machine.map(|m| m.name.clone());
+    if let Some(connection) = registry()
+        .connections
+        .get(&key)
+        .filter(|c| c.alive.load(Ordering::Acquire))
+    {
         return Ok(connection.clone());
     }
-    let connection = Connection::open(super::connect_or_start()?)?;
-    *slot = Some(connection.clone());
+    // Connect without holding the registry: ssh can take seconds.
+    let connection = match machine {
+        None => {
+            let stream = super::connect_or_start()?;
+            let reader = stream.try_clone()?;
+            Connection::open(Box::new(reader), Box::new(stream), None)?
+        }
+        Some(machine) => connect_remote(machine)?,
+    };
+    let mut registry = registry();
+    if let Some(name) = &key {
+        registry.failures.remove(name);
+    }
+    registry.connections.insert(key, connection.clone());
     Ok(connection)
 }
 
+/// Whether new terminals on `machine` should try its daemon.
+pub(crate) fn worth_trying(machine: &MachineConfig) -> bool {
+    registry()
+        .failures
+        .get(&machine.name)
+        .is_none_or(|at| at.elapsed() >= FAILURE_MEMORY)
+}
+
+fn note_failure(machine: &MachineConfig) {
+    registry()
+        .failures
+        .insert(machine.name.clone(), Instant::now());
+}
+
+fn connect_remote(machine: &MachineConfig) -> Result<Arc<Connection>> {
+    let mut command = Command::new("ssh");
+    command
+        .args(&machine.ssh_args)
+        // Never prompt: a terminal that needs a password or a new host key
+        // falls back to plain ssh, where the user can answer.
+        .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"])
+        .arg(machine.destination())
+        .arg("--")
+        .arg(format!("{} host bridge", machine.remote_command()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command.spawn().context("start ssh")?;
+    let reader = child.stdout.take().context("ssh stdout")?;
+    let writer = child.stdin.take().context("ssh stdin")?;
+    match Connection::open(Box::new(reader), Box::new(writer), Some(child)) {
+        Ok(connection) => Ok(connection),
+        Err(error) => {
+            note_failure(machine);
+            Err(error).with_context(|| format!("reach the host daemon on {}", machine.name))
+        }
+    }
+}
+
 impl Connection {
-    pub(crate) fn open(stream: UnixStream) -> Result<Arc<Self>> {
-        let mut reader = stream.try_clone()?;
-        let mut writer = io::BufWriter::new(stream);
+    pub(crate) fn open(
+        mut reader: Box<dyn Read + Send>,
+        writer: Box<dyn Write + Send>,
+        child: Option<Child>,
+    ) -> Result<Arc<Self>> {
+        let mut writer = BufWriter::new(writer);
         write_frame(
             &mut writer,
             &Frame::Message(Message::Hello { version: VERSION }),
         )?;
-        reader.set_read_timeout(Some(REPLY_TIMEOUT))?;
-        let host = match read_frame(&mut reader)? {
-            Some(Frame::Message(Message::Welcome { version, host })) if version == VERSION => host,
-            Some(Frame::Message(Message::Welcome { version, .. })) => {
+        // A pipe has no read timeout: wait for the answer on a thread.
+        let (answer, answered) = mpsc::channel();
+        thread::spawn(move || {
+            let frame = read_frame(&mut reader);
+            let _ = answer.send((frame, reader));
+        });
+        let (frame, mut reader) = match answered.recv_timeout(REPLY_TIMEOUT + REPLY_TIMEOUT) {
+            Ok(answer) => answer,
+            Err(_) => {
+                if let Some(mut child) = child {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                bail!("the host daemon didn't answer")
+            }
+        };
+        let home = match frame {
+            Ok(Some(Frame::Message(Message::Welcome { version, home, .. })))
+                if version == VERSION =>
+            {
+                home
+            }
+            Ok(Some(Frame::Message(Message::Welcome { version, .. }))) => {
                 bail!(
                     "the host daemon speaks protocol {version}, not {VERSION}; restart it with 'ratspace host stop'"
                 )
             }
             _ => bail!("the host daemon didn't answer"),
         };
-        reader.set_read_timeout(None)?;
         let (frames, queue) = mpsc::sync_channel::<Frame>(4096);
         let connection = Arc::new(Self {
             frames,
@@ -93,7 +188,8 @@ impl Connection {
             next_req: AtomicU64::new(1),
             replies: Mutex::default(),
             sinks: Mutex::default(),
-            host,
+            home,
+            child: Mutex::new(child),
         });
         thread::Builder::new()
             .name("ratspace-host-send".into())
@@ -115,14 +211,22 @@ impl Connection {
                     connection.dispatch(frame);
                 }
                 if let Some(connection) = weak.upgrade() {
-                    connection.alive.store(false, Ordering::Release);
-                    connection.replies.lock().unwrap().clear();
-                    for (_, sink) in connection.sinks.lock().unwrap().drain() {
-                        let _ = sink.events.send(Event::Closed(None));
-                    }
+                    connection.lost();
                 }
             })?;
         Ok(connection)
+    }
+
+    fn lost(&self) {
+        self.alive.store(false, Ordering::Release);
+        self.replies.lock().unwrap().clear();
+        for (_, sink) in self.sinks.lock().unwrap().drain() {
+            let _ = sink.events.send(Event::Lost);
+        }
+        if let Some(mut child) = self.child.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 
     fn dispatch(&self, frame: Frame) {
@@ -207,7 +311,7 @@ impl Connection {
         }
     }
 
-    fn open_term(self: &Arc<Self>, message: impl FnOnce(u64) -> Message) -> Result<HostedPty> {
+    fn open_term(self: &Arc<Self>, message: impl FnOnce(u64) -> Message) -> Result<Live> {
         let (events, output) = mpsc::channel();
         let info = Arc::new(Mutex::new(TermInfo::default()));
         let sink = Sink {
@@ -215,14 +319,12 @@ impl Connection {
             info: info.clone(),
         };
         match self.request(message, Some(sink))? {
-            Message::Ready { term, pid, .. } => Ok(HostedPty {
+            Message::Ready { term, pid, .. } => Ok(Live {
                 connection: self.clone(),
                 term,
                 pid,
                 output,
                 info,
-                closed: false,
-                code: None,
             }),
             Message::Failed { message, .. } => Err(anyhow!(message)),
             _ => Err(anyhow!("unexpected answer")),
@@ -230,96 +332,310 @@ impl Connection {
     }
 }
 
-/// A terminal the daemon runs, as a pane sees it.
-pub(crate) struct HostedPty {
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.get_mut().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// An attached terminal on one connection.
+struct Live {
     connection: Arc<Connection>,
     term: u64,
     pid: Option<u32>,
     output: Receiver<Event>,
     info: Arc<Mutex<TermInfo>>,
-    closed: bool,
+}
+
+/// What to start when there is no terminal to attach to.
+#[derive(Clone)]
+struct Create {
+    argv: Vec<String>,
+    cwd: String,
+    env: HashMap<String, String>,
+}
+
+enum Link {
+    Live(Live),
+    /// Connecting in the background: at first, after the connection went
+    /// away, or while the machine is unreachable.
+    Waiting {
+        retry_at: Instant,
+        delay: Duration,
+        attempt: Option<Receiver<Result<Live>>>,
+        told: bool,
+    },
+    Closed,
+}
+
+/// What polling a hosted terminal found.
+pub(crate) enum HostedPoll {
+    Data(Vec<u8>),
+    Empty,
+    Closed,
+    /// The first connection failed: the caller may start the terminal
+    /// another way.
+    Unreachable(anyhow::Error),
+}
+
+/// A terminal a host daemon runs, as a pane sees it.
+pub(crate) struct HostedPty {
+    machine: Option<MachineConfig>,
+    term: Option<u64>,
+    pid: Option<u32>,
+    size: (u16, u16),
+    link: Link,
+    create: Option<Create>,
+    /// Whether it was ever attached; until then a failure is reported, not retried.
+    attached: bool,
+    /// Input typed before the terminal was attached.
+    pending: Vec<u8>,
     code: Option<u32>,
+    info: TermInfo,
+    home: Option<String>,
+}
+
+fn waiting() -> Link {
+    Link::Waiting {
+        retry_at: Instant::now(),
+        delay: Duration::from_secs(1),
+        attempt: None,
+        told: false,
+    }
+}
+
+/// Whether an attach failed because the terminal is gone, not the daemon.
+fn gone(error: &anyhow::Error) -> bool {
+    let text = error.to_string();
+    text.contains("no such terminal") || text.contains("program exited")
 }
 
 impl HostedPty {
-    pub(crate) fn create(
+    /// Starts a terminal on the local daemon.
+    pub(crate) fn create_local(
         argv: Vec<String>,
         cwd: String,
         env: HashMap<String, String>,
         cols: u16,
         rows: u16,
     ) -> Result<Self> {
-        let connection = connection()?;
-        connection
-            .open_term(|req| Message::Create {
-                req,
-                argv,
-                cwd,
-                env,
-                cols,
-                rows,
-            })
-            .context("start a terminal on the host")
+        let create = Create { argv, cwd, env };
+        let live = open(None, None, Some(&create), (cols, rows))
+            .context("start a terminal on the host")?;
+        Ok(Self::live(None, live, (cols, rows)))
     }
 
-    pub(crate) fn attach(term: u64, cols: u16, rows: u16) -> Result<Self> {
-        let connection = connection()?;
-        connection.open_term(|req| Message::Attach {
-            req,
+    /// Attaches to a terminal of the local daemon.
+    pub(crate) fn attach_local(term: u64, cols: u16, rows: u16) -> Result<Self> {
+        let live = open(None, Some(term), None, (cols, rows))?;
+        Ok(Self::live(None, live, (cols, rows)))
+    }
+
+    /// A terminal on another machine, connected in the background: attached
+    /// to `term` if given (and still there), else started.
+    pub(crate) fn remote(
+        machine: &MachineConfig,
+        term: Option<u64>,
+        argv: Vec<String>,
+        cwd: String,
+        env: HashMap<String, String>,
+        cols: u16,
+        rows: u16,
+    ) -> Self {
+        Self {
+            machine: Some(machine.clone()),
             term,
-            cols,
-            rows,
-        })
+            pid: None,
+            size: (cols.max(1), rows.max(1)),
+            link: waiting(),
+            create: Some(Create { argv, cwd, env }),
+            // A restored terminal waits for its machine instead of falling back.
+            attached: term.is_some(),
+            pending: Vec::new(),
+            code: None,
+            info: TermInfo::default(),
+            home: None,
+        }
     }
 
-    pub(crate) fn term(&self) -> u64 {
+    fn live(machine: Option<&MachineConfig>, live: Live, size: (u16, u16)) -> Self {
+        Self {
+            machine: machine.cloned(),
+            term: Some(live.term),
+            pid: live.pid,
+            size,
+            home: live.connection.home.clone(),
+            link: Link::Live(live),
+            create: None,
+            attached: true,
+            pending: Vec::new(),
+            code: None,
+            info: TermInfo::default(),
+        }
+    }
+
+    pub(crate) fn size(&self) -> (u16, u16) {
+        self.size
+    }
+
+    /// The daemon's terminal, once known.
+    pub(crate) fn term(&self) -> Option<u64> {
         self.term
     }
 
+    /// The machine the terminal runs on; `None` is this one.
+    pub(crate) fn machine(&self) -> Option<&str> {
+        self.machine.as_ref().map(|m| m.name.as_str())
+    }
+
+    /// The program's process ID, on this machine only.
     pub(crate) fn process_id(&self) -> Option<u32> {
-        self.pid
+        self.pid.filter(|_| self.machine.is_none())
     }
 
     pub(crate) fn foreground_pid(&self) -> Option<u32> {
-        self.info.lock().unwrap().foreground
+        self.info.foreground.filter(|_| self.machine.is_none())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn info(&self) -> TermInfo {
-        self.info.lock().unwrap().clone()
+    /// What runs in the terminal, as its daemon last reported it.
+    pub(crate) fn info(&self) -> &TermInfo {
+        &self.info
+    }
+
+    /// The daemon's home directory.
+    pub(crate) fn home(&self) -> Option<&str> {
+        self.home.as_deref()
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
-        for chunk in bytes.chunks(256 * 1024) {
-            self.connection
-                .send(Frame::Input(self.term, chunk.to_vec()));
-        }
-    }
-
-    pub(crate) fn resize(&self, cols: u16, rows: u16) {
-        self.connection.send(Frame::Message(Message::Resize {
-            term: self.term,
-            cols: cols.max(1),
-            rows: rows.max(1),
-        }));
-    }
-
-    /// The next output chunk; `Err(code)` once the terminal closed.
-    pub(crate) fn poll(&mut self) -> Result<Option<Vec<u8>>, ()> {
-        if self.closed {
-            return Err(());
-        }
-        match self.output.try_recv() {
-            Ok(Event::Data(bytes)) => Ok(Some(bytes)),
-            Ok(Event::Closed(code)) => {
-                self.closed = true;
-                self.code = code;
-                Err(())
+        match &self.link {
+            Link::Live(live) => {
+                for chunk in bytes.chunks(256 * 1024) {
+                    live.connection
+                        .send(Frame::Input(live.term, chunk.to_vec()));
+                }
             }
-            Err(TryRecvError::Empty) => Ok(None),
-            Err(TryRecvError::Disconnected) => {
-                self.closed = true;
-                Err(())
+            // Keep what is typed while connecting, within reason.
+            Link::Waiting { .. }
+                if !self.attached && self.pending.len() + bytes.len() <= 64 * 1024 =>
+            {
+                self.pending.extend_from_slice(bytes);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
+        self.size = (cols.max(1), rows.max(1));
+        if let Link::Live(live) = &self.link {
+            live.connection.send(Frame::Message(Message::Resize {
+                term: live.term,
+                cols: self.size.0,
+                rows: self.size.1,
+            }));
+        }
+    }
+
+    fn name(&self) -> &str {
+        self.machine
+            .as_ref()
+            .map_or("the host daemon", |m| m.name.as_str())
+    }
+
+    pub(crate) fn poll(&mut self) -> HostedPoll {
+        match &mut self.link {
+            Link::Closed => HostedPoll::Closed,
+            Link::Live(live) => {
+                self.info = live.info.lock().unwrap().clone();
+                match live.output.try_recv() {
+                    Ok(Event::Data(bytes)) => HostedPoll::Data(bytes),
+                    Ok(Event::Closed(code)) => {
+                        self.code = code;
+                        self.link = Link::Closed;
+                        HostedPoll::Closed
+                    }
+                    Err(TryRecvError::Empty) => HostedPoll::Empty,
+                    Ok(Event::Lost) | Err(TryRecvError::Disconnected) => {
+                        let notice = format!(
+                            "\r\n\x1b[0;2m[ratspace] lost the connection to {}; reconnecting…\x1b[0m\r\n",
+                            self.name()
+                        );
+                        self.link = waiting();
+                        if let Link::Waiting { told, .. } = &mut self.link {
+                            *told = true;
+                        }
+                        HostedPoll::Data(notice.into_bytes())
+                    }
+                }
+            }
+            Link::Waiting {
+                retry_at,
+                delay,
+                attempt,
+                told,
+            } => {
+                if let Some(pending) = attempt {
+                    match pending.try_recv() {
+                        Ok(Ok(live)) => {
+                            self.term = Some(live.term);
+                            self.pid = live.pid;
+                            self.home = live.connection.home.clone();
+                            self.attached = true;
+                            if !self.pending.is_empty() {
+                                live.connection.send(Frame::Input(
+                                    live.term,
+                                    std::mem::take(&mut self.pending),
+                                ));
+                            }
+                            live.connection.send(Frame::Message(Message::Resize {
+                                term: live.term,
+                                cols: self.size.0,
+                                rows: self.size.1,
+                            }));
+                            self.link = Link::Live(live);
+                            return HostedPoll::Empty;
+                        }
+                        Ok(Err(error)) if gone(&error) && self.create.is_none() => {
+                            self.link = Link::Closed;
+                            return HostedPoll::Closed;
+                        }
+                        Ok(Err(error)) if !self.attached => {
+                            self.link = Link::Closed;
+                            return HostedPoll::Unreachable(error);
+                        }
+                        Ok(Err(error)) => {
+                            *attempt = None;
+                            *retry_at = Instant::now() + *delay;
+                            *delay = (*delay * 2).min(Duration::from_secs(30));
+                            if !*told {
+                                *told = true;
+                                let notice = format!(
+                                    "\r\n\x1b[0;2m[ratspace] can't reach {}: {error:#}; retrying…\x1b[0m\r\n",
+                                    self.machine
+                                        .as_ref()
+                                        .map_or("the host daemon", |m| m.name.as_str())
+                                );
+                                return HostedPoll::Data(notice.into_bytes());
+                            }
+                        }
+                        Err(TryRecvError::Empty) => {}
+                        Err(TryRecvError::Disconnected) => *attempt = None,
+                    }
+                    return HostedPoll::Empty;
+                }
+                if Instant::now() >= *retry_at {
+                    let (tx, rx) = mpsc::channel();
+                    let machine = self.machine.clone();
+                    let (term, size, create) = (self.term, self.size, self.create.clone());
+                    thread::spawn(move || {
+                        let _ = tx.send(open(machine.as_ref(), term, create.as_ref(), size));
+                    });
+                    *attempt = Some(rx);
+                }
+                HostedPoll::Empty
             }
         }
     }
@@ -331,19 +647,52 @@ impl HostedPty {
     /// Hangs up the terminal's program. It stays attached, so the daemon
     /// forgets it once it exits.
     pub(crate) fn kill(mut self) {
-        self.connection
-            .send(Frame::Message(Message::Kill { term: self.term }));
-        self.closed = true;
+        if let Link::Live(live) = &self.link {
+            live.connection
+                .send(Frame::Message(Message::Kill { term: live.term }));
+        }
+        self.link = Link::Closed;
     }
+}
+
+/// Attaches to `term`, or, without one or once it is gone, starts `create`.
+fn open(
+    machine: Option<&MachineConfig>,
+    term: Option<u64>,
+    create: Option<&Create>,
+    (cols, rows): (u16, u16),
+) -> Result<Live> {
+    let connection = connection(machine)?;
+    if let Some(term) = term {
+        match connection.open_term(|req| Message::Attach {
+            req,
+            term,
+            cols,
+            rows,
+        }) {
+            Ok(live) => return Ok(live),
+            Err(error) if gone(&error) && create.is_some() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let create = create.context("no such terminal")?.clone();
+    connection.open_term(|req| Message::Create {
+        req,
+        argv: create.argv,
+        cwd: create.cwd,
+        env: create.env,
+        cols,
+        rows,
+    })
 }
 
 impl Drop for HostedPty {
     /// A pane dropped without being closed leaves its program running.
     fn drop(&mut self) {
-        if !self.closed {
-            self.connection
-                .send(Frame::Message(Message::Detach { term: self.term }));
+        if let Link::Live(live) = &self.link {
+            live.connection
+                .send(Frame::Message(Message::Detach { term: live.term }));
+            live.connection.sinks.lock().unwrap().remove(&live.term);
         }
-        self.connection.sinks.lock().unwrap().remove(&self.term);
     }
 }

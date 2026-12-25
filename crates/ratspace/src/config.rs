@@ -95,11 +95,35 @@ pub(crate) struct MachineConfig {
     /// Extra arguments for ssh, such as ["-p", "2222"].
     #[serde(default)]
     pub(crate) ssh_args: Vec<String>,
+    /// How terminals reach the machine.
+    #[serde(default)]
+    pub(crate) transport: Transport,
+    /// The Ratspace command on the machine, for its host daemon.
+    #[serde(default)]
+    pub(crate) ratspace: Option<String>,
+}
+
+/// How terminals reach a machine.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Transport {
+    /// The machine's host daemon when it answers, else plain SSH.
+    #[default]
+    Auto,
+    /// The machine's host daemon, over SSH: terminals keep running there
+    /// while the connection is down, and report their directory and program.
+    Host,
+    /// A plain `ssh -t` per terminal.
+    Ssh,
 }
 
 impl MachineConfig {
     pub(crate) fn destination(&self) -> &str {
         self.ssh.as_deref().unwrap_or(&self.name)
+    }
+
+    pub(crate) fn remote_command(&self) -> &str {
+        self.ratspace.as_deref().unwrap_or("ratspace")
     }
 }
 

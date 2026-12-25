@@ -22,16 +22,78 @@ use smithay::reexports::rustix::{
 
 use crate::config;
 
-/// A pane's terminal: a PTY of the compositor's own, or one the host
-/// daemon runs.
+/// A pane's terminal: a PTY of the compositor's own, or one a host daemon
+/// runs.
 pub enum PtySession {
     Local(LocalPty),
-    Hosted(crate::host::client::HostedPty),
+    Hosted {
+        pty: Box<crate::host::client::HostedPty>,
+        /// How to start the terminal here if its machine can't be reached.
+        fallback: Option<Box<Fallback>>,
+    },
+}
+
+/// A local terminal to start in place of an unreachable remote one.
+pub struct Fallback {
+    wayland_display: std::ffi::OsString,
+    environment: HashMap<String, String>,
+    pane_id: String,
+    argv: Vec<String>,
+    cwd: PathBuf,
 }
 
 impl PtySession {
-    /// Starts a terminal: in the host daemon when it is enabled, else here.
+    /// Starts a terminal: on another machine's host daemon for a remote
+    /// spec, in the local host daemon when it is enabled, else here.
     pub fn new(
+        cols: u16,
+        rows: u16,
+        wayland_display: &OsStr,
+        environment: &HashMap<String, String>,
+        pane_id: &str,
+        spec: Option<&CommandSpec>,
+    ) -> Result<Self> {
+        use crate::config::Transport;
+        if let Some(spec) = spec
+            && let Some(remote) = &spec.remote
+            && remote.machine.transport != Transport::Ssh
+            && (remote.machine.transport == Transport::Host
+                || crate::host::client::worth_trying(&remote.machine))
+        {
+            // Only what describes the terminal goes to another machine.
+            let env = environment
+                .iter()
+                .filter(|(name, _)| matches!(name.as_str(), "TERM" | "COLORTERM" | "TERM_PROGRAM"))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            let pty = crate::host::client::HostedPty::remote(
+                &remote.machine,
+                remote.term,
+                remote.argv.clone(),
+                remote.cwd.clone(),
+                env,
+                cols,
+                rows,
+            );
+            let fallback = (remote.machine.transport == Transport::Auto).then(|| {
+                Box::new(Fallback {
+                    wayland_display: wayland_display.to_owned(),
+                    environment: environment.clone(),
+                    pane_id: pane_id.to_owned(),
+                    argv: spec.argv.clone(),
+                    cwd: spec.cwd.clone(),
+                })
+            });
+            return Ok(Self::Hosted {
+                pty: Box::new(pty),
+                fallback,
+            });
+        }
+        Self::start(cols, rows, wayland_display, environment, pane_id, spec)
+    }
+
+    /// Starts a terminal on this machine.
+    fn start(
         cols: u16,
         rows: u16,
         wayland_display: &OsStr,
@@ -50,8 +112,13 @@ impl PtySession {
                 Some(spec) => (spec.argv.clone(), spec.cwd.to_string_lossy().into_owned()),
                 None => (Vec::new(), "~".into()),
             };
-            match crate::host::client::HostedPty::create(argv, cwd, env, cols, rows) {
-                Ok(pty) => return Ok(Self::Hosted(pty)),
+            match crate::host::client::HostedPty::create_local(argv, cwd, env, cols, rows) {
+                Ok(pty) => {
+                    return Ok(Self::Hosted {
+                        pty: Box::new(pty),
+                        fallback: None,
+                    });
+                }
                 // Never leave the user without a shell.
                 Err(error) => eprintln!("ratspace: {error:#}; starting the terminal locally"),
             }
@@ -59,49 +126,58 @@ impl PtySession {
         LocalPty::new(cols, rows, wayland_display, environment, pane_id, spec).map(Self::Local)
     }
 
+    /// A terminal the local host daemon already runs.
+    pub(crate) fn attach_local(term: u64, cols: u16, rows: u16) -> Result<Self> {
+        Ok(Self::Hosted {
+            pty: Box::new(crate::host::client::HostedPty::attach_local(
+                term, cols, rows,
+            )?),
+            fallback: None,
+        })
+    }
+
     pub fn process_id(&self) -> Option<u32> {
         match self {
             Self::Local(pty) => pty.process_id(),
-            Self::Hosted(pty) => pty.process_id(),
+            Self::Hosted { pty, .. } => pty.process_id(),
         }
     }
 
     pub fn foreground_pid(&self) -> Option<u32> {
         match self {
             Self::Local(pty) => pty.foreground_pid(),
-            Self::Hosted(pty) => pty.foreground_pid(),
+            Self::Hosted { pty, .. } => pty.foreground_pid(),
         }
     }
 
-    /// The host terminal behind the pane, if the daemon runs it.
-    pub(crate) fn host_term(&self) -> Option<u64> {
+    pub(crate) fn hosted(&self) -> Option<&crate::host::client::HostedPty> {
         match self {
             Self::Local(_) => None,
-            Self::Hosted(pty) => Some(pty.term()),
+            Self::Hosted { pty, .. } => Some(pty),
         }
     }
 
     pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
         match self {
             Self::Local(pty) => pty.has_input_capacity(len),
-            Self::Hosted(_) => len <= 16 * 1024 * 1024,
+            Self::Hosted { .. } => len <= 16 * 1024 * 1024,
         }
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         match self {
             Self::Local(pty) => pty.write(bytes),
-            Self::Hosted(pty) => {
+            Self::Hosted { pty, .. } => {
                 pty.write(bytes);
                 Ok(())
             }
         }
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
+    pub fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
         match self {
             Self::Local(pty) => pty.resize(cols, rows),
-            Self::Hosted(pty) => {
+            Self::Hosted { pty, .. } => {
                 pty.resize(cols, rows);
                 Ok(())
             }
@@ -109,28 +185,61 @@ impl PtySession {
     }
 
     pub fn poll_output(&mut self) -> OutputPoll {
-        match self {
-            Self::Local(pty) => pty.poll_output(),
-            Self::Hosted(pty) => match pty.poll() {
-                Ok(Some(bytes)) => OutputPoll::Data(bytes),
-                Ok(None) => OutputPoll::Empty,
-                Err(()) => OutputPoll::Closed,
-            },
+        use crate::host::client::HostedPoll;
+        let Self::Hosted { pty, fallback } = self else {
+            let Self::Local(pty) = self else {
+                unreachable!()
+            };
+            return pty.poll_output();
+        };
+        match pty.poll() {
+            HostedPoll::Data(bytes) => OutputPoll::Data(bytes),
+            HostedPoll::Empty => OutputPoll::Empty,
+            HostedPoll::Closed => OutputPoll::Closed,
+            HostedPoll::Unreachable(error) => {
+                let (cols, rows) = pty.size();
+                let notice = |text: String| {
+                    OutputPoll::Data(format!("\x1b[0;2m[ratspace] {text}\x1b[0m\r\n").into_bytes())
+                };
+                let Some(fallback) = fallback.take() else {
+                    return notice(format!("{error:#}"));
+                };
+                let spec = CommandSpec {
+                    argv: fallback.argv,
+                    cwd: fallback.cwd,
+                    label: None,
+                    remote: None,
+                };
+                match Self::start(
+                    cols,
+                    rows,
+                    &fallback.wayland_display,
+                    &fallback.environment,
+                    &fallback.pane_id,
+                    Some(&spec),
+                ) {
+                    Ok(local) => {
+                        *self = local;
+                        notice(format!("{error:#}; using plain ssh"))
+                    }
+                    Err(start) => notice(format!("{error:#}; {start:#}")),
+                }
+            }
         }
     }
 
     pub fn wait(&mut self) -> Result<u32> {
         match self {
             Self::Local(pty) => pty.wait(),
-            Self::Hosted(pty) => Ok(pty.exit_code()),
+            Self::Hosted { pty, .. } => Ok(pty.exit_code()),
         }
     }
 
     pub fn close(self) -> JoinHandle<()> {
         match self {
             Self::Local(pty) => pty.close(),
-            Self::Hosted(pty) => {
-                pty.kill();
+            Self::Hosted { pty, .. } => {
+                (*pty).kill();
                 thread::spawn(|| {})
             }
         }
@@ -165,6 +274,20 @@ pub(crate) struct CommandSpec {
     pub argv: Vec<String>,
     pub cwd: std::path::PathBuf,
     pub label: Option<String>,
+    /// Run on another machine's host daemon, falling back to `argv` here.
+    #[serde(skip)]
+    pub remote: Option<Remote>,
+}
+
+/// A terminal for another machine's host daemon.
+pub(crate) struct Remote {
+    pub machine: crate::config::MachineConfig,
+    /// The directory there; "~" is the home directory.
+    pub cwd: String,
+    /// The program to run there; empty for the login shell.
+    pub argv: Vec<String>,
+    /// A terminal of the machine's daemon to attach to first.
+    pub term: Option<u64>,
 }
 
 impl LocalPty {

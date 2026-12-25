@@ -26,6 +26,8 @@ pub(crate) enum Message {
     Welcome {
         version: u32,
         host: String,
+        #[serde(default)]
+        home: Option<String>,
     },
     /// Start a terminal. An empty argv is the user's login shell; a cwd
     /// starting with "~" is relative to the daemon's home directory.

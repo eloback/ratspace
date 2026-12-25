@@ -60,6 +60,12 @@ pub(crate) struct SavedPane {
     /// The host daemon's terminal, to attach again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term: Option<u64>,
+    /// The machine of that daemon; none for this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// The directory on that machine, for a terminal on another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_cwd: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,7 +148,11 @@ impl Multiplexer {
                 let pane = pane.as_ref()?;
                 (pane.is_open() && pane.component_name().is_none()).then(|| SavedPane {
                     id,
-                    term: pane.host_term(),
+                    term: pane.host_term().map(|(term, _)| term),
+                    machine: pane
+                        .host_term()
+                        .and_then(|(_, machine)| machine.map(str::to_owned)),
+                    remote_cwd: pane.remote_directory().map(str::to_owned),
                     label: pane.label.clone(),
                     cwd: pane.working_directory(),
                     restore: pane.restore.clone(),
@@ -297,6 +307,7 @@ mod tests {
             argv: vec!["sleep".into(), "30".into()],
             cwd: "/".into(),
             label: None,
+            remote: None,
         };
         Pane::spawn(
             20,

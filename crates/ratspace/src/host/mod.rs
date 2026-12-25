@@ -103,7 +103,9 @@ impl HostCommand {
                     }
                     return Ok(());
                 };
-                let terms = client::Connection::open(stream)?.list()?;
+                let reader = stream.try_clone()?;
+                let terms =
+                    client::Connection::open(Box::new(reader), Box::new(stream), None)?.list()?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&terms)?);
                     return Ok(());

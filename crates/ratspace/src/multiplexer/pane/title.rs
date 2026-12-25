@@ -32,6 +32,20 @@ impl Pane {
         if self.label.is_some() {
             return false;
         }
+        if let Some(hosted) = pty.hosted().filter(|h| h.machine().is_some()) {
+            // A terminal on another machine: what its daemon reports.
+            let info = hosted.info();
+            let Some(cwd) = &info.cwd else {
+                return false;
+            };
+            let job = info.command.as_deref().or(self.command.as_deref());
+            let next = shell_in(job, Path::new(cwd), hosted.home().map(Path::new));
+            if next == self.title {
+                return false;
+            }
+            self.title = next;
+            return true;
+        }
         let root = pty.process_id();
         let Some(pid) = pty.foreground_pid().or(root) else {
             return false;
@@ -68,12 +82,17 @@ pub(super) fn component(name: &str) -> String {
 }
 
 pub(super) fn shell(job: Option<&str>, cwd: &Path) -> String {
+    shell_in(job, cwd, dirs::home_dir().as_deref())
+}
+
+/// A shell's title, with `home` shown as "~".
+pub(super) fn shell_in(job: Option<&str>, cwd: &Path, home: Option<&Path>) -> String {
     let mut title = String::new();
     if let Some(job) = job.map(str::trim).filter(|s| !s.is_empty()) {
         title.push_str(basename(job));
         title.push_str(" · ");
     }
-    if let Some(home) = dirs::home_dir()
+    if let Some(home) = home
         && let Ok(relative) = cwd.strip_prefix(home)
     {
         title.push('~');

@@ -31,6 +31,8 @@ project_roots = [] # e.g. ["~/src"]: Git checkouts in these are projects
 # name = "server"
 # ssh = "me@server.example" # defaults to the name
 # ssh_args = ["-p", "2222"]
+# transport = "auto" # "host": its host daemon, "ssh": plain ssh -t, "auto": either
+# ratspace = "ratspace" # the Ratspace command on that machine
 
 # Projects the desk switcher offers (on top of project_roots):
 # [[projects]]

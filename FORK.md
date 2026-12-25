@@ -103,18 +103,21 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
       local machine. Projects in the config or found under `project_roots`.
 - [x] Panes in a desk bound to a remote machine run there (over `ssh -t` for
       now), in the desk's directory. Splits and new tabs stay on that machine.
-- [ ] Pane titles and working directories come from the machine the pane runs
+- [x] Terminals of remote desks run in the machine's host daemon, reached over
+      `ssh machine ratspace host bridge` (`transport = "auto" | "host" | "ssh"`),
+      falling back to plain `ssh -t` where Ratspace isn't installed.
+- [x] Pane titles and working directories come from the machine the pane runs
       on, not from the local `ssh` process.
-- [ ] Remote machines show as unreachable instead of failing when they are
-      offline. Their desks reconnect when they come back.
+- [x] Remote machines show as unreachable instead of failing when they are
+      offline. Their terminals reconnect when they come back, and restored
+      ones wait for their machine.
 
 ### Session restore
 
-- [~] A host daemon (`ratspace host`) that owns the PTYs of a machine. The
-      compositor attaches to the local daemon and, over SSH, to remote ones.
-      Terminals survive a compositor restart, a lost connection or logging out.
-      Done for the local machine (`[session] host`); remote daemons come with
-      the machines work.
+- [x] A host daemon (`ratspace host`) that owns the PTYs of a machine. The
+      compositor attaches to the local daemon (`[session] host`) and, over
+      SSH, to remote ones. Terminals survive a compositor restart, a lost
+      connection or logging out.
 - [x] Desks, tabs, layouts, floating panes and each pane's directory and
       host terminal are saved (`[session] restore`), and restored on the next
       start: running terminals are attached again and repainted, the others
@@ -138,7 +141,8 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 - [ ] An agent status for each pane: working, needs input (blocked), done or
       idle. It is fed by the agents' own hooks (Claude Code hooks, Codex notify)
       through the API, with output heuristics as a fallback.
-- [ ] Status for remote panes too, reported by each machine's host daemon.
+- [x] Status for remote panes too: OSC 7501 reports pass through the host
+      daemon like any output, and are repainted on attach.
 - [ ] Notifications when an agent finishes or needs input, through the desktop
       notification daemon and a badge in the bar and the desk switcher.
       Clicking a notification focuses the pane.

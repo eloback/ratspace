@@ -44,9 +44,31 @@ path = "~/src/website"      # "~/" is the home directory on that machine
 machine = "server"          # omit for this machine
 ```
 
-Terminals in a desk on another machine are SSH sessions (`ssh -t`), started
-in the project's directory. Set up keys and host keys so `ssh <destination>`
-works without prompts.
+Terminals in a desk on another machine run in that machine's host daemon
+(`ratspace host`, see [sessions](sessions.md)), reached over
+`ssh <destination> ratspace host bridge`. They keep running there while the
+connection is down: the pane says so, reconnects with backoff and is repainted
+when the machine answers again. Their titles show the directory and program on
+that machine, and new tabs and splits start in the active pane's directory
+there.
+
+```toml
+[[machines]]
+name = "server"
+transport = "auto"          # "host", "ssh" or "auto" (the default)
+ratspace = "~/.nix-profile/bin/ratspace" # the command there, "ratspace" by default
+```
+
+- `auto` uses the machine's host daemon when Ratspace is installed there, and
+  falls back to a plain `ssh -t` session otherwise (a machine whose daemon
+  couldn't be reached isn't tried again for a minute).
+- `host` always uses the daemon, and keeps retrying while the machine is down.
+- `ssh` always uses a plain `ssh -t` session, which ends with the connection.
+
+The daemon connection never prompts (`BatchMode`): set up keys and host keys
+so `ssh <destination>` works without prompts. A plain SSH session can still
+ask for a password. Terminals on another machine connect in the background, so
+an unreachable machine never stalls the desktop.
 
 ## From the CLI
 

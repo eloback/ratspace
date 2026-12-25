@@ -91,6 +91,7 @@ impl State {
         rows: u16,
     ) -> Option<Pane> {
         if let Some(term) = saved.term
+            && saved.machine.is_none()
             && crate::host::enabled()
         {
             match Pane::attach(cols, rows, term, saved.label.clone()) {
@@ -98,19 +99,34 @@ impl State {
                 Err(error) => eprintln!("ratspace: terminal {term}: {error:#}; starting over"),
             }
         }
-        let cwd = saved
-            .cwd
-            .clone()
-            .filter(|dir| !desk.is_remote() && dir.is_dir());
-        let spec = match &saved.restore {
-            Some(argv) if !argv.is_empty() && !desk.is_remote() => Some(CommandSpec {
-                argv: argv.clone(),
-                cwd: cwd
-                    .or_else(|| self.shell_spec_for(desk, None).map(|s| s.cwd))
-                    .or_else(dirs::home_dir)?,
-                label: saved.label.clone(),
-            }),
-            _ => self.shell_spec_for(desk, cwd),
+        let spec = if desk.is_remote() {
+            let mut spec = self.shell_spec_for(desk, saved.remote_cwd.as_ref().map(PathBuf::from));
+            // A restore command runs through the machine's daemon; plain
+            // SSH falls back to a shell.
+            if let Some(remote) = spec.as_mut().and_then(|s| s.remote.as_mut()) {
+                // Attach again when the machine answers; start over if the
+                // terminal is gone.
+                if saved.machine.as_deref() == desk.machine.as_deref() {
+                    remote.term = saved.term;
+                }
+                if let Some(argv) = saved.restore.as_ref().filter(|argv| !argv.is_empty()) {
+                    remote.argv = argv.clone();
+                }
+            }
+            spec
+        } else {
+            let cwd = saved.cwd.clone().filter(|dir| dir.is_dir());
+            match &saved.restore {
+                Some(argv) if !argv.is_empty() => Some(CommandSpec {
+                    argv: argv.clone(),
+                    cwd: cwd
+                        .or_else(|| self.shell_spec_for(desk, None).map(|s| s.cwd))
+                        .or_else(dirs::home_dir)?,
+                    label: saved.label.clone(),
+                    remote: None,
+                }),
+                _ => self.shell_spec_for(desk, cwd),
+            }
         };
         Pane::spawn(
             cols,
