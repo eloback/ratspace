@@ -414,10 +414,13 @@ impl State {
         let focus = if self.terminal_grabbed() { None } else { focus };
         // A click grab keeps sending motion to its original surface even when
         // the cursor leaves it. Continue using that window's coordinate system.
+        // A drag-and-drop grab has no pointer focus: it goes by the window
+        // under the cursor.
+        let under = focus.as_ref().map(|(surface, _)| surface.clone());
         let target = if pointer.is_grabbed() {
-            pointer.current_focus()
+            pointer.current_focus().or(under)
         } else {
-            focus.as_ref().map(|(surface, _)| surface.clone())
+            under
         };
         let location = target
             .and_then(|surface| {
