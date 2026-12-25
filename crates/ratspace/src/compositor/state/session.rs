@@ -80,6 +80,12 @@ impl State {
             Some(pane)
         });
         self.session.last = Some(text);
+        if crate::host::enabled() {
+            // Terminals of an earlier run that the session doesn't know
+            // (started after its last save, before a crash) would run
+            // forever, detached: hang them up.
+            crate::host::client::kill_detached_local();
+        }
         mux
     }
 

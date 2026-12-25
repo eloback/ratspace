@@ -48,7 +48,7 @@ restore = false # save desks, tabs and layouts, and restore them at startup
 # finished or failed. Picking the notification's Focus action goes to the pane.
 [notifications]
 enabled = true
-command = ["notify-send", "--app-name=Ratspace", "--action=focus=Focus", "--wait"]
+command = ["notify-send", "--app-name=Ratspace", "--action=focus=Focus", "--wait", "--"]
 states = ["blocked", "done", "error"]
 focused = false # also notify for the pane you are looking at
 

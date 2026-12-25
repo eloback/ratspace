@@ -197,10 +197,14 @@ impl State {
                             .statuses_mut()
                             .take_change()
                             .map(|(state, detail)| (state, detail.to_owned()));
+                        // A repaint replays statuses the pane already had.
+                        let replayed = pane.output_replayed();
                         changed |= visible || (watch_tab && before != marker(pane));
                         if let Some((state, detail)) = change {
                             self.api.record(pane_id, &format!("{state:?}"), &detail);
-                            self.notify_status(pane_id, state, &detail);
+                            if !replayed {
+                                self.notify_status(pane_id, state, &detail);
+                            }
                         }
                         // Yield to input even if a PTY continuously produces output.
                         if chunks >= 4

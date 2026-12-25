@@ -80,11 +80,25 @@ impl Compositor {
         )?);
         state.request_redraw();
 
+        // Stop cleanly when asked to, so the session is saved and the host
+        // daemons hear about it.
+        let terminate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        for signal in [
+            signal_hook::consts::SIGTERM,
+            signal_hook::consts::SIGINT,
+            signal_hook::consts::SIGHUP,
+        ] {
+            signal_hook::flag::register(signal, terminate.clone())
+                .context("handle termination signals")?;
+        }
         event_loop
             .handle()
             .insert_source(
                 Timer::from_duration(Duration::from_millis(10)),
-                |_, _, state| {
+                move |_, _, state| {
+                    if terminate.load(std::sync::atomic::Ordering::Relaxed) {
+                        state.stop();
+                    }
                     if let Err(error) = state.poll_shell() {
                         state.stop_with_error(error.context("shell PTY failed"));
                     }
@@ -157,16 +171,21 @@ impl Compositor {
         for reaper in self.state.pty_reapers.drain(..) {
             let _ = reaper.join();
         }
+        let failure = self.state.failure.take();
+        let waited = match &mut self.state.multiplexer {
+            Some(multiplexer) if result.is_ok() && failure.is_none() && self.state.shell_closed => {
+                multiplexer.wait().map(|_| ())
+            }
+            _ => Ok(()),
+        };
+        // Let go of the terminals the host daemons run (detached for a
+        // restored session, else hung up), and make sure they hear it.
+        drop(self.state.multiplexer.take());
+        crate::host::client::shutdown();
         result?;
-
-        if let Some(error) = self.state.failure.take() {
+        if let Some(error) = failure {
             return Err(error);
         }
-        if self.state.shell_closed
-            && let Some(multiplexer) = &mut self.state.multiplexer
-        {
-            multiplexer.wait()?;
-        }
-        Ok(())
+        waited
     }
 }

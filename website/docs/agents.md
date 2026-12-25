@@ -15,8 +15,9 @@ Agents that have hooks don't need any of that: `ratspace hook` reads their
 hook events.
 
 - **Claude Code**: add `ratspace hook claude` as the command of the
-  `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Notification`, `Stop`
-  and `SessionEnd` hooks:
+  `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+  `PermissionRequest`, `Notification`, `Stop` and `SessionEnd` hooks
+  (`PostToolUse` clears "needs you" once a permission is answered):
 
   ```json
   {
@@ -34,7 +35,12 @@ hook events.
 - **Codex**: set `notify = ["ratspace", "hook", "codex"]` in its config. Codex
   reports finished turns.
 
-The hook never fails the agent. Outside Ratspace it does nothing.
+Permission prompts and questions make the pane "needs you"; other Claude
+notices (a login, a quota) leave its status alone.
+
+The hook never fails the agent, and outside Ratspace it does nothing. On a
+machine with an older `ratspace` that has no `hook` command, write
+`ratspace hook claude || true`.
 
 ## Notifications
 
@@ -46,14 +52,16 @@ There is no notification for the pane you are looking at.
 ```toml
 [notifications]
 enabled = true
-command = ["notify-send", "--app-name=Ratspace", "--action=focus=Focus", "--wait"]
+command = ["notify-send", "--app-name=Ratspace", "--action=focus=Focus", "--wait", "--"]
 states = ["blocked", "done", "error"]
 focused = false
 ```
 
-`command` gets the title and body as its last two arguments. If it prints
-`focus`, the pane is focused, which is what `notify-send --action=focus=…
---wait` does.
+`command` gets the title and body as its last two arguments (hence the
+`--`). If it prints `focus`, the pane is focused, which is what
+`notify-send --action=focus=… --wait` does. A pane's next notification
+replaces its previous one, and the same news within a few seconds is not
+repeated. Statuses a restored terminal already had don't notify again.
 
 While another desk needs attention, the bar's desk chip shows `?` (an agent
 waits for you), `!` (one failed) or `✓` (one finished). The desk switcher

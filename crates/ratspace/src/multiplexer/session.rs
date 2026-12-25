@@ -243,9 +243,15 @@ impl Multiplexer {
                 let ids = layout.pane_ids();
                 // A tab's ID is the slot of its founding pane: unique, and
                 // reserved in `panes` so no new pane takes it.
+                // A saved ID that is another tab's pane would take that
+                // pane's slot: only the tab's own panes, or free slots.
+                let usable = |id: &usize| {
+                    ids.iter().any(|pane| pane.0 == *id)
+                        || (!claimed.contains(id) && !saved.contains_key(id))
+                };
                 let tab_id = [tab.id, ids[0].0]
                     .into_iter()
-                    .find(|id| *id < MAX_PANES && !tab_ids.contains(id))
+                    .find(|id| *id < MAX_PANES && !tab_ids.contains(id) && usable(id))
                     .unwrap_or_else(|| {
                         (0..)
                             .find(|id| !tab_ids.contains(id) && !claimed.contains(id))

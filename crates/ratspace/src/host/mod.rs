@@ -27,7 +27,9 @@ pub(crate) fn keep() -> bool {
 }
 
 pub(crate) fn set_keep(keep: bool) {
-    KEEP.store(keep, Ordering::Relaxed);
+    if KEEP.swap(keep, Ordering::Relaxed) != keep {
+        client::update_keep(keep);
+    }
 }
 
 /// Whether new terminals run in the host daemon.

@@ -124,6 +124,14 @@ impl Pane {
         })
     }
 
+    /// Whether the last output was a host daemon's repaint of the screen.
+    pub(crate) fn output_replayed(&self) -> bool {
+        match &self.content {
+            Content::Shell { pty, .. } => pty.replayed(),
+            Content::Component(_) => false,
+        }
+    }
+
     /// The host daemon's terminal behind the pane, if it runs one: its ID,
     /// the machine of that daemon (`None` for this one) and the daemon's run.
     pub(crate) fn host_term(&self) -> Option<(u64, Option<&str>, Option<&str>)> {

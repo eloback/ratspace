@@ -59,8 +59,9 @@ pub(crate) struct Config {
 pub(crate) struct NotificationsConfig {
     pub(crate) enabled: bool,
     /// The command that shows a notification; its title and body are
-    /// appended. If it prints `focus` (as `notify-send --action=focus=…`
-    /// does when that action is picked), the pane is focused.
+    /// appended (end it with `--` if it takes options). If it prints
+    /// `focus` (as `notify-send --action=focus=… --wait` does when that
+    /// action is picked), the pane is focused.
     pub(crate) command: Vec<String>,
     /// The statuses that notify: "blocked", "done", "error", "working", "idle".
     pub(crate) states: Vec<crate::terminal::status::State>,
@@ -78,6 +79,7 @@ impl Default for NotificationsConfig {
                 "--app-name=Ratspace",
                 "--action=focus=Focus",
                 "--wait",
+                "--",
             ]
             .map(String::from)
             .to_vec(),

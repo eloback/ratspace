@@ -61,11 +61,14 @@ impl PtySession {
                 || crate::host::client::worth_trying(&remote.machine))
         {
             // Only what describes the terminal goes to another machine.
-            let env = environment
+            let mut env: HashMap<String, String> = environment
                 .iter()
                 .filter(|(name, _)| matches!(name.as_str(), "TERM" | "COLORTERM" | "TERM_PROGRAM"))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
+            // Programs there can tell they run in Ratspace, which reads
+            // their status reports (OSC 7501).
+            env.insert("RATSPACE_REMOTE".into(), remote.machine.name.clone());
             let pty = crate::host::client::HostedPty::remote(
                 &remote.machine,
                 remote.term,
@@ -75,6 +78,7 @@ impl PtySession {
                 env,
                 cols,
                 rows,
+                remote.machine.transport == Transport::Host,
             );
             let fallback = (remote.machine.transport == Transport::Auto).then(|| {
                 Box::new(Fallback {
@@ -154,6 +158,11 @@ impl PtySession {
             Self::Local(pty) => pty.foreground_pid(),
             Self::Hosted { pty, .. } => pty.foreground_pid(),
         }
+    }
+
+    /// Whether the last output was a host daemon's repaint, not new output.
+    pub(crate) fn replayed(&self) -> bool {
+        self.hosted().is_some_and(|pty| pty.replayed())
     }
 
     pub(crate) fn hosted(&self) -> Option<&crate::host::client::HostedPty> {

@@ -9,7 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change; both ends must agree.
-pub(crate) const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 2;
 const MAX_FRAME: usize = 8 << 20;
 const TAG_MESSAGE: u8 = 1;
 const TAG_OUTPUT: u8 = 2;
@@ -74,6 +74,17 @@ pub(crate) enum Message {
     /// Stop receiving a terminal's output; it keeps running.
     Detach {
         term: u64,
+    },
+    /// Output of a terminal the client has consumed. The daemon sends a
+    /// terminal's output only while little enough of it is unacknowledged,
+    /// so a busy pane slows its own program down, and nothing else.
+    Ack {
+        term: u64,
+        bytes: u64,
+    },
+    /// Change whether the client's terminals outlive it.
+    Keep {
+        keep: bool,
     },
     /// Another client attached the terminal.
     Detached {

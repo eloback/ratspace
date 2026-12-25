@@ -3,7 +3,8 @@
 use std::{
     io::{BufRead, BufReader},
     os::unix::net::UnixStream,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -20,7 +21,10 @@ const QUIET: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub(super) struct Notifier {
     pub(super) config: NotificationsConfig,
-    last: FxHashMap<PaneId, (Status, Instant)>,
+    /// Each pane's last notification: what it said and when.
+    last: FxHashMap<PaneId, (Status, String, Instant)>,
+    /// Each pane's notification still on screen, replaced by its next one.
+    shown: FxHashMap<PaneId, Arc<Mutex<Option<Child>>>>,
     /// The command failed to start: stop trying until the config changes.
     broken: bool,
 }
@@ -48,25 +52,25 @@ impl State {
             || notifier.config.command.is_empty()
             || !notifier.config.states.contains(&status)
         {
-            notifier.last.remove(&pane);
             return;
         }
+        // The same news again soon after (a program repeating its status,
+        // or done, working, done) doesn't notify again.
+        notifier.last.retain(|_, (_, _, at)| at.elapsed() < QUIET);
         if notifier
             .last
             .get(&pane)
-            .is_some_and(|(last, at)| *last == status && at.elapsed() < QUIET)
+            .is_some_and(|(last, said, _)| *last == status && said == detail)
         {
             return;
         }
-        notifier.last.insert(pane, (status, Instant::now()));
+        notifier
+            .last
+            .insert(pane, (status, detail.to_owned(), Instant::now()));
         let Some(mux) = self.multiplexer.as_ref() else {
             return;
         };
-        let watching = mux.active_pane_id() == pane
-            && mux.pane_is_visible(pane)
-            && self.app_focus.is_none()
-            && self.pane_mode.is_none();
-        if watching && !self.notifier.config.focused {
+        if self.focused_pane_id() == Some(pane) && !self.notifier.config.focused {
             return;
         }
         let Some(owner) = mux.pane(pane) else {
@@ -103,6 +107,8 @@ impl State {
         let mut child = match Command::new(&command[0])
             .args(&command[1..])
             .args([title, body])
+            .envs(&self.environment)
+            .env("WAYLAND_DISPLAY", &self.socket_name)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -116,16 +122,26 @@ impl State {
             }
         };
         let id = pane.external();
+        let stdout = child.stdout.take();
+        let child = Arc::new(Mutex::new(Some(child)));
+        // The pane's previous notification is stale now.
+        if let Some(previous) = self.notifier.shown.insert(pane, child.clone())
+            && let Some(previous) = previous.lock().unwrap_or_else(|p| p.into_inner()).as_mut()
+        {
+            let _ = previous.kill();
+        }
         // The command waits for the notification to close: its answer
         // focuses the pane, through the API like any client.
         thread::spawn(move || {
-            let picked = child.stdout.take().is_some_and(|stdout| {
+            let picked = stdout.is_some_and(|stdout| {
                 BufReader::new(stdout)
                     .lines()
                     .map_while(Result::ok)
                     .any(|line| line.trim() == "focus")
             });
-            let _ = child.wait();
+            if let Some(mut child) = child.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                let _ = child.wait();
+            }
             if picked
                 && let Some(socket) = socket
                 && let Ok(stream) = UnixStream::connect(socket)

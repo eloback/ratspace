@@ -10,8 +10,9 @@ use crate::terminal::status::{Kind, Report, State};
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub(crate) enum Agent {
     /// Claude Code: add `ratspace hook claude` as the command of its
-    /// SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop and
-    /// SessionEnd hooks. It reads the event from stdin.
+    /// SessionStart, UserPromptSubmit, PreToolUse, PostToolUse,
+    /// PermissionRequest, Notification, Stop and SessionEnd hooks. It reads
+    /// the event from stdin.
     Claude,
     /// Codex: set `notify = ["ratspace", "hook", "codex"]`. It reads the
     /// event from its last argument.
@@ -73,21 +74,44 @@ pub(crate) fn claude(event: &Value) -> Update {
             update.restore =
                 session.map(|id| Some(vec!["claude".into(), "--resume".into(), id.into()]));
         }
+        // Working again, a permission once answered included.
         "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => {
             update.report = Some(report(State::Working, "claude", None, None));
         }
+        "PermissionRequest" => {
+            let message = event["tool_name"]
+                .as_str()
+                .and_then(|tool| one_line(&format!("Allow {tool}?"), 512));
+            update.report = Some(report(
+                State::Blocked,
+                "claude",
+                message,
+                Some(Kind::Permission),
+            ));
+        }
+        "Interrupt" => {
+            update.report = Some(report(State::Idle, "claude", None, None));
+        }
         "Notification" => {
-            let kind = event["notification_type"].as_str().unwrap_or_default();
-            // "Waiting for your input" after a finished turn: still done.
-            if kind != "idle_prompt" {
-                let message = text("message");
-                let permission = kind == "permission_prompt"
-                    || message.as_deref().is_some_and(|m| m.contains("permission"));
+            // Only what asks for you; other notices (a login that
+            // worked, a quota) leave the status alone.
+            let kind = match event["notification_type"].as_str().unwrap_or_default() {
+                "permission_prompt" => Some(Kind::Permission),
+                "elicitation_dialog" | "elicitation_url_dialog" | "agent_needs_input" => {
+                    Some(Kind::Question)
+                }
+                "agent_completed" => {
+                    update.report = Some(report(State::Done, "claude", text("message"), None));
+                    None
+                }
+                _ => None,
+            };
+            if let Some(kind) = kind {
                 update.report = Some(report(
                     State::Blocked,
                     "claude",
-                    message,
-                    permission.then_some(Kind::Permission),
+                    text("message"),
+                    Some(kind),
                 ));
             }
         }
@@ -143,17 +167,20 @@ pub(crate) fn run(agent: Agent, args: &[String]) {
         Agent::Codex => codex(&event),
     };
     let report = update.report.filter(|report| report.validate().is_ok());
-    // Through the terminal first: the status stays in order with the
-    // program's output (a prompt mark clears it), and passes through the host
-    // daemon on other machines.
-    let written = report.as_ref().is_some_and(|report| {
-        std::fs::OpenOptions::new()
+    let api = std::env::var_os("RATSPACE_SOCKET").zip(std::env::var("RATSPACE_PANE").ok());
+    // Only in Ratspace, here or on another machine.
+    if api.is_none() && std::env::var_os("RATSPACE_REMOTE").is_none() {
+        return;
+    }
+    // Through the terminal: the status stays in order with the program's
+    // output (a prompt mark clears it), and passes through the host daemon
+    // on other machines.
+    if let Some(report) = &report {
+        let _ = std::fs::OpenOptions::new()
             .write(true)
             .open("/dev/tty")
-            .and_then(|mut tty| tty.write_all(&report.to_osc()))
-            .is_ok()
-    });
-    let api = std::env::var_os("RATSPACE_SOCKET").zip(std::env::var("RATSPACE_PANE").ok());
+            .and_then(|mut tty| tty.write_all(&report.to_osc()));
+    }
     let Some((socket, pane)) = api else {
         return;
     };
@@ -164,7 +191,9 @@ pub(crate) fn run(agent: Agent, args: &[String]) {
             eprintln!("ratspace hook: {method}: {error}");
         }
     };
-    if let Some(report) = report.filter(|_| !written) {
+    // And through the API, in case the terminal didn't pass it on (tmux,
+    // say); the same report twice changes nothing.
+    if let Some(report) = report {
         call("pane.status", json!({"id": pane, "status": report}));
     }
     if let Some(argv) = update.restore {
@@ -207,6 +236,28 @@ mod tests {
         let idle =
             claude(&json!({"hook_event_name": "Notification", "notification_type": "idle_prompt"}));
         assert_eq!(idle.report, None);
+        let login = claude(
+            &json!({"hook_event_name": "Notification", "notification_type": "auth_success", "message": "Logged in"}),
+        );
+        assert_eq!(login.report, None);
+        let question = claude(&json!({"hook_event_name": "Notification", "notification_type": "elicitation_dialog", "message": "Pick one"}))
+            .report
+            .unwrap();
+        assert_eq!(
+            (question.state, question.kind),
+            (State::Blocked, Some(Kind::Question))
+        );
+        let asked = claude(&json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash"}))
+            .report
+            .unwrap();
+        assert_eq!(asked.message.as_deref(), Some("Allow Bash?"));
+        assert_eq!(
+            claude(&json!({"hook_event_name": "PostToolUse"}))
+                .report
+                .unwrap()
+                .state,
+            State::Working
+        );
         assert_eq!(
             claude(&json!({"hook_event_name": "Stop"}))
                 .report

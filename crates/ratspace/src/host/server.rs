@@ -27,8 +27,9 @@ use crate::terminal::Terminal;
 
 const IDLE_EXIT: Duration = Duration::from_secs(30);
 const INPUT_QUEUE: usize = 1024;
-/// Output queued for a client before its terminals stop being read.
-const OUTPUT_BUDGET: usize = 4 << 20;
+/// Output of a terminal sent but not yet acknowledged, before the terminal
+/// stops being read.
+const WINDOW: usize = 1 << 20;
 /// How long a killed terminal's programs get to exit after the hangup.
 const KILL_GRACE: Duration = Duration::from_secs(3);
 const MAX_COLS: u16 = 1000;
@@ -41,43 +42,69 @@ struct Term {
     pid: Option<u32>,
     terminal: Terminal,
     owner: Option<u64>,
+    credit: Arc<Credit>,
     info: (Option<u32>, Option<String>, Option<String>),
 }
 
-/// The output queued for a client, in bytes. Terminals wait for it to drain,
-/// which in turn makes their programs wait, as a local PTY would.
+/// A terminal's output in flight to its client. The terminal is read only
+/// while the window has room, which makes its program wait, as a local PTY
+/// would. Each owner gets a generation of its own: a new owner, a detach or
+/// a kill wakes the reader, and output meant for the old owner is dropped
+/// (a new owner's repaint has it already).
 #[derive(Default)]
-struct Budget {
-    /// Bytes queued, and whether the client is gone.
-    state: Mutex<(usize, bool)>,
-    drained: Condvar,
+struct Credit {
+    /// Unacknowledged bytes, and the generation.
+    state: Mutex<(usize, u64)>,
+    changed: Condvar,
 }
 
-impl Budget {
-    fn reserve(&self, bytes: usize) -> bool {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        while state.0 >= OUTPUT_BUDGET && !state.1 {
-            state = self.drained.wait(state).unwrap_or_else(|p| p.into_inner());
+impl Credit {
+    fn state(&self) -> MutexGuard<'_, (usize, u64)> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn generation(&self) -> u64 {
+        self.state().1
+    }
+
+    /// Waits for room for `bytes`; false once the generation changed.
+    fn reserve(&self, generation: u64, bytes: usize) -> bool {
+        let mut state = self.state();
+        loop {
+            if state.1 != generation {
+                return false;
+            }
+            if state.0 < WINDOW {
+                state.0 += bytes;
+                return true;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, Duration::from_secs(1))
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
         }
-        state.0 += bytes;
-        !state.1
     }
 
-    fn release(&self, bytes: usize) {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        state.0 = state.0.saturating_sub(bytes);
-        self.drained.notify_all();
+    fn ack(&self, bytes: u64) {
+        let mut state = self.state();
+        state.0 = state
+            .0
+            .saturating_sub(usize::try_from(bytes).unwrap_or(usize::MAX));
+        self.changed.notify_all();
     }
 
-    fn close(&self) {
-        self.state.lock().unwrap_or_else(|p| p.into_inner()).1 = true;
-        self.drained.notify_all();
+    /// Starts a new generation with an empty window.
+    fn reset(&self) {
+        let mut state = self.state();
+        state.0 = 0;
+        state.1 += 1;
+        self.changed.notify_all();
     }
 }
 
 struct Client {
     frames: Sender<Frame>,
-    budget: Arc<Budget>,
     stream: UnixStream,
     /// Whether its terminals outlive it.
     keep: bool,
@@ -115,7 +142,6 @@ impl Daemon {
     fn drop_client(&mut self, client: u64) {
         let keep = match self.clients.remove(&client) {
             Some(gone) => {
-                gone.budget.close();
                 let _ = gone.stream.shutdown(std::net::Shutdown::Both);
                 gone.keep
             }
@@ -131,6 +157,7 @@ impl Daemon {
             if keep {
                 if let Some(term) = self.terms.get_mut(&id) {
                     term.owner = None;
+                    term.credit.reset();
                 }
             } else if let Some(term) = self.terms.remove(&id) {
                 kill(term);
@@ -220,7 +247,12 @@ fn watch(shared: Shared, path: &Path, _lock: File) {
             let Some(owner) = term.owner else {
                 continue;
             };
-            let info = inspect(term);
+            let mut info = inspect(term);
+            // An unreadable directory (a program of another user's, say)
+            // keeps the last one known.
+            if info.1.is_none() {
+                info.1.clone_from(&term.info.1);
+            }
             if info != term.info {
                 term.info = info.clone();
                 updates.push((owner, id, info));
@@ -262,7 +294,6 @@ fn serve_client(shared: &Shared, stream: UnixStream) -> Result<()> {
     let control = stream.try_clone()?;
     let mut writer = io::BufWriter::new(stream);
     let (frames, queue) = mpsc::channel::<Frame>();
-    let budget = Arc::new(Budget::default());
     let id = {
         let mut daemon = lock(shared);
         daemon.next_client += 1;
@@ -271,7 +302,6 @@ fn serve_client(shared: &Shared, stream: UnixStream) -> Result<()> {
             id,
             Client {
                 frames,
-                budget: budget.clone(),
                 stream: control,
                 keep: true,
             },
@@ -282,17 +312,10 @@ fn serve_client(shared: &Shared, stream: UnixStream) -> Result<()> {
         .name("ratspace-host-writer".into())
         .spawn(move || {
             for frame in queue {
-                let output = match &frame {
-                    Frame::Output(_, bytes) => bytes.len(),
-                    _ => 0,
-                };
-                let written = write_frame(&mut writer, &frame);
-                budget.release(output);
-                if written.is_err() {
+                if write_frame(&mut writer, &frame).is_err() {
                     break;
                 }
             }
-            budget.close();
         })?;
     let result = (|| -> Result<()> {
         while let Some(frame) = read_frame(&mut reader)? {
@@ -378,10 +401,11 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                 }
             }
             Message::Kill { term } => {
+                // Its own terminal, or one nobody shows.
                 if daemon
                     .terms
                     .get(&term)
-                    .is_some_and(|t| t.owner == Some(client))
+                    .is_some_and(|t| t.owner.is_none_or(|owner| owner == client))
                     && let Some(term) = daemon.terms.remove(&term)
                 {
                     kill(term);
@@ -394,6 +418,17 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                     .filter(|t| t.owner == Some(client))
                 {
                     term.owner = None;
+                    term.credit.reset();
+                }
+            }
+            Message::Ack { term, bytes } => {
+                if let Some(term) = daemon.terms.get(&term).filter(|t| t.owner == Some(client)) {
+                    term.credit.ack(bytes);
+                }
+            }
+            Message::Keep { keep } => {
+                if let Some(target) = daemon.clients.get_mut(&client) {
+                    target.keep = keep;
                 }
             }
             Message::List { req } => {
@@ -417,17 +452,20 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
     Ok(())
 }
 
-/// Hangs up a terminal: its PTY closes, its process groups get SIGHUP, and
-/// SIGKILL after a grace period.
+/// Hangs up a terminal: its process groups get SIGHUP, and after a grace
+/// period whatever still runs in its session gets SIGKILL, background jobs
+/// included, so the PTY closes.
 fn kill(term: Term) {
-    use smithay::reexports::rustix::process::{Pid, Signal, kill_process_group};
+    use smithay::reexports::rustix::process::{Pid, Signal, kill_process, kill_process_group};
     let Term {
         master,
         input,
         mut killer,
         pid,
+        credit,
         ..
     } = term;
+    credit.reset();
     let foreground = master
         .process_group_leader()
         .and_then(Pid::from_raw)
@@ -446,10 +484,33 @@ fn kill(term: Term) {
     let _ = killer.kill();
     thread::spawn(move || {
         thread::sleep(KILL_GRACE);
+        // The shell leads the session: its members carry its pid.
+        let members = pid.map(session_members).unwrap_or_default();
+        for member in members.into_iter().filter_map(Pid::from_raw) {
+            let _ = kill_process(member, Signal::KILL);
+        }
         for group in groups {
             let _ = kill_process_group(group, Signal::KILL);
         }
     });
+}
+
+/// The processes of session `session`.
+fn session_members(session: u32) -> Vec<i32> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|pid| {
+            fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                // pid (comm) state ppid pgrp session …; comm may hold spaces.
+                stat.rsplit_once(')')
+                    .and_then(|(_, rest)| rest.split_whitespace().nth(3)?.parse::<u32>().ok())
+                    == Some(session)
+            })
+        })
+        .collect()
 }
 
 fn clamp(cols: u16, rows: u16) -> (u16, u16) {
@@ -480,6 +541,7 @@ fn attach(
         return Err("no such terminal".into());
     };
     let previous = term.owner.replace(client);
+    term.credit.reset();
     resize(term, cols, rows);
     term.info = Default::default();
     let pid = term.pid;
@@ -561,6 +623,7 @@ fn spawn(
             pid,
             terminal: Terminal::new(cols, rows)?,
             owner: Some(client),
+            credit: Arc::default(),
             info: Default::default(),
         },
     );
@@ -602,10 +665,14 @@ fn relay(shared: &Shared, id: u64, mut reader: Box<dyn Read + Send>) {
             };
             let replies = term.terminal.process_output(bytes).unwrap_or_default();
             match term.owner {
-                Some(owner) => daemon
-                    .clients
-                    .get(&owner)
-                    .map(|c| (c.frames.clone(), c.budget.clone())),
+                Some(owner) => {
+                    let credit = term.credit.clone();
+                    let generation = credit.generation();
+                    daemon
+                        .clients
+                        .get(&owner)
+                        .map(|c| (c.frames.clone(), credit, generation))
+                }
                 None => {
                     if !replies.is_empty() {
                         let _ = term.input.try_send(replies);
@@ -614,10 +681,10 @@ fn relay(shared: &Shared, id: u64, mut reader: Box<dyn Read + Send>) {
                 }
             }
         };
-        // Wait for the client outside the lock: a slow client holds up only
-        // its own terminals.
-        if let Some((frames, budget)) = target
-            && budget.reserve(count)
+        // Wait for the client outside the lock: a busy pane holds up only
+        // its own terminal.
+        if let Some((frames, credit, generation)) = target
+            && credit.reserve(generation, count)
         {
             let _ = frames.send(Frame::Output(id, bytes.to_vec()));
         }
@@ -671,4 +738,50 @@ pub(crate) fn bridge() -> Result<()> {
     }
     drop(up);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credit_waits_for_acks_and_wakes_for_a_new_owner() {
+        let credit = Arc::new(Credit::default());
+        let generation = credit.generation();
+        assert!(credit.reserve(generation, WINDOW));
+        // Full: a reader waits until the client acknowledges.
+        let waiting = {
+            let credit = credit.clone();
+            thread::spawn(move || credit.reserve(generation, 10))
+        };
+        thread::sleep(Duration::from_millis(50));
+        assert!(!waiting.is_finished());
+        credit.ack(WINDOW as u64);
+        assert!(waiting.join().unwrap());
+        // Full again: a new owner wakes the reader, whose output is dropped.
+        assert!(credit.reserve(generation, WINDOW));
+        let waiting = {
+            let credit = credit.clone();
+            thread::spawn(move || credit.reserve(generation, 10))
+        };
+        thread::sleep(Duration::from_millis(50));
+        credit.reset();
+        assert!(!waiting.join().unwrap());
+        assert!(credit.reserve(credit.generation(), 10));
+    }
+
+    #[test]
+    fn finds_the_processes_of_a_session() {
+        let own = std::fs::read_to_string("/proc/self/stat").unwrap();
+        let session: u32 = own
+            .rsplit_once(')')
+            .unwrap()
+            .1
+            .split_whitespace()
+            .nth(3)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(session_members(session).contains(&(std::process::id() as i32)));
+    }
 }

@@ -7,8 +7,8 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError},
     },
     thread,
     time::{Duration, Instant},
@@ -39,19 +39,25 @@ pub(crate) struct TermInfo {
     pub command: Option<String>,
 }
 
+/// Where a terminal's output goes. Unbounded: the daemon keeps what is in
+/// flight within its window until the pane acknowledges it.
 struct Sink {
-    events: SyncSender<Event>,
+    events: Sender<Event>,
     info: Arc<Mutex<TermInfo>>,
 }
-
-/// Output chunks queued for a pane before its connection waits for it.
-const SINK_QUEUE: usize = 256;
 
 /// A request waiting for its answer, and the terminal it registers.
 type Pending = (SyncSender<Message>, Option<Sink>);
 
+/// What the send thread writes.
+enum Out {
+    Frame(Frame),
+    /// Everything before it is written: tell the sender, and stop.
+    Close(Sender<()>),
+}
+
 pub(crate) struct Connection {
-    frames: SyncSender<Frame>,
+    frames: Sender<Out>,
     alive: AtomicBool,
     next_req: AtomicU64,
     replies: Mutex<HashMap<u64, Pending>>,
@@ -69,7 +75,11 @@ pub(crate) struct Connection {
 #[derive(Default)]
 struct Registry {
     connections: HashMap<Option<String>, Arc<Connection>>,
-    failures: HashMap<String, Instant>,
+    /// Machines whose daemon couldn't be reached: when, and why.
+    failures: HashMap<String, (Instant, String)>,
+    /// Held while connecting to a machine, so its terminals share one
+    /// connection attempt instead of starting one ssh each.
+    connecting: HashMap<Option<String>, Arc<Mutex<()>>>,
 }
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -85,12 +95,32 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
 /// opened, and the daemon started, on first use and after it went away.
 pub(crate) fn connection(machine: Option<&MachineConfig>) -> Result<Arc<Connection>> {
     let key = machine.map(|m| m.name.clone());
-    if let Some(connection) = registry()
-        .connections
-        .get(&key)
-        .filter(|c| c.alive.load(Ordering::Acquire))
+    let live = |key: &Option<String>| {
+        registry()
+            .connections
+            .get(key)
+            .filter(|c| c.alive.load(Ordering::Acquire))
+            .cloned()
+    };
+    if let Some(connection) = live(&key) {
+        return Ok(connection);
+    }
+    let turn = registry()
+        .connecting
+        .entry(key.clone())
+        .or_default()
+        .clone();
+    let _turn = turn.lock().unwrap_or_else(|p| p.into_inner());
+    // Someone else may have connected meanwhile.
+    if let Some(connection) = live(&key) {
+        return Ok(connection);
+    }
+    // Others waiting for the same machine just failed with us.
+    if let Some(machine) = machine
+        && let Some((at, why)) = registry().failures.get(&machine.name)
+        && at.elapsed() < Duration::from_secs(1)
     {
-        return Ok(connection.clone());
+        bail!("{why}");
     }
     // Connect without holding the registry: ssh can take seconds.
     let connection = match machine {
@@ -114,13 +144,13 @@ pub(crate) fn worth_trying(machine: &MachineConfig) -> bool {
     registry()
         .failures
         .get(&machine.name)
-        .is_none_or(|at| at.elapsed() >= FAILURE_MEMORY)
+        .is_none_or(|(at, _)| at.elapsed() >= FAILURE_MEMORY)
 }
 
-fn note_failure(machine: &MachineConfig) {
+fn note_failure(machine: &MachineConfig, why: String) {
     registry()
         .failures
-        .insert(machine.name.clone(), Instant::now());
+        .insert(machine.name.clone(), (Instant::now(), why));
 }
 
 fn connect_remote(machine: &MachineConfig) -> Result<Arc<Connection>> {
@@ -130,22 +160,111 @@ fn connect_remote(machine: &MachineConfig) -> Result<Arc<Connection>> {
         // Never prompt: a terminal that needs a password or a new host key
         // falls back to plain ssh, where the user can answer.
         .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"])
+        // Notice a dead link (a suspend, a network change) within 30 s.
+        .args([
+            "-o",
+            "ServerAliveInterval=10",
+            "-o",
+            "ServerAliveCountMax=3",
+        ])
         .arg(machine.destination())
         .arg("--")
         .arg(format!("{} host bridge", machine.remote_command()))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     let mut child = command.spawn().context("start ssh")?;
     let reader = child.stdout.take().context("ssh stdout")?;
     let writer = child.stdin.take().context("ssh stdin")?;
+    // Keep ssh's last words for the error, and keep its stderr drained.
+    let said = Arc::new(Mutex::new(String::new()));
+    if let Some(mut stderr) = child.stderr.take() {
+        let said = said.clone();
+        thread::spawn(move || {
+            let mut buffer = [0u8; 1024];
+            while let Ok(count) = stderr.read(&mut buffer) {
+                if count == 0 {
+                    break;
+                }
+                let mut said = said.lock().unwrap_or_else(|p| p.into_inner());
+                said.push_str(&String::from_utf8_lossy(&buffer[..count]));
+                if said.len() > 4096 {
+                    let cut = said.len() - 2048;
+                    let cut = (cut..said.len())
+                        .find(|i| said.is_char_boundary(*i))
+                        .unwrap_or(0);
+                    said.drain(..cut);
+                }
+            }
+        });
+    }
     // Terminals on other machines survive a lost connection.
     match Connection::open(Box::new(reader), Box::new(writer), Some(child), true) {
         Ok(connection) => Ok(connection),
         Err(error) => {
-            note_failure(machine);
-            Err(error).with_context(|| format!("reach the host daemon on {}", machine.name))
+            // Give the stderr thread a moment to read what ssh printed.
+            thread::sleep(Duration::from_millis(50));
+            let said = said.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let last = said.lines().map(str::trim).rfind(|line| !line.is_empty());
+            let error = match last {
+                Some(line) => error.context(line.to_owned()),
+                None => error,
+            }
+            .context(format!("reach the host daemon on {}", machine.name));
+            note_failure(machine, format!("{error:#}"));
+            Err(error)
         }
+    }
+}
+
+/// Stops tracking a remote connection's ssh, reaping it.
+fn reap(child: Option<Child>) {
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// Tells every daemon this compositor is done with what it sent, and waits
+/// briefly until it is written: the last Kill and Detach messages of a
+/// shutdown reach the daemon.
+pub(crate) fn shutdown() {
+    let connections: Vec<_> = registry().connections.drain().map(|(_, c)| c).collect();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let done: Vec<_> = connections
+        .iter()
+        .filter_map(|connection| {
+            let (tx, rx) = mpsc::channel();
+            connection.frames.send(Out::Close(tx)).ok().map(|()| rx)
+        })
+        .collect();
+    for rx in done {
+        let _ = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+    }
+}
+
+/// Hangs up the local daemon's detached terminals.
+pub(crate) fn kill_detached_local() {
+    let Ok(connection) = connection(None) else {
+        return;
+    };
+    let Ok(terms) = connection.list() else {
+        return;
+    };
+    for term in terms.iter().filter(|t| !t.attached) {
+        eprintln!(
+            "ratspace: hanging up terminal {} that no pane shows",
+            term.term
+        );
+        connection.send(Frame::Message(Message::Kill { term: term.term }));
+    }
+}
+
+/// Tells the local daemon whether this compositor's terminals outlive it.
+pub(crate) fn update_keep(keep: bool) {
+    let local = registry().connections.get(&None).cloned();
+    if let Some(local) = local {
+        local.send(Frame::Message(Message::Keep { keep }));
     }
 }
 
@@ -173,10 +292,7 @@ impl Connection {
         let (frame, mut reader) = match answered.recv_timeout(REPLY_TIMEOUT + REPLY_TIMEOUT) {
             Ok(answer) => answer,
             Err(_) => {
-                if let Some(mut child) = child {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
+                reap(child);
                 bail!("the host daemon didn't answer")
             }
         };
@@ -188,13 +304,17 @@ impl Connection {
                 ..
             }))) if version == VERSION => (home, instance),
             Ok(Some(Frame::Message(Message::Welcome { version, .. }))) => {
+                reap(child);
                 bail!(
                     "the host daemon speaks protocol {version}, not {VERSION}; restart it with 'ratspace host stop'"
                 )
             }
-            _ => bail!("the host daemon didn't answer"),
+            _ => {
+                reap(child);
+                bail!("the host daemon didn't answer")
+            }
         };
-        let (frames, queue) = mpsc::sync_channel::<Frame>(4096);
+        let (frames, queue) = mpsc::channel::<Out>();
         let connection = Arc::new(Self {
             frames,
             alive: AtomicBool::new(true),
@@ -209,9 +329,18 @@ impl Connection {
         thread::Builder::new()
             .name("ratspace-host-send".into())
             .spawn(move || {
-                for frame in queue {
-                    if write_frame(&mut writer, &frame).is_err() {
-                        break;
+                for out in queue {
+                    match out {
+                        Out::Frame(frame) => {
+                            if write_frame(&mut writer, &frame).is_err() {
+                                break;
+                            }
+                        }
+                        Out::Close(done) => {
+                            let _ = writer.flush();
+                            let _ = done.send(());
+                            break;
+                        }
                     }
                 }
             })?;
@@ -235,6 +364,7 @@ impl Connection {
     fn lost(&self) {
         self.alive.store(false, Ordering::Release);
         self.replies.lock().unwrap().clear();
+        self.abandoned.lock().unwrap().clear();
         let sinks: Vec<_> = self.sinks.lock().unwrap().drain().collect();
         for (_, sink) in sinks {
             let _ = sink.events.send(Event::Lost);
@@ -253,6 +383,10 @@ impl Connection {
                 let events = sinks().get(&term).map(|sink| sink.events.clone());
                 if let Some(events) = events {
                     let _ = events.send(Event::Data(bytes));
+                } else {
+                    // Nobody reads it: don't hold the terminal up.
+                    let bytes = bytes.len() as u64;
+                    self.send(Frame::Message(Message::Ack { term, bytes }));
                 }
             }
             Frame::Input(..) => {}
@@ -267,7 +401,7 @@ impl Connection {
                         let _ = reply.send(message);
                     } else if let Some(created) = self.abandoned.lock().unwrap().remove(&req) {
                         // Nobody waits for it any more: don't leave it behind.
-                        let _ = self.frames.try_send(Frame::Message(if created {
+                        self.send(Frame::Message(if created {
                             Message::Kill { term }
                         } else {
                             Message::Detach { term }
@@ -277,6 +411,8 @@ impl Connection {
                 Message::Failed { req, .. } | Message::Terms { req, .. } => {
                     if let Some((reply, _)) = self.replies.lock().unwrap().remove(&req) {
                         let _ = reply.send(message);
+                    } else {
+                        self.abandoned.lock().unwrap().remove(&req);
                     }
                 }
                 Message::Exited { term, code } => {
@@ -311,7 +447,7 @@ impl Connection {
     }
 
     fn send(&self, frame: Frame) -> bool {
-        self.alive.load(Ordering::Acquire) && self.frames.try_send(frame).is_ok()
+        self.alive.load(Ordering::Acquire) && self.frames.send(Out::Frame(frame)).is_ok()
     }
 
     fn request(&self, build: impl FnOnce(u64) -> Message, sink: Option<Sink>) -> Result<Message> {
@@ -329,6 +465,9 @@ impl Connection {
             Err(RecvTimeoutError::Timeout) => {
                 if self.replies.lock().unwrap().remove(&req).is_some() {
                     self.abandoned.lock().unwrap().insert(req, creates);
+                } else if let Ok(message) = rx.try_recv() {
+                    // The answer came just now.
+                    return Ok(message);
                 }
                 bail!("the host daemon didn't answer")
             }
@@ -343,8 +482,12 @@ impl Connection {
         }
     }
 
-    fn open_term(self: &Arc<Self>, message: impl FnOnce(u64) -> Message) -> Result<Live> {
-        let (events, output) = mpsc::sync_channel(SINK_QUEUE);
+    fn open_term(
+        self: &Arc<Self>,
+        repaint: bool,
+        message: impl FnOnce(u64) -> Message,
+    ) -> Result<Live> {
+        let (events, output) = mpsc::channel();
         let info = Arc::new(Mutex::new(TermInfo::default()));
         let sink = Sink {
             events,
@@ -357,6 +500,7 @@ impl Connection {
                 pid,
                 output,
                 info,
+                repaint,
             }),
             Message::Failed { message, .. } => Err(anyhow!(message)),
             _ => Err(anyhow!("unexpected answer")),
@@ -366,10 +510,7 @@ impl Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.get_mut().unwrap().take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        reap(self.child.get_mut().unwrap().take());
     }
 }
 
@@ -380,7 +521,28 @@ struct Live {
     pid: Option<u32>,
     output: Receiver<Event>,
     info: Arc<Mutex<TermInfo>>,
+    /// Attached to a running terminal: its first output is the repaint.
+    repaint: bool,
 }
+
+impl Live {
+    /// Lets go of the terminal: hangs it up, or leaves it running.
+    fn release(&self, kill: bool) {
+        let term = self.term;
+        self.connection.send(Frame::Message(if kill {
+            Message::Kill { term }
+        } else {
+            Message::Detach { term }
+        }));
+        self.connection.sinks.lock().unwrap().remove(&term);
+    }
+}
+
+/// What a connection attempt finishing after its pane let go does with
+/// the terminal it got.
+const KEEP_GOING: u8 = 0;
+const LET_GO: u8 = 1;
+const HANG_UP: u8 = 2;
 
 /// What to start when there is no terminal to attach to.
 #[derive(Clone)]
@@ -421,8 +583,16 @@ pub(crate) struct HostedPty {
     size: (u16, u16),
     link: Link,
     create: Option<Create>,
-    /// Whether it was ever attached; until then a failure is reported, not retried.
+    /// Whether it was ever attached; a terminal gone after that has exited.
     attached: bool,
+    /// Whether a machine that can't be reached is retried, rather than
+    /// reported so the caller can start the terminal another way.
+    retry: bool,
+    /// Set once the pane lets go, for an attempt still connecting.
+    cancel: Arc<AtomicU8>,
+    /// The next output is a repaint, and whether the last one was.
+    repainting: bool,
+    replayed: bool,
     /// Input typed before the terminal was attached.
     pending: Vec<u8>,
     code: Option<u32>,
@@ -457,7 +627,7 @@ impl HostedPty {
         rows: u16,
     ) -> Result<Self> {
         let create = Create { argv, cwd, env };
-        let live = open(None, None, None, Some(&create), (cols, rows))
+        let live = open(None, None, None, Some(&create), true, (cols, rows))
             .context("start a terminal on the host")?;
         Ok(Self::live(None, live, (cols, rows)))
     }
@@ -469,12 +639,13 @@ impl HostedPty {
         cols: u16,
         rows: u16,
     ) -> Result<Self> {
-        let live = open(None, Some(term), instance, None, (cols, rows))?;
+        let live = open(None, Some(term), instance, None, false, (cols, rows))?;
         Ok(Self::live(None, live, (cols, rows)))
     }
 
     /// A terminal on another machine, connected in the background: attached
-    /// to `term` if given (and still there), else started.
+    /// to `term` if given (and still there), else started. With `retry`, a
+    /// machine that can't be reached is tried again until it can.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn remote(
         machine: &MachineConfig,
@@ -485,6 +656,7 @@ impl HostedPty {
         env: HashMap<String, String>,
         cols: u16,
         rows: u16,
+        retry: bool,
     ) -> Self {
         Self {
             machine: Some(machine.clone()),
@@ -493,8 +665,12 @@ impl HostedPty {
             size: (cols.max(1), rows.max(1)),
             link: waiting(),
             create: Some(Create { argv, cwd, env }),
+            attached: false,
             // A restored terminal waits for its machine instead of falling back.
-            attached: term.is_some(),
+            retry: retry || term.is_some(),
+            cancel: Arc::default(),
+            repainting: false,
+            replayed: false,
             pending: Vec::new(),
             code: None,
             info: TermInfo::default(),
@@ -504,6 +680,7 @@ impl HostedPty {
     }
 
     fn live(machine: Option<&MachineConfig>, live: Live, size: (u16, u16)) -> Self {
+        let repainting = live.repaint;
         Self {
             machine: machine.cloned(),
             term: Some(live.term),
@@ -514,6 +691,10 @@ impl HostedPty {
             link: Link::Live(live),
             create: None,
             attached: true,
+            retry: true,
+            cancel: Arc::default(),
+            repainting,
+            replayed: false,
             pending: Vec::new(),
             code: None,
             info: TermInfo::default(),
@@ -566,11 +747,11 @@ impl HostedPty {
                         .send(Frame::Input(live.term, chunk.to_vec()));
                 }
             }
-            // Keep what is typed while connecting, within reason.
-            Link::Waiting { .. }
-                if !self.attached && self.pending.len() + bytes.len() <= 64 * 1024 =>
-            {
-                self.pending.extend_from_slice(bytes);
+            // Keep what is typed while first connecting, within reason.
+            Link::Waiting { .. } if !self.attached => {
+                let room = (64 * 1024usize).saturating_sub(self.pending.len());
+                self.pending
+                    .extend_from_slice(&bytes[..bytes.len().min(room)]);
             }
             _ => {}
         }
@@ -593,13 +774,27 @@ impl HostedPty {
             .map_or("the host daemon", |m| m.name.as_str())
     }
 
+    /// Whether the output the last poll returned was a repaint of what the
+    /// terminal already showed, rather than new output.
+    pub(crate) fn replayed(&self) -> bool {
+        self.replayed
+    }
+
     pub(crate) fn poll(&mut self) -> HostedPoll {
+        self.replayed = false;
         match &mut self.link {
             Link::Closed => HostedPoll::Closed,
             Link::Live(live) => {
                 self.info = live.info.lock().unwrap().clone();
                 match live.output.try_recv() {
-                    Ok(Event::Data(bytes)) => HostedPoll::Data(bytes),
+                    Ok(Event::Data(bytes)) => {
+                        live.connection.send(Frame::Message(Message::Ack {
+                            term: live.term,
+                            bytes: bytes.len() as u64,
+                        }));
+                        self.replayed = std::mem::take(&mut self.repainting);
+                        HostedPoll::Data(bytes)
+                    }
                     Ok(Event::Closed(code)) => {
                         self.code = code;
                         self.link = Link::Closed;
@@ -633,6 +828,7 @@ impl HostedPty {
                             self.home = live.connection.home.clone();
                             self.instance = live.connection.instance.clone();
                             self.attached = true;
+                            self.repainting = live.repaint;
                             if !self.pending.is_empty() {
                                 live.connection.send(Frame::Input(
                                     live.term,
@@ -651,7 +847,7 @@ impl HostedPty {
                             self.link = Link::Closed;
                             return HostedPoll::Closed;
                         }
-                        Ok(Err(error)) if !self.attached => {
+                        Ok(Err(error)) if !self.attached && !self.retry => {
                             self.link = Link::Closed;
                             return HostedPoll::Unreachable(error);
                         }
@@ -680,15 +876,23 @@ impl HostedPty {
                     let machine = self.machine.clone();
                     let (term, size, create) = (self.term, self.size, self.create.clone());
                     let instance = self.instance.clone();
+                    // Once attached here, a terminal that is gone has exited:
+                    // don't start its program again.
+                    let restart = !self.attached;
+                    let cancel = self.cancel.clone();
                     thread::spawn(move || {
                         let result = open(
                             machine.as_ref(),
                             term,
                             instance.as_deref(),
                             create.as_ref(),
+                            restart,
                             size,
                         );
-                        let _ = tx.send(result);
+                        // The pane let go meanwhile: don't leave the terminal behind.
+                        if let Err(mpsc::SendError(Ok(live))) = tx.send(result) {
+                            live.release(cancel.load(Ordering::Acquire) == HANG_UP);
+                        }
                     });
                     *attempt = Some(rx);
                 }
@@ -704,41 +908,42 @@ impl HostedPty {
     /// Hangs up the terminal's program. It stays attached, so the daemon
     /// forgets it once it exits.
     pub(crate) fn kill(mut self) {
+        self.cancel.store(HANG_UP, Ordering::Release);
         if let Link::Live(live) = &self.link {
-            live.connection
-                .send(Frame::Message(Message::Kill { term: live.term }));
+            live.release(true);
         }
         self.link = Link::Closed;
     }
 }
 
-/// Attaches to `term`, or, without one or once it is gone, starts `create`.
-/// A terminal of another daemon run than `instance` is gone too.
+/// Attaches to `term`, or, without one, starts `create`. A terminal of
+/// another daemon run than `instance` is gone (the daemon or its machine
+/// restarted), and is started again; one that is gone from this run is
+/// started again only with `restart`.
 fn open(
     machine: Option<&MachineConfig>,
     term: Option<u64>,
     instance: Option<&str>,
     create: Option<&Create>,
+    restart: bool,
     (cols, rows): (u16, u16),
 ) -> Result<Live> {
     let connection = connection(machine)?;
-    let term = term.filter(|_| {
-        instance.is_none_or(|instance| connection.instance.as_deref() == Some(instance))
-    });
-    if let Some(term) = term {
-        match connection.open_term(|req| Message::Attach {
+    let same_run = instance.is_some() && connection.instance.as_deref() == instance;
+    if let Some(term) = term.filter(|_| same_run) {
+        match connection.open_term(true, |req| Message::Attach {
             req,
             term,
             cols,
             rows,
         }) {
             Ok(live) => return Ok(live),
-            Err(error) if gone(&error) && create.is_some() => {}
+            Err(error) if gone(&error) && create.is_some() && restart => {}
             Err(error) => return Err(error),
         }
     }
     let create = create.context("no such terminal")?.clone();
-    connection.open_term(|req| Message::Create {
+    connection.open_term(false, |req| Message::Create {
         req,
         argv: create.argv,
         cwd: create.cwd,
@@ -749,12 +954,18 @@ fn open(
 }
 
 impl Drop for HostedPty {
-    /// A pane dropped without being closed leaves its program running.
+    /// A pane dropped without being closed leaves its program running, for
+    /// a restored session; without session restore, it hangs up.
     fn drop(&mut self) {
+        let kill = !super::keep();
+        let _ = self.cancel.compare_exchange(
+            KEEP_GOING,
+            if kill { HANG_UP } else { LET_GO },
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
         if let Link::Live(live) = &self.link {
-            live.connection
-                .send(Frame::Message(Message::Detach { term: live.term }));
-            live.connection.sinks.lock().unwrap().remove(&live.term);
+            live.release(kill);
         }
     }
 }

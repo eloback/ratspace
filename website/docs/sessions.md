@@ -50,6 +50,14 @@ A pane whose terminal the host daemon still runs is attached to it again.
 Otherwise, it starts over in its last directory: a shell, or its restore command.
 Components are not restored.
 
+Ratspace saves the session on SIGTERM, SIGINT and SIGHUP too, as when you quit
+it. Terminals the daemon runs that no restored pane shows, such as one opened
+just before a crash, are hung up after a restore.
+
+Without `restore`, nothing would attach the terminals again, so they end with
+Ratspace, on other machines too. A terminal on another machine still survives a
+lost connection.
+
 ### Restore commands
 
 A program can say what to run in its pane when the session is restored and its
@@ -61,5 +69,8 @@ ratspace restore --clear          # start a shell again
 ratspace restore --pane pane-3 -- htop
 ```
 
-The command runs in the pane's last directory, on local desks. Panes of remote
-desks start over with a shell on their machine.
+The command runs in the pane's last directory. On a remote desk it runs through
+the machine's host daemon; over plain SSH, the pane starts over with a shell.
+
+[Agent hooks](agents.md) set the restore command of a pane running Claude
+Code by themselves.

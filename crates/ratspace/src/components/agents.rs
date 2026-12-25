@@ -136,7 +136,13 @@ fn agents(snapshot: &Value) -> Vec<Agent> {
     let list = |key: &str| snapshot[key].as_array().cloned().unwrap_or_default();
     let desks = list("desks");
     let tabs = list("tabs");
-    let me = std::env::var("RATSPACE_PANE").ok();
+    // The pane this panel was opened for.
+    let me = std::env::var("RATSPACE_PANE").ok().and_then(|me| {
+        list("panes")
+            .iter()
+            .find(|pane| pane["id"].as_str() == Some(me.as_str()))
+            .and_then(|pane| pane["source_pane"].as_str().map(str::to_owned))
+    });
     let mut agents: Vec<Agent> = list("panes")
         .iter()
         .filter(|pane| pane["component"].is_null() && pane["open"] != false)
@@ -145,9 +151,16 @@ fn agents(snapshot: &Value) -> Vec<Agent> {
             let title = pane["title"].as_str().unwrap_or_default();
             let job = title.split(" · ").next().unwrap_or_default();
             let command = pane["command"].as_str().unwrap_or_default();
+            // The program's name, without Nix wrapper decorations.
+            let program = command
+                .split_whitespace()
+                .next()
+                .and_then(|path| path.rsplit('/').next())
+                .map(|name| name.trim_start_matches('.').trim_end_matches("-wrapped"))
+                .unwrap_or_default();
             let known = KNOWN
                 .iter()
-                .any(|name| job.eq_ignore_ascii_case(name) || command.ends_with(name));
+                .any(|name| job.eq_ignore_ascii_case(name) || program == *name);
             if records.is_empty() && !known {
                 return None;
             }
@@ -206,6 +219,7 @@ impl Agents {
     fn refresh(&mut self) {
         match workspace::call("workspace.snapshot", &json!({})) {
             Ok(snapshot) => {
+                self.error = None;
                 let selected = self
                     .matches
                     .get(self.selected)
@@ -342,7 +356,12 @@ impl Component for Agents {
                     self.query.pop();
                     self.filter();
                 }
-                KeyCode::Char(c) if self.query.len() < 96 => {
+                KeyCode::Char(c)
+                    if self.query.len() < 96
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
                     self.query.extend(c.to_lowercase());
                     self.filter();
                 }
@@ -385,6 +404,7 @@ mod tests {
             "panes": [
                 {"id": "pane-1", "desk": "desk-1", "tab": "tab-1", "title": "zsh · ~", "statuses": []},
                 {"id": "pane-2", "desk": "desk-1", "tab": "tab-1", "title": "claude · ~/web", "statuses": []},
+                {"id": "pane-5", "desk": "desk-1", "tab": "tab-1", "title": "x", "command": "/nix/store/x/bin/.stamp-wrapped", "statuses": []},
                 {"id": "pane-3", "desk": "desk-2", "tab": "tab-2", "title": "x", "statuses": [
                     {"state": "working", "app": "codex"},
                     {"state": "blocked", "app": "codex", "message": "Allow rm?"}
