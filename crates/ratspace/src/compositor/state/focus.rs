@@ -779,6 +779,11 @@ impl State {
 
     /// Moves keyboard focus between a Wayland app and the shell.
     pub(super) fn set_app_focus(&mut self, surface: Option<WlSurface>) {
+        // The keyboard stays with the window when a click lands in one of its
+        // menus. A menu closes before the app acts on the click, and focus on
+        // a closed surface makes Smithay refuse the app's clipboard ("Copy
+        // image" in a browser's context menu).
+        let surface = surface.map(|surface| self.app_root_surface(&surface));
         self.shell_key_repeat = None;
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let layer = self.exclusive_layer();
