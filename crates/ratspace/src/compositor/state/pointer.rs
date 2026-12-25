@@ -303,7 +303,15 @@ impl State {
                 if vertical != 0.0 && self.scroll_terminal((point.x, point.y), vertical) {
                     return None;
                 }
-                self.send_pointer_motion(point, Event::time_msec(&event));
+                // Only move the pointer focus when the surface under it changed
+                // (a layout change without motion). A motion before every
+                // scroll makes Xwayland switch between its pointer devices, and
+                // Chromium over X11 (Steam) drops the scroll after each switch.
+                let under = self.surface_at_pointer((point.x, point.y)).map(|(surface, _)| surface);
+                let pointer = self.seat.get_pointer().expect("pointer was created");
+                if !pointer.is_grabbed() && pointer.current_focus() != under {
+                    self.send_pointer_motion(point, Event::time_msec(&event));
+                }
                 let mut frame = AxisFrame::new(Event::time_msec(&event)).source(event.source());
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     if let Some(value) = event.amount(axis) {
