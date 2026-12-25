@@ -56,6 +56,7 @@ mod panes;
 mod pointer;
 mod pointer_lock;
 mod window_panes;
+mod fullscreen;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
@@ -125,6 +126,12 @@ pub(crate) struct State {
     pending_window_panes: Vec<WlSurface>,
     /// Panes opened for an extra window: (window pane, the pane it split from).
     window_slots: Vec<(PaneId, PaneId)>,
+    /// A pane whose windows cover the whole output (Leader+Shift+f or an
+    /// app's fullscreen request), while its tab is visible.
+    fullscreen_pane: Option<PaneId>,
+    /// Windows that asked for fullscreen before they had a pane of their
+    /// own; applied once placed (a game would otherwise fullscreen Steam).
+    fullscreen_after_placement: Vec<WlSurface>,
     api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
@@ -390,6 +397,8 @@ impl State {
             window_panes: Vec::new(),
             pending_window_panes: Vec::new(),
             window_slots: Vec::new(),
+            fullscreen_pane: None,
+            fullscreen_after_placement: Vec::new(),
             api: api::WorkspaceApi::default(),
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),

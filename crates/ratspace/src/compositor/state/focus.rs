@@ -538,9 +538,9 @@ impl State {
                 }
             }
             Some(MultiplexerAction::ToggleFullscreen) => {
-                if self.space.visible
-                    && let Err(error) = self.toggle_space_fullscreen()
-                {
+                if !self.space.visible {
+                    self.set_pane_fullscreen(None, None);
+                } else if let Err(error) = self.toggle_space_fullscreen() {
                     self.stop_with_error(error.context("toggle space fullscreen"));
                 }
             }

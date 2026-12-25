@@ -381,6 +381,9 @@ impl State {
 
     /// Converts a pane's full cell area into Wayland logical coordinates.
     pub(super) fn pane_bounds(&self, pane_id: PaneId) -> Option<((i32, i32), Size<i32, Logical>)> {
+        if let Some(bounds) = self.fullscreen_bounds(pane_id) {
+            return Some(bounds);
+        }
         let output = self.output.as_ref()?;
         let output_size = self.desktop.output_geometry(output)?.size;
         let (cols, rows) = self.terminal_size();
@@ -461,6 +464,9 @@ impl State {
         &self,
         pane_id: PaneId,
     ) -> Option<((i32, i32), Size<i32, Logical>)> {
+        if let Some(bounds) = self.fullscreen_bounds(pane_id) {
+            return Some(bounds);
+        }
         let multiplexer = self.multiplexer.as_ref()?;
         let output = self.output.as_ref()?;
         let output_size = self.desktop.output_geometry(output)?.size;

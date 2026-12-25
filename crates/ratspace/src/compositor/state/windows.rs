@@ -199,6 +199,13 @@ impl State {
                     .unwrap_or(0);
                 return usize::MAX - rank;
             }
+            // Front first: a fullscreen window, then floating, then tiled.
+            if window
+                .toplevel()
+                .is_some_and(|toplevel| self.window_is_fullscreen(toplevel.wl_surface()))
+            {
+                return 0;
+            }
             let is_floating = window
                 .toplevel()
                 .and_then(|toplevel| self.window_pane_id(toplevel.wl_surface()))
@@ -207,7 +214,7 @@ impl State {
                         .as_ref()
                         .is_some_and(|multiplexer| multiplexer.pane_is_floating(pane))
                 });
-            usize::from(!is_floating)
+            1 + usize::from(!is_floating)
         });
         for window in windows {
             let Some(surface) = window

@@ -87,6 +87,15 @@ impl CompositorHandler for State {
             }
         }
         self.place_new_window(surface);
+        if let Some(index) = self.fullscreen_after_placement.iter().position(|s| s == surface)
+            && !self.pending_window_panes.contains(surface)
+        {
+            self.fullscreen_after_placement.swap_remove(index);
+            let pane = self.window_pane_id(surface);
+            if pane.is_some() && !self.space.visible {
+                self.set_pane_fullscreen(pane, Some(true));
+            }
+        }
         let pane_size = if self.space.visible {
             self.space_app_bounds(surface).map(|(_, size)| size)
         } else {
@@ -273,6 +282,39 @@ impl XdgShellHandler for State {
         self.request_redraw();
     }
 
+    fn fullscreen_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        let pane = self.window_pane_id(surface.wl_surface());
+        // Not placed yet: its pane is still the one that launched it.
+        if self.pending_window_panes.contains(surface.wl_surface()) {
+            if !self.fullscreen_after_placement.contains(surface.wl_surface()) {
+                self.fullscreen_after_placement.push(surface.wl_surface().clone());
+            }
+            return;
+        }
+        if pane.is_some() && !self.space.visible {
+            self.set_pane_fullscreen(pane, Some(true));
+        }
+        // A configure is owed either way.
+        if surface.is_initial_configure_sent() {
+            surface.send_pending_configure();
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.fullscreen_after_placement.retain(|s| s != surface.wl_surface());
+        let pane = self.window_pane_id(surface.wl_surface());
+        if pane.is_some() && self.fullscreen_pane == pane {
+            self.set_pane_fullscreen(pane, Some(false));
+        }
+        if surface.is_initial_configure_sent() {
+            surface.send_pending_configure();
+        }
+    }
+
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
         surface.with_pending_state(|state| {
             state.geometry = positioner.get_geometry();
@@ -328,6 +370,13 @@ impl XdgShellHandler for State {
         self.window_panes
             .retain(|(window_surface, _)| window_surface != wl_surface);
         self.pending_window_panes.retain(|s| s != wl_surface);
+        self.fullscreen_after_placement.retain(|s| s != wl_surface);
+        if let Some(id) = pane
+            && self.fullscreen_pane == Some(id)
+            && !self.window_panes.iter().any(|(_, other)| *other == id)
+        {
+            self.fullscreen_pane = None;
+        }
         let window = self
             .desktop
             .elements()
