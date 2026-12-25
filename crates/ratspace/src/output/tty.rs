@@ -766,6 +766,7 @@ impl TtyBackend {
                 .into_iter()
                 .map(OutputElement::CursorSurface),
         );
+        super::screenshot::capture_pending(state, &mut self.renderer, &self.output, &elements);
         let frame = match self.drm_output.render_frame(
             &mut self.renderer,
             &elements,

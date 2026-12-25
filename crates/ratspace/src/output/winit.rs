@@ -447,6 +447,7 @@ impl WinitOutput {
                     .into_iter()
                     .map(OutputElement::Layer),
             );
+            super::screenshot::capture_pending(state, renderer, output, &elements);
             let rendered = damage_tracker
                 .render_output(
                     renderer,

@@ -132,6 +132,8 @@ pub(crate) struct State {
     /// Windows that asked for fullscreen before they had a pane of their
     /// own; applied once placed (a game would otherwise fullscreen Steam).
     fullscreen_after_placement: Vec<WlSurface>,
+    /// A screenshot to take on the next frame: the file, and the region.
+    pub(crate) screenshot: Option<(std::path::PathBuf, Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>>)>,
     api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
@@ -399,6 +401,7 @@ impl State {
             window_slots: Vec::new(),
             fullscreen_pane: None,
             fullscreen_after_placement: Vec::new(),
+            screenshot: None,
             api: api::WorkspaceApi::default(),
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),

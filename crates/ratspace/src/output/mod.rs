@@ -1,5 +1,6 @@
 #[cfg(feature = "tty")]
 mod cursor;
+mod screenshot;
 #[cfg(feature = "tty")]
 mod tty;
 mod winit;

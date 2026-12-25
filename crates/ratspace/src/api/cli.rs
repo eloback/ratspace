@@ -135,6 +135,14 @@ pub(crate) enum Command {
     Ping,
     /// Reload key bindings and the bar command from the config.
     Reload,
+    /// Write the screen, or a region of it, to a PAM image.
+    Screenshot {
+        /// The image to write.
+        path: PathBuf,
+        /// Only this region, in logical pixels.
+        #[arg(long, num_args = 4, value_names = ["X", "Y", "WIDTH", "HEIGHT"])]
+        region: Option<Vec<i32>>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -306,6 +314,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         } => ("api.list".into(), None),
         Command::Ping => ("ping".into(), None),
         Command::Reload => ("config.reload".into(), None),
+        Command::Screenshot { path, region } => {
+            params = json!({"path": std::env::current_dir()?.join(path), "region": region});
+            ("screenshot".into(), None)
+        }
         Command::Events => ("events.subscribe".into(), None),
     };
     let stream = match socket.or(inherited_socket) {
