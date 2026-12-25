@@ -54,6 +54,7 @@ mod pane_geometry;
 mod pane_mode;
 mod panes;
 mod pointer;
+mod pointer_lock;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
@@ -363,6 +364,7 @@ impl State {
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
+        pointer_lock::init(&display_handle);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
 
         let mut seat_state = SeatState::new();

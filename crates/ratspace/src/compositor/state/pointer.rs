@@ -1,6 +1,6 @@
 //! Pointer routing for multiplexer panes and Wayland surfaces.
 
-use super::{State, panes::PanePart};
+use super::{State, panes::PanePart, pointer_lock};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, InputEvent, MouseButton,
@@ -102,6 +102,18 @@ impl State {
                 None
             }
             InputEvent::PointerMotion { event } => {
+                let lock = if self.resize_drag.is_none() && self.dragged_pane.is_none() {
+                    self.relative_pointer_motion(
+                        event.delta(),
+                        event.delta_unaccel(),
+                        Event::time(&event),
+                    )
+                } else {
+                    pointer_lock::PointerLock::None
+                };
+                if matches!(lock, pointer_lock::PointerLock::Locked) {
+                    return None;
+                }
                 let (x, y) = self.pointer_location.unwrap_or((0.0, 0.0));
                 let delta = event.delta();
                 let (width, height) = self
@@ -114,6 +126,12 @@ impl State {
                     (x + delta.x).clamp(0.0, width),
                     (y + delta.y).clamp(0.0, height),
                 ));
+                let point = match &lock {
+                    pointer_lock::PointerLock::Confined(surface) => {
+                        self.confine_point(surface, (x, y), point)
+                    }
+                    _ => point,
+                };
                 self.set_pointer_location((point.x, point.y));
                 if self.resize_drag.is_some() {
                     self.resize_pointer((point.x, point.y));
