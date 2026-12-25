@@ -89,6 +89,19 @@ pub(crate) struct PointerConfig {
     /// Libinput acceleration in the range -1.0 to 1.0.
     pub(crate) touchpad_acceleration: f64,
     pub(crate) mouse_acceleration: f64,
+    /// Libinput acceleration profile for mice: adaptive (libinput's default)
+    /// or flat, where the pointer moves the same distance at every speed.
+    pub(crate) mouse_acceleration_profile: AccelerationProfile,
+}
+
+/// Libinput pointer acceleration profile.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(not(feature = "tty"), allow(dead_code))]
+pub(crate) enum AccelerationProfile {
+    #[default]
+    Adaptive,
+    Flat,
 }
 
 impl Default for PointerConfig {
@@ -98,6 +111,7 @@ impl Default for PointerConfig {
             cursor_size: None,
             touchpad_acceleration: 0.3,
             mouse_acceleration: 0.0,
+            mouse_acceleration_profile: AccelerationProfile::Adaptive,
         }
     }
 }

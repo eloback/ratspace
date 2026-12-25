@@ -109,6 +109,14 @@ impl TtyOutput {
         }
         let touchpad_acceleration = pointer.touchpad_acceleration;
         let mouse_acceleration = pointer.mouse_acceleration;
+        let mouse_acceleration_profile = match pointer.mouse_acceleration_profile {
+            crate::config::AccelerationProfile::Adaptive => {
+                smithay::reexports::input::AccelProfile::Adaptive
+            }
+            crate::config::AccelerationProfile::Flat => {
+                smithay::reexports::input::AccelProfile::Flat
+            }
+        };
         let (mut session, session_notifier) =
             LibSeatSession::new().context("create libseat session for TTY output")?;
         let seat_name = session.seat();
@@ -239,6 +247,9 @@ impl TtyOutput {
                     if device.has_capability(DeviceCapability::Pointer)
                         && device.config_accel_is_available()
                     {
+                        if !touchpad {
+                            let _ = device.config_accel_set_profile(mouse_acceleration_profile);
+                        }
                         let _ = device.config_accel_set_speed(if touchpad {
                             touchpad_acceleration
                         } else {
