@@ -60,15 +60,17 @@ impl WinitOutput {
         let size = backend.window_size();
         let scale_factor = backend.scale_factor();
         let dmabuf_formats: Vec<_> = backend.renderer().dmabuf_formats().into_iter().collect();
-        let default_feedback =
-            EGLDevice::device_for_display(backend.renderer().egl_context().display())
+        let render_node = EGLDevice::device_for_display(backend.renderer().egl_context().display())
+            .ok()
+            .and_then(|device| device.try_get_render_node().ok().flatten());
+        if let Some(node) = render_node {
+            state.install_explicit_sync(node);
+        }
+        let default_feedback = render_node.and_then(|node| {
+            DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats.clone())
+                .build()
                 .ok()
-                .and_then(|device| device.try_get_render_node().ok().flatten())
-                .and_then(|node| {
-                    DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats.clone())
-                        .build()
-                        .ok()
-                });
+        });
         let mut dmabuf_state = DmabufState::new();
         if let Some(feedback) = default_feedback {
             dmabuf_state

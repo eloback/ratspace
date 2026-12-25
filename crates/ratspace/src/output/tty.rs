@@ -159,6 +159,7 @@ impl TtyOutput {
         } else {
             dmabuf_state.create_global::<State>(state.display_handle(), dmabuf_formats);
         }
+        state.install_explicit_sync(node);
         let render_formats = renderer
             .egl_context()
             .dmabuf_render_formats()
