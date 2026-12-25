@@ -44,6 +44,22 @@ pub(crate) struct Config {
     /// Projects offered by the desk switcher.
     #[serde(default)]
     pub(crate) projects: Vec<ProjectConfig>,
+    /// Keeping terminals and layouts across restarts.
+    #[serde(default)]
+    pub(crate) session: SessionConfig,
+}
+
+/// Keeping terminals and layouts across restarts.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct SessionConfig {
+    /// Run terminals in the host daemon (`ratspace host`), so they keep
+    /// running when the compositor stops.
+    pub(crate) host: bool,
+    /// Save desks, tabs and layouts, and restore them at startup: terminals
+    /// the host daemon still runs are attached again, the others start
+    /// over in their directories.
+    pub(crate) restore: bool,
 }
 
 /// How desks open terminals.

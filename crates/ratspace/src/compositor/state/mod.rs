@@ -57,6 +57,7 @@ mod pane_mode;
 mod panes;
 mod pointer;
 mod pointer_lock;
+mod session;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
@@ -212,6 +213,7 @@ pub(crate) struct State {
     /// Environment variables passed to every shell pane.
     environment: HashMap<String, String>,
     desks: desks::DeskSettings,
+    session: session::SessionState,
     /// Multiplexer receiving PTY output and keyboard input.
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
@@ -460,6 +462,7 @@ impl State {
             pane_style,
             environment: config.env.clone(),
             desks: desks::DeskSettings::from_config(config),
+            session: session::SessionState::new(config),
             multiplexer: None,
             terminal_renderer: None,
             space: space::Space::default(),
@@ -951,6 +954,8 @@ impl State {
         self.resize_bindings = resize_bindings;
         self.move_bindings = move_bindings;
         self.desks = desks::DeskSettings::from_config(&config);
+        self.session.restore = config.session.restore;
+        crate::host::set_enabled(config.session.host);
 
         self.status_generation = self.status_generation.wrapping_add(1);
         // Dropping the old provider kills its command.

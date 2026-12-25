@@ -46,6 +46,7 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `tab.get`, `pane.get`, `app.get` | Optional `id` | Selected object by default |
 | `tab.focus`, `pane.focus`, `app.focus` | `id` | Focus the target |
 | `pane.cwd` | `id` | Foreground job or shell directory, or `null` |
+| `pane.restore` | `id`, `argv` list or `null` | What a restored session runs in the pane once its terminal is gone ([sessions](sessions.md)) |
 | `timeline.list` | Optional pane `id` | Recent events, newest first |
 | `events.subscribe` | None | Snapshot and live updates |
 

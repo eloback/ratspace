@@ -20,6 +20,8 @@ pub(crate) struct Pane {
     pub command: Option<String>,
     pub sources: Vec<PaneId>,
     pub output: serde_json::Value,
+    /// What a restored session runs here when the terminal is gone.
+    pub restore: Option<Vec<String>>,
     title: String,
     content: Content,
     open: bool,
@@ -73,6 +75,7 @@ impl Pane {
             label: spec.and_then(|s| s.label.clone()),
             sources: vec![],
             output: serde_json::Value::Null,
+            restore: None,
             command: spec.and_then(|s| s.argv.first().cloned()),
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
@@ -88,6 +91,34 @@ impl Pane {
             },
             open: true,
         })
+    }
+
+    /// A pane for a terminal the host daemon already runs.
+    pub(crate) fn attach(cols: u16, rows: u16, term: u64, label: Option<String>) -> Result<Self> {
+        let pty = crate::host::client::HostedPty::attach(term, cols, rows)?;
+        Ok(Self {
+            font_scale: 1.0,
+            title: label.clone().unwrap_or_default(),
+            label,
+            sources: vec![],
+            output: serde_json::Value::Null,
+            restore: None,
+            command: None,
+            content: Content::Shell {
+                terminal: Box::new(Terminal::new(cols, rows)?),
+                pty: PtySession::Hosted(pty),
+                reaped: false,
+            },
+            open: true,
+        })
+    }
+
+    /// The host daemon's terminal behind the pane, if it runs one.
+    pub(crate) fn host_term(&self) -> Option<u64> {
+        match &self.content {
+            Content::Shell { pty, .. } => pty.host_term(),
+            Content::Component(_) => None,
+        }
     }
 
     pub(crate) fn component(
@@ -106,6 +137,7 @@ impl Pane {
             command: None,
             sources: source.into_iter().collect(),
             output: serde_json::Value::Null,
+            restore: None,
             content: Content::Component(Box::new(component)),
             open: true,
         })

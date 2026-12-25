@@ -74,10 +74,18 @@ impl State {
             self.environment
                 .insert("RATSPACE_BIN".into(), binary.to_owned());
         }
+        let mut socket = server.path().to_path_buf();
+        if crate::host::enabled() {
+            // Terminals outlive this compositor: point them at a path the
+            // next one takes over.
+            match crate::host::link_api_socket(&socket) {
+                Ok(link) => socket = link,
+                Err(error) => eprintln!("ratspace: link the API socket: {error:#}"),
+            }
+        }
         self.environment.insert(
             "RATSPACE_SOCKET".into(),
-            server
-                .path()
+            socket
                 .to_str()
                 .context("API socket path is not UTF-8")?
                 .to_owned(),
@@ -213,6 +221,7 @@ impl State {
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
+                {"method":"pane.restore", "description":"Set or clear what a restored session runs in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
@@ -338,6 +347,34 @@ impl State {
                 Ok(json!({"scope": scope}))
             }
             "pane.status" => self.api_report_status(request),
+            "pane.restore" => {
+                let id = PaneId::from_external(request.numeric_id("pane")?)
+                    .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+                let argv = match request.params.get("argv").filter(|v| !v.is_null()) {
+                    None => None,
+                    Some(argv) => {
+                        let argv: Vec<String> = serde_json::from_value(argv.clone())
+                            .map_err(|_| RpcError::invalid("argv must be a list of strings"))?;
+                        if argv.is_empty()
+                            || argv.len() > 256
+                            || argv.iter().map(String::len).sum::<usize>() > 16 * 1024
+                        {
+                            return Err(RpcError::invalid(
+                                "argv is 1 to 256 arguments, at most 16 KiB",
+                            ));
+                        }
+                        Some(argv)
+                    }
+                };
+                let pane = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(|mux| mux.pane_mut(id))
+                    .filter(|pane| pane.is_open() && pane.component_name().is_none())
+                    .ok_or_else(|| RpcError::not_found("pane"))?;
+                pane.restore = argv;
+                Ok(json!({"restore": pane.restore}))
+            }
             "pane.cwd" => {
                 // Resolve only the requested pane, outside the snapshot/event hot path.
                 let id = PaneId::from_external(request.numeric_id("pane")?)

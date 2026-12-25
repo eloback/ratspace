@@ -108,6 +108,45 @@ impl Report {
         Ok(())
     }
 
+    /// The report as an OSC 7501 sequence, as a program would write it.
+    pub fn to_osc(&self) -> Vec<u8> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let state = match self.state {
+            State::Idle => "idle",
+            State::Working => "working",
+            State::Blocked => "blocked",
+            State::Done => "done",
+            State::Error => "error",
+            State::Clear => "clear",
+        };
+        let mut out = format!("\x1b]7501;state={state}");
+        if let Some(id) = &self.id {
+            out.push_str(&format!(":id={id}"));
+        }
+        if let Some(app) = &self.app {
+            out.push_str(&format!(":app={app}"));
+        }
+        if let Some(kind) = self.kind {
+            let kind = match kind {
+                Kind::Permission => "permission",
+                Kind::Question => "question",
+                Kind::Auth => "auth",
+            };
+            out.push_str(&format!(":kind={kind}"));
+        }
+        if let Some(progress) = self.progress {
+            out.push_str(&format!(":progress={progress}"));
+        }
+        if let Some(message) = &self.message {
+            out.push_str(&format!(":msg={}", STANDARD.encode(message)));
+        }
+        if let Some(title) = &self.title {
+            out.push_str(&format!(":title={}", STANDARD.encode(title)));
+        }
+        out.push('\x07');
+        out.into_bytes()
+    }
+
     pub fn priority(&self) -> u8 {
         match self.state {
             State::Blocked => 4,

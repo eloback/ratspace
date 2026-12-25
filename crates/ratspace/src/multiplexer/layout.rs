@@ -57,6 +57,69 @@ impl SplitAxis {
     }
 }
 
+/// A layout as a session file keeps it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SavedNode {
+    Pane(usize),
+    Split {
+        vertical: bool,
+        ratio: f64,
+        first: Box<SavedNode>,
+        second: Box<SavedNode>,
+    },
+}
+
+impl PaneLayout {
+    pub(crate) fn save(&self) -> Option<SavedNode> {
+        fn save(node: &Node) -> SavedNode {
+            match node {
+                Node::Pane(id) => SavedNode::Pane(id.0),
+                Node::Split {
+                    axis,
+                    ratio,
+                    first,
+                    second,
+                } => SavedNode::Split {
+                    vertical: *axis == SplitAxis::TopBottom,
+                    ratio: *ratio,
+                    first: Box::new(save(first)),
+                    second: Box::new(save(second)),
+                },
+            }
+        }
+        self.root.as_ref().map(save)
+    }
+
+    /// The layout of `saved` with only the panes `keep` accepts, if any.
+    pub(crate) fn restore(saved: &SavedNode, keep: &dyn Fn(PaneId) -> bool) -> Option<Self> {
+        fn restore(node: &SavedNode, keep: &dyn Fn(PaneId) -> bool) -> Option<Node> {
+            match node {
+                SavedNode::Pane(id) => keep(PaneId(*id)).then_some(Node::Pane(PaneId(*id))),
+                SavedNode::Split {
+                    vertical,
+                    ratio,
+                    first,
+                    second,
+                } => match (restore(first, keep), restore(second, keep)) {
+                    (Some(first), Some(second)) => Some(Node::Split {
+                        axis: if *vertical {
+                            SplitAxis::TopBottom
+                        } else {
+                            SplitAxis::LeftRight
+                        },
+                        ratio: ratio.clamp(0.05, 0.95),
+                        first: Box::new(first),
+                        second: Box::new(second),
+                    }),
+                    (node, None) | (None, node) => node,
+                },
+            }
+        }
+        restore(saved, keep).map(|root| Self { root: Some(root) })
+    }
+}
+
 /// Stores the recursive arrangement of panes.
 pub(crate) struct PaneLayout {
     root: Option<Node>,

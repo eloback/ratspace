@@ -37,6 +37,11 @@ pub(crate) struct Cli {
 pub(crate) enum Command {
     #[command(hide = true)]
     Builtin { name: crate::components::Builtin },
+    /// Run or query the host daemon that keeps terminals running.
+    Host {
+        #[command(subcommand)]
+        command: crate::host::HostCommand,
+    },
     /// Run a command in a new terminal tab. Pass argv after --.
     Run {
         #[arg(long)]
@@ -123,6 +128,18 @@ pub(crate) enum Command {
         pane: Option<String>,
         #[command(flatten)]
         report: crate::terminal::status::Report,
+    },
+    /// Set what a restored session runs in this pane once its terminal is
+    /// gone, such as a command that resumes an agent. Pass argv after --.
+    Restore {
+        /// Target a specific pane instead of RATSPACE_PANE.
+        #[arg(long)]
+        pane: Option<String>,
+        /// Start a shell again, as without a restore command.
+        #[arg(long, conflicts_with = "argv")]
+        clear: bool,
+        #[arg(last = true, required_unless_present = "clear")]
+        argv: Vec<String>,
     },
     /// Inspect the whole workspace.
     Workspace {
@@ -249,6 +266,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut wait_timeout = None;
     let (method, target) = match command.context("API command is required")? {
         Command::Builtin { name } => return name.run(),
+        Command::Host { command } => return command.run(json_output),
         Command::Run { argv, label, cwd } => {
             let cwd = cwd
                 .unwrap_or(std::env::current_dir()?)
@@ -396,6 +414,13 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             report.validate().map_err(anyhow::Error::msg)?;
             params["status"] = json!(report);
             ("pane.status".into(), Some(pane))
+        }
+        Command::Restore { pane, clear, argv } => {
+            let pane = pane
+                .or(pane_context)
+                .context("use --pane pane-N outside a Ratspace shell")?;
+            params["argv"] = if clear { json!(null) } else { json!(argv) };
+            ("pane.restore".into(), Some(pane))
         }
         Command::Workspace {
             command: WorkspaceCommand::Snapshot { pane },

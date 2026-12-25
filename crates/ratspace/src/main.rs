@@ -2,6 +2,7 @@ mod api;
 mod components;
 mod compositor;
 mod config;
+mod host;
 mod multiplexer;
 mod output;
 mod terminal;
@@ -25,11 +26,15 @@ fn main() -> anyhow::Result<()> {
     println!("🐀🌌");
 
     let config = Config::load()?;
-    let compositor = if cli.tty {
+    host::set_enabled(config.session.host);
+    let mut compositor = if cli.tty {
         create_tty_compositor(&config)?
     } else {
         Compositor::new(&config)?
     };
+    if let Some(multiplexer) = compositor.restore_session() {
+        return compositor.run(multiplexer);
+    }
     let (cols, rows) = compositor.terminal_size();
     let pane = Pane::new(
         cols,

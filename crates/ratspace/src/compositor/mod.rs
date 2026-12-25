@@ -101,6 +101,20 @@ impl Compositor {
                 },
             )
             .map_err(|error| anyhow!("watch shell PTY: {error:?}"))?;
+        event_loop
+            .handle()
+            .insert_source(
+                Timer::from_duration(Duration::from_secs(2)),
+                |_, _, state| {
+                    if let Err(error) = state.save_session() {
+                        eprintln!("ratspace: save the session: {error:#}");
+                    }
+                    smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
+                        Duration::from_secs(2),
+                    )
+                },
+            )
+            .map_err(|error| anyhow!("save the session: {error:?}"))?;
 
         Ok(Self { event_loop, state })
     }
@@ -113,6 +127,11 @@ impl Compositor {
     /// Returns the socket name used by this compositor's Wayland clients.
     pub fn wayland_display(&self) -> &std::ffi::OsStr {
         &self.state.socket_name
+    }
+
+    /// The saved session, restored, if session restore is on.
+    pub(crate) fn restore_session(&mut self) -> Option<Multiplexer> {
+        self.state.restore_session()
     }
 
     pub(crate) fn environment(&self) -> &std::collections::HashMap<String, String> {
@@ -131,6 +150,9 @@ impl Compositor {
             .run(None, &mut self.state, |_| {})
             .context("run compositor event loop");
 
+        if let Err(error) = self.state.save_session() {
+            eprintln!("ratspace: save the session: {error:#}");
+        }
         // The last pane can stop the event loop before its cleanup worker runs.
         for reaper in self.state.pty_reapers.drain(..) {
             let _ = reaper.join();

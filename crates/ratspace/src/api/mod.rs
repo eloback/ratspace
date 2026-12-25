@@ -8,7 +8,7 @@ use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
 use ratspace_component::workspace::{MAX_REQUEST, REQUEST_TIMEOUT};
 
-fn runtime_dir() -> PathBuf {
+pub(crate) fn runtime_dir() -> PathBuf {
     let root = dirs::runtime_dir().filter(|path| path.is_dir());
     // Reserve enough space for the longest possible PID and timestamp as well
     // as the trailing NUL in Linux's 108-byte sockaddr_un path.

@@ -22,8 +22,123 @@ use smithay::reexports::rustix::{
 
 use crate::config;
 
+/// A pane's terminal: a PTY of the compositor's own, or one the host
+/// daemon runs.
+pub enum PtySession {
+    Local(LocalPty),
+    Hosted(crate::host::client::HostedPty),
+}
+
+impl PtySession {
+    /// Starts a terminal: in the host daemon when it is enabled, else here.
+    pub fn new(
+        cols: u16,
+        rows: u16,
+        wayland_display: &OsStr,
+        environment: &HashMap<String, String>,
+        pane_id: &str,
+        spec: Option<&CommandSpec>,
+    ) -> Result<Self> {
+        if crate::host::enabled() {
+            let mut env = environment.clone();
+            env.insert(
+                config::WAYLAND_DISPLAY.into(),
+                wayland_display.to_string_lossy().into_owned(),
+            );
+            env.insert("RATSPACE_PANE".into(), pane_id.into());
+            let (argv, cwd) = match spec {
+                Some(spec) => (spec.argv.clone(), spec.cwd.to_string_lossy().into_owned()),
+                None => (Vec::new(), "~".into()),
+            };
+            match crate::host::client::HostedPty::create(argv, cwd, env, cols, rows) {
+                Ok(pty) => return Ok(Self::Hosted(pty)),
+                // Never leave the user without a shell.
+                Err(error) => eprintln!("ratspace: {error:#}; starting the terminal locally"),
+            }
+        }
+        LocalPty::new(cols, rows, wayland_display, environment, pane_id, spec).map(Self::Local)
+    }
+
+    pub fn process_id(&self) -> Option<u32> {
+        match self {
+            Self::Local(pty) => pty.process_id(),
+            Self::Hosted(pty) => pty.process_id(),
+        }
+    }
+
+    pub fn foreground_pid(&self) -> Option<u32> {
+        match self {
+            Self::Local(pty) => pty.foreground_pid(),
+            Self::Hosted(pty) => pty.foreground_pid(),
+        }
+    }
+
+    /// The host terminal behind the pane, if the daemon runs it.
+    pub(crate) fn host_term(&self) -> Option<u64> {
+        match self {
+            Self::Local(_) => None,
+            Self::Hosted(pty) => Some(pty.term()),
+        }
+    }
+
+    pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
+        match self {
+            Self::Local(pty) => pty.has_input_capacity(len),
+            Self::Hosted(_) => len <= 16 * 1024 * 1024,
+        }
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        match self {
+            Self::Local(pty) => pty.write(bytes),
+            Self::Hosted(pty) => {
+                pty.write(bytes);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
+        match self {
+            Self::Local(pty) => pty.resize(cols, rows),
+            Self::Hosted(pty) => {
+                pty.resize(cols, rows);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn poll_output(&mut self) -> OutputPoll {
+        match self {
+            Self::Local(pty) => pty.poll_output(),
+            Self::Hosted(pty) => match pty.poll() {
+                Ok(Some(bytes)) => OutputPoll::Data(bytes),
+                Ok(None) => OutputPoll::Empty,
+                Err(()) => OutputPoll::Closed,
+            },
+        }
+    }
+
+    pub fn wait(&mut self) -> Result<u32> {
+        match self {
+            Self::Local(pty) => pty.wait(),
+            Self::Hosted(pty) => Ok(pty.exit_code()),
+        }
+    }
+
+    pub fn close(self) -> JoinHandle<()> {
+        match self {
+            Self::Local(pty) => pty.close(),
+            Self::Hosted(pty) => {
+                pty.kill();
+                thread::spawn(|| {})
+            }
+        }
+    }
+}
+
 /// Owns the shell PTY and relays its output to the app loop.
-pub struct PtySession {
+pub struct LocalPty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     pending_input: VecDeque<u8>,
@@ -52,7 +167,7 @@ pub(crate) struct CommandSpec {
     pub label: Option<String>,
 }
 
-impl PtySession {
+impl LocalPty {
     pub fn process_id(&self) -> Option<u32> {
         self.child.child.process_id()
     }

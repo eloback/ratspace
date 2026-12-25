@@ -1,0 +1,135 @@
+//! Saving the session and restoring it at startup.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result};
+use ratatui::layout::Rect;
+
+use super::State;
+use crate::{
+    multiplexer::{
+        DeskInfo, Multiplexer, Pane, PaneId,
+        session::{SavedPane, Session},
+    },
+    terminal::pty::CommandSpec,
+};
+
+#[derive(Default)]
+pub(super) struct SessionState {
+    pub(super) restore: bool,
+    /// The session last written, to skip writing it again.
+    last: Option<String>,
+}
+
+pub(super) fn session_path() -> Option<PathBuf> {
+    Some(dirs::state_dir()?.join("ratspace").join("session.json"))
+}
+
+impl SessionState {
+    pub(super) fn new(config: &crate::config::Config) -> Self {
+        Self {
+            restore: config.session.restore,
+            last: None,
+        }
+    }
+}
+
+impl State {
+    /// Writes the session when it changed.
+    pub(in crate::compositor) fn save_session(&mut self) -> Result<()> {
+        if !self.session.restore {
+            return Ok(());
+        }
+        let Some(mux) = self.multiplexer.as_ref() else {
+            return Ok(());
+        };
+        let text = serde_json::to_string_pretty(&mux.save())?;
+        if self.session.last.as_deref() == Some(text.as_str()) {
+            return Ok(());
+        }
+        let path = session_path().context("no state directory")?;
+        write_atomic(&path, &text)?;
+        self.session.last = Some(text);
+        Ok(())
+    }
+
+    /// The saved session's desks and tabs, their terminals attached again
+    /// or started over; none if there is nothing to restore.
+    pub(in crate::compositor) fn restore_session(&mut self) -> Option<Multiplexer> {
+        if !self.session.restore {
+            return None;
+        }
+        let path = session_path()?;
+        let text = fs::read_to_string(&path).ok()?;
+        let session: Session = match serde_json::from_str(&text) {
+            Ok(session) => session,
+            Err(error) => {
+                eprintln!("ratspace: ignoring {}: {error}", path.display());
+                return None;
+            }
+        };
+        let (cols, rows) = self.terminal_size();
+        let content = self.pane_style.inner_area(Rect::new(0, 0, cols, rows));
+        let (cols, rows) = (content.width.max(1), content.height.max(1));
+        let mux = Multiplexer::restore(&session, |saved, desk| {
+            let mut pane = self.restore_pane(saved, desk, cols, rows)?;
+            pane.restore = saved.restore.clone();
+            pane.font_scale = saved.font_scale.clamp(0.25, 4.0);
+            Some(pane)
+        });
+        self.session.last = Some(text);
+        mux
+    }
+
+    fn restore_pane(
+        &self,
+        saved: &SavedPane,
+        desk: &DeskInfo,
+        cols: u16,
+        rows: u16,
+    ) -> Option<Pane> {
+        if let Some(term) = saved.term
+            && crate::host::enabled()
+        {
+            match Pane::attach(cols, rows, term, saved.label.clone()) {
+                Ok(pane) => return Some(pane),
+                Err(error) => eprintln!("ratspace: terminal {term}: {error:#}; starting over"),
+            }
+        }
+        let cwd = saved
+            .cwd
+            .clone()
+            .filter(|dir| !desk.is_remote() && dir.is_dir());
+        let spec = match &saved.restore {
+            Some(argv) if !argv.is_empty() && !desk.is_remote() => Some(CommandSpec {
+                argv: argv.clone(),
+                cwd: cwd
+                    .or_else(|| self.shell_spec_for(desk, None).map(|s| s.cwd))
+                    .or_else(dirs::home_dir)?,
+                label: saved.label.clone(),
+            }),
+            _ => self.shell_spec_for(desk, cwd),
+        };
+        Pane::spawn(
+            cols,
+            rows,
+            &self.socket_name,
+            &self.environment,
+            PaneId::from_index(saved.id),
+            spec.as_ref(),
+        )
+        .inspect_err(|error| eprintln!("ratspace: restore a pane: {error:#}"))
+        .ok()
+    }
+}
+
+fn write_atomic(path: &Path, text: &str) -> Result<()> {
+    let directory = path.parent().context("session path has no directory")?;
+    fs::create_dir_all(directory)?;
+    let temporary = directory.join(".session.json.tmp");
+    fs::write(&temporary, text)?;
+    fs::rename(&temporary, path)?;
+    Ok(())
+}

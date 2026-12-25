@@ -167,7 +167,11 @@ impl State {
         self.shell_spec_for(desk, inherited)
     }
 
-    fn shell_spec_for(&self, desk: &DeskInfo, inherited: Option<PathBuf>) -> Option<CommandSpec> {
+    pub(super) fn shell_spec_for(
+        &self,
+        desk: &DeskInfo,
+        inherited: Option<PathBuf>,
+    ) -> Option<CommandSpec> {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         if let Some(name) = &desk.machine {
             let machine = self.desks.machine(name)?;

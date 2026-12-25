@@ -110,15 +110,21 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 ### Session restore
 
-- [ ] A host daemon (`ratspace host`) that owns the PTYs of a machine. The
+- [~] A host daemon (`ratspace host`) that owns the PTYs of a machine. The
       compositor attaches to the local daemon and, over SSH, to remote ones.
       Terminals survive a compositor restart, a lost connection or logging out.
-- [ ] Desks, tabs, layouts, floating panes and each pane's directory and
-      command are saved, and restored on the next start.
+      Done for the local machine (`[session] host`); remote daemons come with
+      the machines work.
+- [x] Desks, tabs, layouts, floating panes and each pane's directory and
+      host terminal are saved (`[session] restore`), and restored on the next
+      start: running terminals are attached again and repainted, the others
+      start over in their directories. Pane and desk IDs are kept. Floating
+      panes' positions are not kept yet.
 - [ ] Graphical apps that were open are started again where it makes sense (a
       per-app rule), since their windows can't survive the compositor.
-- [ ] Restore hooks, so a pane running an agent can resume that agent's session
-      instead of starting a plain shell.
+- [x] Restore hooks, so a pane running an agent can resume that agent's session
+      instead of starting a plain shell: `ratspace restore -- CMD...` sets
+      what runs in the pane when its terminal is gone.
 
 ### Graphical apps from remote machines
 
@@ -154,9 +160,9 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 These are needed by plugins planned later, not by the core features above:
 
-- [ ] Desk metadata: arbitrary labels and key-value data on a desk, kept with
-      the saved session and exposed in the API, so a plugin can attach tasks or
-      notes to desks.
+- [x] Desk metadata: arbitrary labels and key-value data on a desk, kept with
+      the saved session and exposed in the API (`desk.meta`), so a plugin can
+      attach tasks or notes to desks.
 - [ ] Archive and restore desks: an archived desk keeps its layout, metadata
       and agent sessions, closes its terminals, and can be reopened later with
       its agents resumed.
@@ -197,6 +203,7 @@ small, general fixes or features that could be proposed upstream as they are.
 | Tabs listed in `RATSPACE_SCROLLING_TABS` start in the scrolling layout | feature, to be replaced by layout config |
 | `flake.nix` | packaging |
 | Desks, machines and projects ([docs](website/docs/desks.md)) | feature |
+| Host daemon and session restore ([docs](website/docs/sessions.md)) | feature |
 
 ## Non-goals
 

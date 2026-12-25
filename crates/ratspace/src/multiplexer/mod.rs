@@ -7,6 +7,7 @@ mod desk;
 mod layout;
 mod movement;
 mod pane;
+pub(crate) mod session;
 
 use ratatui::layout::Rect;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -138,6 +139,9 @@ impl PaneId {
     }
     pub(crate) fn external(self) -> String {
         format!("pane-{}", self.0 + 1)
+    }
+    pub(crate) fn from_index(index: usize) -> Self {
+        Self(index)
     }
     pub(crate) fn from_external(number: u64) -> Option<Self> {
         Some(Self(usize::try_from(number).ok()?.checked_sub(1)?))

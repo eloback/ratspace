@@ -38,6 +38,10 @@ project_roots = [] # e.g. ["~/src"]: Git checkouts in these are projects
 # path = "~/src/website"
 # machine = "server" # omit for this machine
 
+[session]
+host = false    # run terminals in the host daemon, so they outlive Ratspace
+restore = false # save desks, tabs and layouts, and restore them at startup
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },
