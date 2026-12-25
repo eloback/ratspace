@@ -5,6 +5,7 @@ use smithay::{
     backend::{
         allocator::{
             Fourcc,
+            dmabuf::Dmabuf,
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
@@ -16,7 +17,7 @@ use smithay::{
         egl::{EGLContext, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            ImportEgl, ImportMemWl,
+            ImportDma, ImportEgl, ImportMemWl,
             element::{
                 Kind,
                 memory::MemoryRenderBufferRenderElement,
@@ -36,6 +37,7 @@ use smithay::{
         rustix::fs::OFlags,
     },
     utils::{DeviceFd, Transform},
+    wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
 use super::cursor::Cursors;
@@ -130,6 +132,25 @@ impl TtyOutput {
             .context("create GLES renderer for TTY output")?;
         let _ = renderer.bind_wl_display(state.display_handle());
         state.update_shm_formats(renderer.shm_formats());
+        // Advertise linux-dmabuf as the Winit backend does. Without it clients
+        // only find wl_drm, which NVIDIA's EGL and Vulkan reject, so GPU
+        // clients (Qt Quick, Xwayland glamor, Vulkan games) failed.
+        let dmabuf_formats: Vec<_> = renderer.dmabuf_formats().into_iter().collect();
+        let mut dmabuf_state = DmabufState::new();
+        let feedback = DrmNode::from_path(&device_path)
+            .ok()
+            .and_then(|node| node.node_with_type(NodeType::Render).and_then(Result::ok))
+            .and_then(|node| {
+                DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats.clone())
+                    .build()
+                    .ok()
+            });
+        if let Some(feedback) = feedback {
+            dmabuf_state
+                .create_global_with_default_feedback::<State>(state.display_handle(), &feedback);
+        } else {
+            dmabuf_state.create_global::<State>(state.display_handle(), dmabuf_formats);
+        }
         let render_formats = renderer
             .egl_context()
             .dmabuf_render_formats()
@@ -179,6 +200,16 @@ impl TtyOutput {
             redraw_scheduled: false,
         }));
         let loop_handle = event_loop.handle();
+
+        let dmabuf_backend = Rc::clone(&backend);
+        state.install_dmabuf_support(
+            dmabuf_state,
+            Rc::new(move |dmabuf: &Dmabuf| {
+                dmabuf_backend
+                    .try_borrow_mut()
+                    .is_ok_and(|mut backend| backend.renderer.import_dmabuf(dmabuf, None).is_ok())
+            }),
+        );
 
         let redraw_backend = Rc::clone(&backend);
         let redraw_handle = loop_handle.clone();
