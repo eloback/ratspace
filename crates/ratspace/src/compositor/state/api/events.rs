@@ -49,6 +49,20 @@ impl State {
 }
 
 impl WorkspaceApi {
+    /// Tells subscribers about a lifecycle event, such as a desk archived.
+    pub(in crate::compositor::state) fn announce(&mut self, kind: &str, mut params: Value) {
+        self.prune();
+        if self.subscribers.is_empty() {
+            return;
+        }
+        self.sequence += 1;
+        params["sequence"] = json!(self.sequence);
+        params["type"] = json!(kind);
+        let event = Arc::new(json!({"jsonrpc": "2.0", "method": "event", "params": params}));
+        self.subscribers
+            .retain(|subscriber| subscriber.events.try_send(event.clone()).is_ok());
+    }
+
     fn prune(&mut self) {
         self.subscribers
             .retain(|subscriber| subscriber.alive.strong_count() > 0);
@@ -64,12 +78,34 @@ impl WorkspaceApi {
                 return;
             }
             let changes = workspace_changes(previous, &snapshot);
+            // Desks opened and closed, as lifecycle events too.
+            let lifecycle: Vec<_> = changes
+                .iter()
+                .filter(|change| change["kind"] == "desk")
+                .filter_map(|change| {
+                    let kind = match change["change"].as_str()? {
+                        "added" => "desk.created",
+                        "removed" => "desk.closed",
+                        _ => return None,
+                    };
+                    let id = change["id"].as_str()?;
+                    let name = [&snapshot, previous]
+                        .iter()
+                        .flat_map(|s| s["desks"].as_array().into_iter().flatten())
+                        .find(|d| d["id"] == id)
+                        .map(|d| d["name"].clone());
+                    Some((kind, json!({"desk": id, "name": name})))
+                })
+                .collect();
             self.sequence += 1;
             let event = Arc::new(json!({"jsonrpc": "2.0", "method": "event", "params": {
                 "sequence": self.sequence, "type": "workspace.changed", "changes": changes, "workspace": snapshot
             }}));
             self.subscribers
                 .retain(|subscriber| subscriber.events.try_send(event.clone()).is_ok());
+            for (kind, params) in lifecycle {
+                self.announce(kind, params);
+            }
         }
         self.snapshot = Some(snapshot);
     }

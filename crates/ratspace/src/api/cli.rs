@@ -240,6 +240,20 @@ pub(crate) enum DeskCommand {
         #[arg(long = "unset", value_name = "KEY")]
         unset: Vec<String>,
     },
+    /// Archive a desk: keep its layout, metadata and agent sessions, and
+    /// close its terminals.
+    Archive { id: String },
+    /// List archived desks.
+    Archived,
+    /// Open an archived desk again, resuming its agents.
+    Unarchive {
+        archive: String,
+        /// Keep the archive after opening it.
+        #[arg(long)]
+        keep: bool,
+    },
+    /// Delete an archived desk.
+    Discard { archive: String },
     /// List projects that desks can be opened for.
     Projects,
     /// List the machines desks can run on.
@@ -449,6 +463,16 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 params = json!({"set": values, "unset": unset});
                 ("desk.meta".into(), Some(id))
             }
+            DeskCommand::Archive { id } => ("desk.archive".into(), Some(id)),
+            DeskCommand::Archived => ("desk.archived".into(), None),
+            DeskCommand::Unarchive { archive, keep } => {
+                params = json!({"archive": archive, "keep": keep});
+                ("desk.unarchive".into(), None)
+            }
+            DeskCommand::Discard { archive } => {
+                params = json!({"archive": archive});
+                ("desk.discard".into(), None)
+            }
             DeskCommand::Projects => ("desk.projects".into(), None),
             DeskCommand::Machines => ("desk.machines".into(), None),
         },
@@ -624,6 +648,22 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                         .unwrap_or("")
                         .replace(char::is_control, ""),
                     detail.join("  ").replace(char::is_control, "")
+                )?;
+                continue;
+            }
+            if method == "desk.archived" {
+                let machine = item["machine"].as_str().map(|m| format!("  @{m}"));
+                writeln!(
+                    output,
+                    "{}  {}{}  {} panes, {} resume",
+                    item["id"].as_str().unwrap_or("?"),
+                    item["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .replace(char::is_control, ""),
+                    machine.unwrap_or_default().replace(char::is_control, ""),
+                    item["panes"],
+                    item["resumes"],
                 )?;
                 continue;
             }

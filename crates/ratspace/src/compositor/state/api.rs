@@ -146,6 +146,8 @@ impl State {
                 | "desk.open"
                 | "desk.focus"
                 | "desk.close"
+                | "desk.archive"
+                | "desk.unarchive"
         ) && (self.layer_focus.is_some()
             || self.pane_mode.is_some()
             || self.resize_drag.is_some()
@@ -236,6 +238,10 @@ impl State {
                 {"method":"desk.rename", "description":"Rename a desk"},
                 {"method":"desk.close", "description":"Close every pane of a desk"},
                 {"method":"desk.meta", "description":"Set or unset plugin metadata on a desk"},
+                {"method":"desk.archive", "description":"Archive a desk and close its panes"},
+                {"method":"desk.archived", "description":"List archived desks"},
+                {"method":"desk.unarchive", "description":"Open an archived desk again, resuming its agents"},
+                {"method":"desk.discard", "description":"Delete an archived desk"},
                 {"method":"desk.projects", "description":"List projects that desks can be opened for"},
                 {"method":"desk.machines", "description":"List the machines desks can run on"}
             ])),

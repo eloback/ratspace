@@ -42,6 +42,7 @@ use super::input::PaneMode;
 use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
 
 mod api;
+mod archive;
 mod bar;
 mod clipboard;
 mod close;

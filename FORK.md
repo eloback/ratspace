@@ -176,10 +176,10 @@ These are needed by plugins planned later, not by the core features above:
 - [x] Desk metadata: arbitrary labels and key-value data on a desk, kept with
       the saved session and exposed in the API (`desk.meta`), so a plugin can
       attach tasks or notes to desks.
-- [ ] Archive and restore desks: an archived desk keeps its layout, metadata
+- [x] Archive and restore desks: an archived desk keeps its layout, metadata
       and agent sessions, closes its terminals, and can be reopened later with
-      its agents resumed.
-- [ ] Lifecycle events (desk created, archived, restored, closed) for plugins.
+      its agents resumed (`ratspace desk archive|archived|unarchive|discard`).
+- [x] Lifecycle events (desk created, archived, restored, closed) for plugins.
 
 ### Nix
 

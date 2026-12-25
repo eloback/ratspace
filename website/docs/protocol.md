@@ -81,6 +81,10 @@ name.
 | `desk.meta` | `id`, optional `set` object and `unset` list | The desk's metadata |
 | `desk.projects` | None | Projects with the `desks` open for them |
 | `desk.machines` | None | Machines from the config |
+| `desk.archive` | `id` | Its `archive` ID; the desk is saved and its panes close |
+| `desk.archived` | None | Archived desks, newest first |
+| `desk.unarchive` | `archive`, optional `keep` | New desk `id`, now active |
+| `desk.discard` | `archive` | Delete the archive |
 
 `status` is the most urgent [program status](#program-status) among the
 desk's panes. `used` grows each time a desk is left or selected, so the most
@@ -205,6 +209,14 @@ snapshot and a `changes` array. Here's one entry from a layout change.
 Changes cover workspaces, tabs, panes and apps. Updates name the changed
 fields. Snapshots exclude screen text. Changes within about 50 ms may merge.
 Reconnect after a disconnect for a fresh snapshot. There's no replay.
+
+Desk lifecycle events come as their own notifications, with `desk` and
+`name`, and no snapshot: `desk.created`, `desk.closed`, `desk.archived`
+and `desk.restored` (the last two also carry the `archive` ID).
+
+```json
+{"type":"desk.archived","sequence":12,"desk":"desk-3","name":"website","archive":"1798192518-website"}
+```
 
 ## Display protocol
 

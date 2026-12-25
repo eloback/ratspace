@@ -7,6 +7,12 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+fn archive_param(request: &Request) -> Result<&str, RpcError> {
+    request.params["archive"]
+        .as_str()
+        .ok_or_else(|| RpcError::invalid("archive is required"))
+}
+
 impl State {
     pub(super) fn api_desks(&mut self, request: &Request) -> Result<Value, RpcError> {
         match request.method.as_str() {
@@ -121,6 +127,28 @@ impl State {
                     })
                     .collect();
                 Ok(Value::Array(projects))
+            }
+            "desk.archive" => {
+                let id = self.desk_param(request)?;
+                let archive = self
+                    .archive_desk(id)
+                    .map_err(|e| RpcError::new(-32000, format!("{e:#}")))?;
+                Ok(json!({"archive": archive}))
+            }
+            "desk.archived" => Ok(Value::Array(self.archived_desks())),
+            "desk.unarchive" => {
+                let archive = archive_param(request)?;
+                let keep = request.params["keep"].as_bool().unwrap_or(false);
+                let id = self
+                    .unarchive_desk(archive, keep)
+                    .map_err(|e| RpcError::new(-32000, format!("{e:#}")))?;
+                Ok(json!({"id": desk_external(id)}))
+            }
+            "desk.discard" => {
+                let archive = archive_param(request)?;
+                self.discard_archive(archive)
+                    .map_err(|e| RpcError::new(-32000, format!("{e:#}")))?;
+                Ok(json!({"discarded": true}))
             }
             "desk.machines" => Ok(Value::Array(
                 self.desks

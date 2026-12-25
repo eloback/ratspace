@@ -89,7 +89,7 @@ impl State {
         mux
     }
 
-    fn restore_pane(
+    pub(super) fn restore_pane(
         &self,
         saved: &SavedPane,
         desk: &DeskInfo,

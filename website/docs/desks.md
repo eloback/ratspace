@@ -117,6 +117,25 @@ ratspace desk close review
 ratspace desk projects
 ```
 
+## Archiving desks
+
+Archiving a desk puts it away: its layout, metadata and the commands that
+resume its agents (see [sessions](sessions.md)) are kept, and its terminals
+end. Opening it again starts each pane with its resume command, or a shell
+in its directory, on the same machine.
+
+```sh
+ratspace desk archive website       # by ID or name; the home desk can't be archived
+ratspace desk archived              # archive IDs, names, panes and resume commands
+ratspace desk unarchive 1798192518-website
+ratspace desk unarchive --keep 1798192518-website   # keep the archive too
+ratspace desk discard 1798192518-website
+```
+
+Archives are files in `$XDG_STATE_HOME/ratspace/desks`. Plugins can follow
+desks through `desk.created`, `desk.closed`, `desk.archived` and
+`desk.restored` events (see the [API reference](protocol.md#events)).
+
 Desks accept names wherever they accept IDs. `ratspace desk meta` stores
 small JSON values on a desk for scripts and plugins:
 

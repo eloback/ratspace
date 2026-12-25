@@ -23,7 +23,7 @@ pub(crate) struct Session {
     pub panes: Vec<SavedPane>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct SavedDesk {
     /// Kept across restores, so data tied to a desk's ID stays valid.
     #[serde(default)]
@@ -42,7 +42,7 @@ pub(crate) struct SavedDesk {
     pub tabs: Vec<SavedTab>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct SavedTab {
     pub id: usize,
     pub name: String,
@@ -101,6 +101,34 @@ impl LayoutMode {
             "scrolling" => Self::Scrolling,
             _ => Self::Bsp,
         }
+    }
+}
+
+/// A desk put away with its layout, metadata and restore commands, to be
+/// opened again later: its terminals end when it is archived.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct ArchivedDesk {
+    pub version: u32,
+    /// Seconds since the Unix epoch.
+    pub archived_at: u64,
+    pub desk: SavedDesk,
+    pub panes: Vec<SavedPane>,
+}
+
+fn renumber(node: &SavedNode, map: &FxHashMap<usize, usize>) -> SavedNode {
+    match node {
+        SavedNode::Pane(id) => SavedNode::Pane(map.get(id).copied().unwrap_or(usize::MAX)),
+        SavedNode::Split {
+            vertical,
+            ratio,
+            first,
+            second,
+        } => SavedNode::Split {
+            vertical: *vertical,
+            ratio: *ratio,
+            first: Box::new(renumber(first, map)),
+            second: Box::new(renumber(second, map)),
+        },
     }
 }
 
@@ -172,6 +200,121 @@ impl Multiplexer {
             desks,
             panes,
         }
+    }
+
+    /// What archiving desk `id` keeps; none for an unknown desk.
+    pub(crate) fn archive(&self, id: u64, archived_at: u64) -> Option<ArchivedDesk> {
+        let session = self.save();
+        let desk = session.desks.into_iter().find(|desk| desk.id == id)?;
+        let mut ids = Vec::new();
+        for tab in &desk.tabs {
+            collect(&tab.layout, &mut ids);
+        }
+        let panes = session
+            .panes
+            .into_iter()
+            .filter(|pane| ids.contains(&pane.id))
+            .map(|mut pane| {
+                // Its terminals end with the archive.
+                pane.term = None;
+                pane.instance = None;
+                pane
+            })
+            .collect();
+        Some(ArchivedDesk {
+            version: VERSION,
+            archived_at,
+            desk,
+            panes,
+        })
+    }
+
+    /// Opens an archived desk again, its panes started by `spawn`, without
+    /// selecting it. Its panes and tabs get new IDs. None if no pane could
+    /// be started.
+    pub(crate) fn unarchive(
+        &mut self,
+        archived: &ArchivedDesk,
+        spawn: impl FnMut(&SavedPane, &DeskInfo) -> Option<Pane>,
+    ) -> Option<u64> {
+        // Past every slot in use, so nothing restored takes one.
+        let base = self.panes.len();
+        let mut map = FxHashMap::default();
+        let mut next = base;
+        let mut fresh = |id: usize, map: &mut FxHashMap<usize, usize>| {
+            *map.entry(id).or_insert_with(|| {
+                next += 1;
+                next - 1
+            })
+        };
+        let mut desk = archived.desk.clone();
+        desk.home = false;
+        for tab in &desk.tabs {
+            let mut ids = Vec::new();
+            collect(&tab.layout, &mut ids);
+            for id in ids {
+                fresh(id, &mut map);
+            }
+        }
+        for tab in &mut desk.tabs {
+            tab.layout = renumber(&tab.layout, &map);
+            tab.active_pane = map.get(&tab.active_pane).copied().unwrap_or(usize::MAX);
+            tab.floating = tab
+                .floating
+                .iter()
+                .filter_map(|id| map.get(id).copied())
+                .collect();
+            // A tab's ID is its founding pane's slot, or a slot of its own.
+            tab.id = match map.get(&tab.id) {
+                Some(id) => *id,
+                None => fresh(usize::MAX - tab.id, &mut map),
+            };
+        }
+        let panes = archived
+            .panes
+            .iter()
+            .filter_map(|pane| {
+                let mut pane = pane.clone();
+                pane.id = *map.get(&pane.id)?;
+                Some(pane)
+            })
+            .collect();
+        let session = Session {
+            version: archived.version,
+            active: 0,
+            desks: vec![desk],
+            panes,
+        };
+        let restored = Self::restore(&session, spawn)?;
+        let below = |id: usize| id < base;
+        if restored.tabs.iter().any(|tab| below(tab.id.0))
+            || restored
+                .panes
+                .iter()
+                .enumerate()
+                .any(|(id, pane)| pane.is_some() && below(id))
+        {
+            return None;
+        }
+        if self.panes.len() < restored.panes.len() {
+            self.panes.resize_with(restored.panes.len(), || None);
+        }
+        for (id, pane) in restored.panes.into_iter().enumerate() {
+            if pane.is_some() {
+                self.panes[id] = pane;
+            }
+        }
+        self.next_desk += 1;
+        let mut info = restored.desk;
+        info.id = self.next_desk;
+        self.clock += 1;
+        self.stash.push(Stashed {
+            info,
+            tabs: restored.tabs,
+            active_tab: restored.active_tab,
+            used: self.clock,
+        });
+        Some(self.next_desk)
     }
 
     /// A multiplexer laid out as `session` was, with the panes `spawn`
@@ -399,6 +542,50 @@ mod tests {
         assert_eq!(restored.tabs().count(), 2);
         assert!(restored.pane(right).is_some(), "pane IDs are kept");
         assert_eq!(restored.save().panes.len(), 4);
+    }
+
+    #[test]
+    fn archived_desks_open_again_with_new_ids() {
+        let mut mux = Multiplexer::new(pane());
+        let work = DeskInfo {
+            name: "work".into(),
+            meta: [("task".to_owned(), serde_json::json!(42))].into(),
+            ..DeskInfo::default()
+        };
+        let (desk, _) = mux.create_desk(work, pane());
+        mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        mux.add_tab(pane());
+        let archived = mux.archive(desk, 7).unwrap();
+        assert_eq!(archived.panes.len(), 3);
+        assert!(archived.panes.iter().all(|p| p.term.is_none()));
+        let text = serde_json::to_string(&archived).unwrap();
+        let archived: ArchivedDesk = serde_json::from_str(&text).unwrap();
+
+        // Elsewhere, with panes of its own in the archived IDs' slots.
+        let mut other = Multiplexer::new(pane());
+        other.add_tab(pane());
+        other.add_tab(pane());
+        let before: Vec<_> = other.pane_ids().collect();
+        let base = other.panes.len();
+        let id = other.unarchive(&archived, |_, _| Some(pane())).unwrap();
+        assert_eq!(
+            other.pane_ids().filter(|id| before.contains(id)).count(),
+            before.len()
+        );
+        assert!(other.switch_desk(id));
+        assert_eq!(other.active_desk().name, "work");
+        assert!(!other.active_desk().home);
+        assert_eq!(other.active_desk().meta["task"], 42);
+        assert_eq!(other.tabs().count(), 2);
+        assert!(other.tabs.iter().all(|tab| tab.id.0 >= base));
+        assert!(
+            other
+                .tabs
+                .iter()
+                .flat_map(|tab| tab.layout.pane_ids())
+                .all(|p| p.0 >= base)
+        );
+        assert_eq!(other.save().panes.len(), before.len() + 3);
     }
 
     #[test]
