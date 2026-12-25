@@ -36,7 +36,7 @@ impl State {
                     && let Some(geometry) = self.desktop.output_geometry(output)
                 {
                     let point = event.position_transformed(geometry.size);
-                    self.space_motion((point.x, point.y), Event::time(&event) as u32);
+                    self.space_motion((point.x, point.y), Event::time_msec(&event));
                 }
                 None
             }
@@ -54,13 +54,13 @@ impl State {
                         (x + delta.x).clamp(0.0, width),
                         (y + delta.y).clamp(0.0, height),
                     ),
-                    Event::time(&event) as u32,
+                    Event::time_msec(&event),
                 );
                 None
             }
             InputEvent::PointerButton { event } => {
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                let time = Event::time(&event) as u32;
+                let time = Event::time_msec(&event);
                 if self.space.drag.is_none()
                     && self.space.pointer_to_app.is_empty()
                     && self.link_button(
@@ -305,7 +305,7 @@ impl State {
                         .is_some()
                 {
                     let mut frame =
-                        AxisFrame::new(Event::time(&event) as u32).source(event.source());
+                        AxisFrame::new(Event::time_msec(&event)).source(event.source());
                     for axis in [Axis::Horizontal, Axis::Vertical] {
                         if let Some(value) = event.amount(axis) {
                             if value == 0.0

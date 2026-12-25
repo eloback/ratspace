@@ -96,7 +96,7 @@ impl State {
                     } else if self.dragged_pane.is_some() {
                         self.update_drag_target((point.x, point.y));
                     } else {
-                        self.send_pointer_motion(point, Event::time(&event) as u32);
+                        self.send_pointer_motion(point, Event::time_msec(&event));
                     }
                 }
                 None
@@ -120,7 +120,7 @@ impl State {
                 } else if self.dragged_pane.is_some() {
                     self.update_drag_target((point.x, point.y));
                 } else {
-                    self.send_pointer_motion(point, Event::time(&event) as u32);
+                    self.send_pointer_motion(point, Event::time_msec(&event));
                 }
                 None
             }
@@ -163,11 +163,11 @@ impl State {
                                 }
                                 if !dragging && (!border || surface.is_some()) {
                                     let point = Point::<f64, Logical>::from(location);
-                                    self.send_pointer_motion(point, Event::time(&event) as u32);
+                                    self.send_pointer_motion(point, Event::time_msec(&event));
                                     self.send_pointer_button(
                                         event.button_code(),
                                         event.state(),
-                                        Event::time(&event) as u32,
+                                        Event::time_msec(&event),
                                     );
                                 }
                             }
@@ -222,11 +222,11 @@ impl State {
                             }
                             if !was_dragging {
                                 let point = Point::<f64, Logical>::from(location);
-                                self.send_pointer_motion(point, Event::time(&event) as u32);
+                                self.send_pointer_motion(point, Event::time_msec(&event));
                                 self.send_pointer_button(
                                     event.button_code(),
                                     event.state(),
-                                    Event::time(&event) as u32,
+                                    Event::time_msec(&event),
                                 );
                             }
                             if was_dragging || had_target || had_preview {
@@ -238,11 +238,11 @@ impl State {
                 } else {
                     let point =
                         Point::<f64, Logical>::from(self.pointer_location.unwrap_or((0.0, 0.0)));
-                    self.send_pointer_motion(point, Event::time(&event) as u32);
+                    self.send_pointer_motion(point, Event::time_msec(&event));
                     self.send_pointer_button(
                         event.button_code(),
                         event.state(),
-                        Event::time(&event) as u32,
+                        Event::time_msec(&event),
                     );
                 }
                 None
@@ -285,8 +285,8 @@ impl State {
                 if vertical != 0.0 && self.scroll_terminal((point.x, point.y), vertical) {
                     return None;
                 }
-                self.send_pointer_motion(point, Event::time(&event) as u32);
-                let mut frame = AxisFrame::new(Event::time(&event) as u32).source(event.source());
+                self.send_pointer_motion(point, Event::time_msec(&event));
+                let mut frame = AxisFrame::new(Event::time_msec(&event)).source(event.source());
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     if let Some(value) = event.amount(axis) {
                         if value == 0.0

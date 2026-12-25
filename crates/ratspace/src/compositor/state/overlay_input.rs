@@ -164,7 +164,7 @@ impl State {
                 if event.state() == ButtonState::Released
                     && self.layer_pointer_buttons.remove(&code)
                 {
-                    self.send_layer_button(code, event.state(), Event::time(&event) as u32);
+                    self.send_layer_button(code, event.state(), Event::time_msec(&event));
                     return None;
                 }
                 if event.state() == ButtonState::Pressed {
@@ -174,8 +174,8 @@ impl State {
                         {
                             self.focus_layer(surface);
                         }
-                        self.send_pointer_motion(point.into(), Event::time(&event) as u32);
-                        self.send_layer_button(code, event.state(), Event::time(&event) as u32);
+                        self.send_pointer_motion(point.into(), Event::time_msec(&event));
+                        self.send_layer_button(code, event.state(), Event::time_msec(&event));
                         self.layer_pointer_buttons.insert(code);
                         return None;
                     }
@@ -190,8 +190,8 @@ impl State {
                 if self.layer_at_pointer(point).is_none() {
                     return Some(InputEvent::PointerAxis { event });
                 }
-                self.send_pointer_motion(point.into(), Event::time(&event) as u32);
-                let mut frame = AxisFrame::new(Event::time(&event) as u32).source(event.source());
+                self.send_pointer_motion(point.into(), Event::time_msec(&event));
+                let mut frame = AxisFrame::new(Event::time_msec(&event)).source(event.source());
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     if let Some(value) = event.amount(axis) {
                         if value == 0.0
