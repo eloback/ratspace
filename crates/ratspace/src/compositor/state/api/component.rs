@@ -29,7 +29,9 @@ fn executable(request: &Request) -> Result<&str, RpcError> {
         .map_err(|_| RpcError::not_found("executable"))?;
     if !metadata.is_file()
         || metadata.mode() & 0o100 == 0
-        || metadata.uid() != smithay::reexports::rustix::process::geteuid().as_raw()
+        // Root-owned executables, such as Nix store paths, are trusted too.
+        || (metadata.uid() != smithay::reexports::rustix::process::geteuid().as_raw()
+            && metadata.uid() != 0)
     {
         return Err(RpcError::invalid(
             "expected an executable owned by the Ratspace user",
