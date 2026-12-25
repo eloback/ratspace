@@ -85,10 +85,11 @@ fn write_new(directory: &std::path::Path, base: &str, text: &[u8]) -> Result<Str
     fs::create_dir_all(directory)?;
     let temporary = directory.join(format!(".{base}.{}", std::process::id()));
     let written = (|| -> Result<String> {
+        // A leftover of a run that crashed; a new file, not one opened.
+        let _ = fs::remove_file(&temporary);
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .open(&temporary)?;
         file.write_all(text)?;
@@ -117,7 +118,8 @@ fn write_new(directory: &std::path::Path, base: &str, text: &[u8]) -> Result<Str
     written.context("write the archive")
 }
 
-/// A name from a file that may have been edited: 1 to 64 bytes, one line.
+/// A name from a file that may have been edited: one line of 1 to 56
+/// bytes, leaving room for a " 2" when the name is taken.
 fn clean_name(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
     let mut end = name.len().min(56);
@@ -220,7 +222,7 @@ impl State {
         });
         self.multiplexer = Some(mux);
         let (id, missing) =
-            opened.context("none of its panes could start, or there is no room for them")?;
+            opened.context("none of its panes could start, or this session has no pane slots left for them (restart Ratspace without restoring the session)")?;
         // A desk took its name meanwhile: tell them apart.
         if let Some(mux) = self.multiplexer.as_mut() {
             let name = archived.desk.name.clone();

@@ -24,7 +24,7 @@ pub(super) struct SessionState {
     /// The session last written, to skip writing it again.
     last: Option<String>,
     /// Apps a restored session starts once Ratspace runs.
-    pending: Vec<(PaneId, Vec<String>)>,
+    pending: Vec<(PaneId, Vec<String>, bool)>,
 }
 
 pub(super) fn session_path() -> Option<PathBuf> {
@@ -106,9 +106,16 @@ impl State {
                     .find(|rule| rule.app_id == app.app_id)
                     && !rule.command.is_empty()
                     && mux.pane(pane).is_some()
-                    && seen.insert((app.pane, app.app_id.clone()))
+                    && seen.insert(app.app_id.clone())
                 {
-                    self.session.pending.push((pane, rule.command.clone()));
+                    let local = app.local
+                        && mux
+                            .desk_for_pane(pane)
+                            .and_then(|id| mux.desk(id))
+                            .is_some_and(|desk| desk.machine.is_some());
+                    self.session
+                        .pending
+                        .push((pane, rule.command.clone(), local));
                 }
             }
         }
@@ -139,18 +146,21 @@ impl State {
                     .then(|| SavedApp {
                         app_id,
                         pane: pane.index(),
+                        local: !super::launch::remote_surface(&self.display_handle, surface),
                     })
             })
             .collect();
-        apps.sort_by(|a, b| (a.pane, &a.app_id).cmp(&(b.pane, &b.app_id)));
-        apps.dedup();
+        // One per app: a second start would only add a window to the
+        // first (single-instance apps), or fail.
+        apps.sort_by(|a, b| (&a.app_id, a.pane).cmp(&(&b.app_id, b.pane)));
+        apps.dedup_by(|a, b| a.app_id == b.app_id);
         apps
     }
 
     /// Starts the apps a restored session had open.
     pub(in crate::compositor) fn start_saved_apps(&mut self) {
-        for (pane, argv) in std::mem::take(&mut self.session.pending) {
-            if let Err(error) = self.launch_app(pane, &argv, None, false) {
+        for (pane, argv, local) in std::mem::take(&mut self.session.pending) {
+            if let Err(error) = self.launch_app(pane, &argv, None, local) {
                 eprintln!("ratspace: start {} again: {error:#}", argv[0]);
             }
         }

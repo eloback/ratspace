@@ -149,7 +149,16 @@
             inherit (cfg.web) listen;
           };
         };
-      settings = lib.recursiveUpdate cfg.settings generated;
+      # Lists in settings are joined with the typed options', not replaced.
+      joined = key:
+        lib.optionalAttrs (cfg.settings ? ${key} || generated ? ${key}) {
+          ${key} = (cfg.settings.${key} or []) ++ (generated.${key} or []);
+        };
+      settings =
+        lib.recursiveUpdate cfg.settings generated
+        // joined "machines"
+        // joined "projects";
+      machineNames = map (machine: machine.name) (settings.machines or []);
       sessionEntry =
         (pkgs.writeTextDir "share/wayland-sessions/ratspace.desktop" ''
           [Desktop Entry]
@@ -268,13 +277,13 @@
       config = lib.mkIf cfg.enable {
         assertions =
           lib.mapAttrsToList (name: project: {
-            assertion = project.machine == null || cfg.machines ? ${project.machine} || cfg.settings ? machines;
+            assertion = project.machine == null || lib.elem project.machine machineNames;
             message = "programs.ratspace.projects.${name}.machine names an unknown machine";
           })
           cfg.projects;
         environment.systemPackages =
           [cfg.package]
-          ++ lib.optional (lib.any (machine: machine.gui) (lib.attrValues cfg.machines)) pkgs.waypipe;
+          ++ lib.optional (lib.any (machine: machine.gui or false) (settings.machines or [])) pkgs.waypipe;
         environment.etc."xdg/ratspace/ratspace.toml" = lib.mkIf (settings != {}) {
           source = toml.generate "ratspace.toml" settings;
         };

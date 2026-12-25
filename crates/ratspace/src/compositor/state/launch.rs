@@ -13,6 +13,7 @@ use smithay::reexports::wayland_server::{Client, DisplayHandle};
 
 use super::State;
 use crate::multiplexer::PaneId;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 /// Apps that run on another machine and show here through waypipe. They
 /// don't get the globals that control this session (virtual keyboards and
@@ -67,6 +68,16 @@ pub(super) fn local_clients_only(
             .and_then(|credentials| u32::try_from(credentials.pid).ok())
             .is_none_or(|pid| !is_remote_app(pid))
     }
+}
+
+/// Whether the window's app runs on another machine.
+pub(super) fn remote_surface(display: &DisplayHandle, surface: &WlSurface) -> bool {
+    use smithay::reexports::wayland_server::Resource;
+    surface
+        .client()
+        .and_then(|client| client.get_credentials(display).ok())
+        .and_then(|credentials| u32::try_from(credentials.pid).ok())
+        .is_some_and(is_remote_app)
 }
 
 /// An app that ended, and why it failed if it did.

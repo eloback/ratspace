@@ -33,6 +33,9 @@ pub(crate) struct Session {
 pub(crate) struct SavedApp {
     pub app_id: String,
     pub pane: usize,
+    /// It ran here, though its desk is on another machine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -268,24 +271,15 @@ impl Multiplexer {
             .iter()
             .filter(|tab| wanted.binary_search(&tab.id).is_err())
             .count();
-        // Free slots past the end first, then ones freed below it: none
-        // holds a pane or a tab of any desk.
-        let reserved: FxHashSet<usize> = self
-            .tabs
-            .iter()
-            .chain(self.stash.iter().flat_map(|desk| desk.tabs.iter()))
-            .map(|tab| tab.id.0)
-            .collect();
-        let base = self.panes.len().min(MAX_PANES);
-        let free: Vec<usize> = (base..MAX_PANES)
-            .chain((0..base).filter(|id| self.panes[*id].is_none() && !reserved.contains(id)))
-            .take(wanted.len() + own_tabs)
-            .collect();
-        if free.len() < wanted.len() + own_tabs {
+        // Slots past every one in use: a freed slot may still be named by
+        // an app, a script or a finished command, so none is reused.
+        let base = self.panes.len();
+        let needed = wanted.len() + own_tabs;
+        if base + needed > MAX_PANES {
             return None;
         }
-        let allocated: FxHashSet<usize> = free.iter().copied().collect();
-        let mut slots = free.into_iter();
+        let allocated: FxHashSet<usize> = (base..base + needed).collect();
+        let mut slots = base..base + needed;
         let mut map: FxHashMap<usize, usize> = FxHashMap::default();
         for id in &wanted {
             map.insert(*id, slots.next()?);
@@ -652,13 +646,18 @@ mod tests {
         );
         assert_eq!(other.save().panes.len(), before.len() + 3);
 
-        // Near the slot limit, freed slots below are used.
-        other.panes.resize_with(MAX_PANES - 1, || None);
-        let (id, missing) = other.unarchive(&archived, |_, _| Some(pane())).unwrap();
-        assert_eq!(missing, 0);
-        assert!(other.switch_desk(id));
-        assert_eq!(other.save().panes.len(), before.len() + 6);
-        assert!(other.panes.len() <= MAX_PANES);
+        // Past the slot limit nothing starts, rather than some panes.
+        other.panes.resize_with(MAX_PANES - 2, || None);
+        let mut spawned = 0;
+        assert!(
+            other
+                .unarchive(&archived, |_, _| {
+                    spawned += 1;
+                    Some(pane())
+                })
+                .is_none()
+        );
+        assert_eq!(spawned, 0);
     }
 
     #[test]

@@ -93,4 +93,7 @@ apps = [
 ```
 
 `ratspace app list` shows the app IDs of open windows. Only windows of
-apps with a rule are saved; an app with several windows starts once per pane.
+apps with a rule are saved. Each app starts once, for the first pane it had
+a window in (a second start would only add a window to the first), and an
+app started with `ratspace launch --local` on a remote desk starts here
+again. Only Wayland windows have app IDs: X11 apps aren't saved.
