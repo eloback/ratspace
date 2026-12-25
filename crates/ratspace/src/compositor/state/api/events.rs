@@ -27,6 +27,12 @@ impl State {
         )
     }
 
+    /// Publishes changes now, not after the usual pause.
+    pub(in crate::compositor::state) fn flush_api_events(&mut self) {
+        self.api.last_check = None;
+        self.publish_api_events();
+    }
+
     pub(in crate::compositor) fn publish_api_events(&mut self) {
         if self.api.subscribers.is_empty()
             || self

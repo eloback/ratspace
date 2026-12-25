@@ -160,11 +160,15 @@ fn pair(code: &str) -> Option<String> {
         return None;
     }
     let session = random().ok()?;
-    let sessions = state_file("web-sessions").ok()?;
-    let mut text = std::fs::read_to_string(&sessions).unwrap_or_default();
-    text.push_str(&session);
-    text.push('\n');
-    write_private(&sessions, &text).ok()?;
+    // Appended, so a revoke meanwhile (another process) is never undone.
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut sessions = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(state_file("web-sessions").ok()?)
+        .ok()?;
+    sessions.write_all(format!("{session}\n").as_bytes()).ok()?;
     Some(session)
 }
 
@@ -474,7 +478,11 @@ fn handle(mut stream: TcpStream, limits: &Limits, hub: &'static Hub) -> Result<(
         ("GET", "/api/workspace") => {
             json_response(&mut stream, call("workspace.snapshot", &json!({})))
         }
-        ("GET", path) if path.starts_with("/api/panes/") && path.ends_with("/screen") => {
+        ("GET", path)
+            if path.len() > "/api/panes//screen".len()
+                && path.starts_with("/api/panes/")
+                && path.ends_with("/screen") =>
+        {
             let id = &path["/api/panes/".len()..path.len() - "/screen".len()];
             json_response(&mut stream, call("pane.capture", &json!({"id": id})))
         }

@@ -151,7 +151,10 @@ ratspace desk unarchive --keep 1798192518-website   # keep the archive too
 ratspace desk discard 1798192518-website
 ```
 
-Archives are files in `$XDG_STATE_HOME/ratspace/desks`. Plugins can follow
+A window that asks to save its changes keeps its pane, and the desk, open
+until you answer it. Opening an archive deletes it unless `--keep` is given
+or a pane couldn't start. Archives are private files in
+`$XDG_STATE_HOME/ratspace/desks`. Plugins can follow
 desks through `desk.created`, `desk.closed`, `desk.archived` and
 `desk.restored` events (see the [API reference](protocol.md#events)).
 

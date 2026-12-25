@@ -78,9 +78,65 @@ fn summary(id: &str, archived: &ArchivedDesk) -> Value {
     })
 }
 
+/// Writes `text` to a new file `directory/{id}.json`, private and on disk
+/// before it shows; `id` gets a suffix while the name is taken.
+fn write_new(directory: &std::path::Path, base: &str, text: &[u8]) -> Result<String> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    fs::create_dir_all(directory)?;
+    let temporary = directory.join(format!(".{base}.{}", std::process::id()));
+    let written = (|| -> Result<String> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(text)?;
+        file.sync_all()?;
+        for n in 1..1000 {
+            let id = if n == 1 {
+                base.to_owned()
+            } else {
+                format!("{base}-{n}")
+            };
+            // A link fails if the name is taken: no archive is replaced.
+            match fs::hard_link(&temporary, directory.join(format!("{id}.json"))) {
+                Ok(()) => {
+                    if let Ok(directory) = fs::File::open(directory) {
+                        let _ = directory.sync_all();
+                    }
+                    return Ok(id);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        bail!("too many archives named {base}")
+    })();
+    let _ = fs::remove_file(&temporary);
+    written.context("write the archive")
+}
+
+/// A name from a file that may have been edited: 1 to 64 bytes, one line.
+fn clean_name(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let mut end = name.len().min(56);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    let name = name[..end].trim();
+    if name.is_empty() {
+        "desk".into()
+    } else {
+        name.to_owned()
+    }
+}
+
 impl State {
-    /// Archives desk `id` and closes its panes; returns the archive ID.
-    pub(super) fn archive_desk(&mut self, id: u64) -> Result<String> {
+    /// Archives desk `id` and closes its panes. Returns the archive ID, and
+    /// how many panes are still closing (a window that asks to save its
+    /// changes keeps its pane, and the desk, open for now).
+    pub(super) fn archive_desk(&mut self, id: u64) -> Result<(String, usize)> {
         let mux = self
             .multiplexer
             .as_ref()
@@ -94,28 +150,27 @@ impl State {
             .map_or(0, |d| d.as_secs());
         let archived = mux.archive(id, now).context("no such desk")?;
         let directory = directory().context("find the state directory")?;
-        fs::create_dir_all(&directory)?;
         let base = format!("{now}-{}", slug(&archived.desk.name));
-        let archive = (1..)
-            .map(|n| {
-                if n == 1 {
-                    base.clone()
-                } else {
-                    format!("{base}-{n}")
-                }
-            })
-            .find(|id| !directory.join(format!("{id}.json")).exists())
-            .unwrap_or(base);
-        let text = serde_json::to_vec_pretty(&archived)?;
-        let temporary = directory.join(format!(".{archive}.{}", std::process::id()));
-        fs::write(&temporary, text).context("write the archive")?;
-        fs::rename(&temporary, path(&archive)?).context("write the archive")?;
+        let archive = write_new(&directory, &base, &serde_json::to_vec_pretty(&archived)?)?;
         self.api.announce(
             "desk.archived",
             json!({"desk": crate::multiplexer::desk_external(id), "archive": archive, "name": archived.desk.name}),
         );
-        self.close_desk(id)?;
-        Ok(archive)
+        // The archive exists now: closing trouble doesn't undo it.
+        if let Err(error) = self.close_desk(id) {
+            eprintln!("ratspace: close archived desk {id}: {error:#}");
+        }
+        let closing = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| {
+                mux.desks()
+                    .into_iter()
+                    .find(|d| d.info.id == id)
+                    .map(|d| d.panes.len())
+            })
+            .unwrap_or(0);
+        Ok((archive, closing))
     }
 
     /// Archived desks, the most recent first.
@@ -128,6 +183,8 @@ impl State {
         };
         let mut desks: Vec<_> = entries
             .filter_map(Result::ok)
+            // Plain files only: a FIFO would block.
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
             .filter_map(|entry| {
                 let name = entry.file_name().into_string().ok()?;
                 let id = name.strip_suffix(".json")?;
@@ -140,22 +197,30 @@ impl State {
     }
 
     /// Opens an archived desk again and switches to it: its panes run their
-    /// restore commands (resuming agents) or a shell. The archive is kept
-    /// unless `keep` is false.
-    pub(super) fn unarchive_desk(&mut self, archive: &str, keep: bool) -> Result<u64> {
-        let archived = read(archive)?;
+    /// restore commands (resuming agents) or a shell. Returns the desk and
+    /// how many panes couldn't start. The archive is deleted only if every
+    /// pane started and `keep` is false.
+    pub(super) fn unarchive_desk(&mut self, archive: &str, keep: bool) -> Result<(u64, usize)> {
+        let mut archived = read(archive)?;
+        archived.desk.name = clean_name(&archived.desk.name);
+        if let Some(machine) = &archived.desk.machine
+            && self.desks.machine(machine).is_none()
+        {
+            bail!("no machine {machine} in the config");
+        }
         let (cols, rows) = self.terminal_size();
         let content = self.pane_style.inner_area(Rect::new(0, 0, cols, rows));
         let (cols, rows) = (content.width.max(1), content.height.max(1));
         let mut mux = self.multiplexer.take().context("multiplexer unavailable")?;
-        let id = mux.unarchive(&archived, |saved, desk| {
+        let opened = mux.unarchive(&archived, |saved, desk| {
             let mut pane = self.restore_pane(saved, desk, cols, rows)?;
             pane.restore = saved.restore.clone();
             pane.font_scale = saved.font_scale.clamp(0.25, 4.0);
             Some(pane)
         });
         self.multiplexer = Some(mux);
-        let id = id.context("none of its panes could start")?;
+        let (id, missing) =
+            opened.context("none of its panes could start, or there is no room for them")?;
         // A desk took its name meanwhile: tell them apart.
         if let Some(mux) = self.multiplexer.as_mut() {
             let name = archived.desk.name.clone();
@@ -171,15 +236,17 @@ impl State {
                 desk.name = unique;
             }
         }
-        if !keep {
+        self.switch_desk(id)?;
+        if !keep && missing == 0 {
             let _ = fs::remove_file(path(archive)?);
         }
+        // Subscribers see the desk before they hear it was restored.
+        self.flush_api_events();
         self.api.announce(
             "desk.restored",
             json!({"desk": crate::multiplexer::desk_external(id), "archive": archive, "name": archived.desk.name}),
         );
-        self.switch_desk(id)?;
-        Ok(id)
+        Ok((id, missing))
     }
 
     /// Deletes an archived desk.
@@ -202,5 +269,8 @@ mod tests {
         assert!(!valid(""));
         assert_eq!(slug("My Web App!"), "my-web-app");
         assert_eq!(slug("ü"), "desk");
+        assert_eq!(clean_name("a\nb"), "ab");
+        assert_eq!(clean_name("  "), "desk");
+        assert!(clean_name(&"é".repeat(100)).len() <= 56);
     }
 }

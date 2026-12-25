@@ -130,19 +130,19 @@ impl State {
             }
             "desk.archive" => {
                 let id = self.desk_param(request)?;
-                let archive = self
+                let (archive, closing) = self
                     .archive_desk(id)
                     .map_err(|e| RpcError::new(-32000, format!("{e:#}")))?;
-                Ok(json!({"archive": archive}))
+                Ok(json!({"archive": archive, "closing": closing}))
             }
             "desk.archived" => Ok(Value::Array(self.archived_desks())),
             "desk.unarchive" => {
                 let archive = archive_param(request)?;
                 let keep = request.params["keep"].as_bool().unwrap_or(false);
-                let id = self
+                let (id, missing) = self
                     .unarchive_desk(archive, keep)
                     .map_err(|e| RpcError::new(-32000, format!("{e:#}")))?;
-                Ok(json!({"id": desk_external(id)}))
+                Ok(json!({"id": desk_external(id), "missing": missing}))
             }
             "desk.discard" => {
                 let archive = archive_param(request)?;

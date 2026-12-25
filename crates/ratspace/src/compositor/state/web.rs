@@ -97,7 +97,8 @@ impl State {
                     rustix::process::Signal::TERM,
                 ))?;
                 if rustix::process::getppid() != Some(parent) {
-                    return Err(std::io::Error::other("Ratspace ended"));
+                    // No allocation between fork and exec.
+                    return Err(rustix::io::Errno::SRCH.into());
                 }
                 Ok(())
             });

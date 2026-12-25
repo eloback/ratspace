@@ -13,6 +13,8 @@ use super::{
 };
 
 pub(crate) const VERSION: u32 = 1;
+/// Pane slots a saved session may use.
+const MAX_PANES: usize = 4096;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Session {
@@ -251,25 +253,42 @@ impl Multiplexer {
         &mut self,
         archived: &ArchivedDesk,
         spawn: impl FnMut(&SavedPane, &DeskInfo) -> Option<Pane>,
-    ) -> Option<u64> {
-        // Past every slot in use, so nothing restored takes one.
-        let base = self.panes.len();
-        let mut map = FxHashMap::default();
-        let mut next = base;
-        let mut fresh = |id: usize, map: &mut FxHashMap<usize, usize>| {
-            *map.entry(id).or_insert_with(|| {
-                next += 1;
-                next - 1
-            })
-        };
+    ) -> Option<(u64, usize)> {
         let mut desk = archived.desk.clone();
         desk.home = false;
+        // The slots it needs: its panes', and tabs' of their own.
+        let mut wanted = Vec::new();
         for tab in &desk.tabs {
-            let mut ids = Vec::new();
-            collect(&tab.layout, &mut ids);
-            for id in ids {
-                fresh(id, &mut map);
-            }
+            collect(&tab.layout, &mut wanted);
+        }
+        wanted.sort_unstable();
+        wanted.dedup();
+        let own_tabs = desk
+            .tabs
+            .iter()
+            .filter(|tab| wanted.binary_search(&tab.id).is_err())
+            .count();
+        // Free slots past the end first, then ones freed below it: none
+        // holds a pane or a tab of any desk.
+        let reserved: FxHashSet<usize> = self
+            .tabs
+            .iter()
+            .chain(self.stash.iter().flat_map(|desk| desk.tabs.iter()))
+            .map(|tab| tab.id.0)
+            .collect();
+        let base = self.panes.len().min(MAX_PANES);
+        let free: Vec<usize> = (base..MAX_PANES)
+            .chain((0..base).filter(|id| self.panes[*id].is_none() && !reserved.contains(id)))
+            .take(wanted.len() + own_tabs)
+            .collect();
+        if free.len() < wanted.len() + own_tabs {
+            return None;
+        }
+        let allocated: FxHashSet<usize> = free.iter().copied().collect();
+        let mut slots = free.into_iter();
+        let mut map: FxHashMap<usize, usize> = FxHashMap::default();
+        for id in &wanted {
+            map.insert(*id, slots.next()?);
         }
         for tab in &mut desk.tabs {
             tab.layout = renumber(&tab.layout, &map);
@@ -282,7 +301,7 @@ impl Multiplexer {
             // A tab's ID is its founding pane's slot, or a slot of its own.
             tab.id = match map.get(&tab.id) {
                 Some(id) => *id,
-                None => fresh(usize::MAX - tab.id, &mut map),
+                None => slots.next()?,
             };
         }
         let panes = archived
@@ -302,16 +321,20 @@ impl Multiplexer {
             apps: Vec::new(),
         };
         let restored = Self::restore(&session, spawn)?;
-        let below = |id: usize| id < base;
-        if restored.tabs.iter().any(|tab| below(tab.id.0))
+        // Only the slots handed out above.
+        if restored
+            .tabs
+            .iter()
+            .any(|tab| !allocated.contains(&tab.id.0))
             || restored
                 .panes
                 .iter()
                 .enumerate()
-                .any(|(id, pane)| pane.is_some() && below(id))
+                .any(|(id, pane)| pane.is_some() && !allocated.contains(&id))
         {
             return None;
         }
+        let missing = wanted.len() - restored.panes.iter().filter(|p| p.is_some()).count();
         if self.panes.len() < restored.panes.len() {
             self.panes.resize_with(restored.panes.len(), || None);
         }
@@ -330,7 +353,7 @@ impl Multiplexer {
             active_tab: restored.active_tab,
             used: self.clock,
         });
-        Some(self.next_desk)
+        Some((self.next_desk, missing))
     }
 
     /// A multiplexer laid out as `session` was, with the panes `spawn`
@@ -343,7 +366,6 @@ impl Multiplexer {
         if session.version != VERSION {
             return None;
         }
-        const MAX_PANES: usize = 4096;
         let saved: FxHashMap<usize, &SavedPane> = session
             .panes
             .iter()
@@ -609,7 +631,8 @@ mod tests {
         other.add_tab(pane());
         let before: Vec<_> = other.pane_ids().collect();
         let base = other.panes.len();
-        let id = other.unarchive(&archived, |_, _| Some(pane())).unwrap();
+        let (id, missing) = other.unarchive(&archived, |_, _| Some(pane())).unwrap();
+        assert_eq!(missing, 0);
         assert_eq!(
             other.pane_ids().filter(|id| before.contains(id)).count(),
             before.len()
@@ -628,6 +651,14 @@ mod tests {
                 .all(|p| p.0 >= base)
         );
         assert_eq!(other.save().panes.len(), before.len() + 3);
+
+        // Near the slot limit, freed slots below are used.
+        other.panes.resize_with(MAX_PANES - 1, || None);
+        let (id, missing) = other.unarchive(&archived, |_, _| Some(pane())).unwrap();
+        assert_eq!(missing, 0);
+        assert!(other.switch_desk(id));
+        assert_eq!(other.save().panes.len(), before.len() + 6);
+        assert!(other.panes.len() <= MAX_PANES);
     }
 
     #[test]
