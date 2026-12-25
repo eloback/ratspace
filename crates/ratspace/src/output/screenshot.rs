@@ -34,7 +34,10 @@ pub(super) fn capture_pending<E: RenderElement<GlesRenderer>>(
         return;
     };
     let scale = output.current_scale().fractional_scale();
-    let size = output.current_mode().map(|mode| mode.size).unwrap_or_default();
+    let size = output
+        .current_mode()
+        .map(|mode| mode.size)
+        .unwrap_or_default();
     let full = Rectangle::from_size(size);
     let region = region
         .and_then(|region| region.to_physical_precise_round(scale).intersection(full))
@@ -58,14 +61,19 @@ fn capture<E: RenderElement<GlesRenderer>>(
         .create_buffer(Fourcc::Abgr8888, (full.size.w, full.size.h).into())
         .context("create screenshot texture")?;
     let mapping = {
-        let mut framebuffer = renderer.bind(&mut texture).context("bind screenshot texture")?;
+        let mut framebuffer = renderer
+            .bind(&mut texture)
+            .context("bind screenshot texture")?;
         OutputDamageTracker::new(full.size, scale, Transform::Normal)
             .render_output(renderer, &mut framebuffer, 0, elements, clear_color)
             .map_err(|error| anyhow::anyhow!("render screenshot: {error:?}"))?;
         renderer
             .copy_framebuffer(
                 &framebuffer,
-                Rectangle::new((region.loc.x, region.loc.y).into(), (region.size.w, region.size.h).into()),
+                Rectangle::new(
+                    (region.loc.x, region.loc.y).into(),
+                    (region.size.w, region.size.h).into(),
+                ),
                 Fourcc::Abgr8888,
             )
             .context("read screenshot")?

@@ -148,7 +148,10 @@ impl State {
                 .as_deref()
                 .and_then(|label| label.rsplit_once('@'))
                 .and_then(|(_, n)| n.parse::<usize>().ok())
-                .filter(|n| !mux.tabs().any(|(_, name)| name.parse::<usize>().ok() == Some(*n)));
+                .filter(|n| {
+                    !mux.tabs()
+                        .any(|(_, name)| name.parse::<usize>().ok() == Some(*n))
+                });
             self.spawn_tab(number, Some(&spec))?;
             if self.multiplexer.as_ref().and_then(|m| m.pane(id)).is_none() {
                 return Err(RpcError::invalid("not enough space"));

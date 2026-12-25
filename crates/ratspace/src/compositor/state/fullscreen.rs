@@ -14,7 +14,10 @@ use crate::multiplexer::PaneId;
 
 impl State {
     /// Output-sized bounds for the fullscreen pane, when it is on screen.
-    pub(super) fn fullscreen_bounds(&self, pane: PaneId) -> Option<((i32, i32), Size<i32, Logical>)> {
+    pub(super) fn fullscreen_bounds(
+        &self,
+        pane: PaneId,
+    ) -> Option<((i32, i32), Size<i32, Logical>)> {
         if self.fullscreen_pane != Some(pane) || self.space.visible {
             return None;
         }
@@ -56,7 +59,9 @@ impl State {
         for (id, state) in [(previous, false), (self.fullscreen_pane, true)] {
             let Some(id) = id else { continue };
             for window in self.desktop.elements() {
-                let Some(toplevel) = window.toplevel() else { continue };
+                let Some(toplevel) = window.toplevel() else {
+                    continue;
+                };
                 if self.window_pane_id(toplevel.wl_surface()) != Some(id) {
                     continue;
                 }

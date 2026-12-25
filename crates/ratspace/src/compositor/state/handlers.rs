@@ -87,7 +87,10 @@ impl CompositorHandler for State {
             }
         }
         self.place_new_window(surface);
-        if let Some(index) = self.fullscreen_after_placement.iter().position(|s| s == surface)
+        if let Some(index) = self
+            .fullscreen_after_placement
+            .iter()
+            .position(|s| s == surface)
             && !self.pending_window_panes.contains(surface)
         {
             self.fullscreen_after_placement.swap_remove(index);
@@ -290,8 +293,12 @@ impl XdgShellHandler for State {
         let pane = self.window_pane_id(surface.wl_surface());
         // Not placed yet: its pane is still the one that launched it.
         if self.pending_window_panes.contains(surface.wl_surface()) {
-            if !self.fullscreen_after_placement.contains(surface.wl_surface()) {
-                self.fullscreen_after_placement.push(surface.wl_surface().clone());
+            if !self
+                .fullscreen_after_placement
+                .contains(surface.wl_surface())
+            {
+                self.fullscreen_after_placement
+                    .push(surface.wl_surface().clone());
             }
             return;
         }
@@ -305,7 +312,8 @@ impl XdgShellHandler for State {
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        self.fullscreen_after_placement.retain(|s| s != surface.wl_surface());
+        self.fullscreen_after_placement
+            .retain(|s| s != surface.wl_surface());
         let pane = self.window_pane_id(surface.wl_surface());
         if pane.is_some() && self.fullscreen_pane == pane {
             self.set_pane_fullscreen(pane, Some(false));

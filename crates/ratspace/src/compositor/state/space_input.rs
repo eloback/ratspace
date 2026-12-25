@@ -304,8 +304,7 @@ impl State {
                         .surface_at_pointer(self.pointer_location.unwrap_or((0.0, 0.0)))
                         .is_some()
                 {
-                    let mut frame =
-                        AxisFrame::new(Event::time_msec(&event)).source(event.source());
+                    let mut frame = AxisFrame::new(Event::time_msec(&event)).source(event.source());
                     for axis in [Axis::Horizontal, Axis::Vertical] {
                         if let Some(value) = event.amount(axis) {
                             if value == 0.0

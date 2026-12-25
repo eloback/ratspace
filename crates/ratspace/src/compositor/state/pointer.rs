@@ -307,7 +307,9 @@ impl State {
                 // (a layout change without motion). A motion before every
                 // scroll makes Xwayland switch between its pointer devices, and
                 // Chromium over X11 (Steam) drops the scroll after each switch.
-                let under = self.surface_at_pointer((point.x, point.y)).map(|(surface, _)| surface);
+                let under = self
+                    .surface_at_pointer((point.x, point.y))
+                    .map(|(surface, _)| surface);
                 let pointer = self.seat.get_pointer().expect("pointer was created");
                 if !pointer.is_grabbed() && pointer.current_focus() != under {
                     self.send_pointer_motion(point, Event::time_msec(&event));

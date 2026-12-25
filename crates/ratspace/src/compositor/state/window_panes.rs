@@ -107,7 +107,11 @@ impl State {
         if self.closing_panes.contains(&pane) {
             return false;
         }
-        let Some(index) = self.window_slots.iter().position(|(_, origin)| *origin == pane) else {
+        let Some(index) = self
+            .window_slots
+            .iter()
+            .position(|(_, origin)| *origin == pane)
+        else {
             return false;
         };
         let (slot, _) = self.window_slots.remove(index);
