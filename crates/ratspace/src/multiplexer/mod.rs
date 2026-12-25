@@ -94,6 +94,8 @@ pub(crate) enum MultiplexerAction {
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
+    /// Bring the active pane's back-most application window to the front.
+    CycleWindows,
 }
 
 impl MultiplexerAction {

@@ -554,6 +554,7 @@ impl State {
                     self.request_redraw();
                 }
             }
+            Some(MultiplexerAction::CycleWindows) => self.cycle_pane_windows(),
             Some(MultiplexerAction::NewPane) => {
                 if let Err(error) = self.split_active_pane(None) {
                     self.stop_with_error(error.context("split terminal pane"));
@@ -744,6 +745,35 @@ impl State {
             });
         self.space.selected = target.clone();
         self.space_focus(target);
+    }
+
+    /// Windows of one pane all fill it, so only the front one is usable. Raise
+    /// the pane's oldest-raised window, cycling through all of them, as the
+    /// app.focus API does for a single window.
+    fn cycle_pane_windows(&mut self) {
+        let Some(pane) = self.multiplexer.as_ref().map(|mux| mux.active_pane_id()) else {
+            return;
+        };
+        let Some(index) = self.window_panes.iter().position(|(_, id)| *id == pane) else {
+            return;
+        };
+        let owner = self.window_panes.remove(index);
+        let surface = owner.0.clone();
+        self.window_panes.push(owner);
+        let window = self
+            .desktop
+            .elements()
+            .find(|window| window.toplevel().is_some_and(|t| t.wl_surface() == &surface))
+            .cloned();
+        if let Some(window) = window {
+            self.terminal_visible_panes.remove(&pane);
+            self.desktop.raise_element(&window, true);
+            self.set_app_focus(Some(surface));
+        }
+        if let Err(error) = self.redraw_terminal() {
+            self.stop_with_error(error.context("cycle pane windows"));
+        }
+        self.request_redraw();
     }
 
     /// Moves keyboard focus between a Wayland app and the shell.
