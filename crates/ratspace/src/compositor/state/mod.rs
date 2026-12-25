@@ -989,6 +989,7 @@ impl State {
         self.update_web();
         self.layouts = config.layout.clone();
         self.apply_layouts();
+        self.apply_home_name();
         crate::host::set_enabled(config.session.host);
         crate::host::set_keep(config.session.restore);
 

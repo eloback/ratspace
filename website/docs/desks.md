@@ -11,6 +11,8 @@ that machine. A project can have several desks, for example one per task.
 | Key | Action |
 | --- | --- |
 | <kbd>Leader</kbd>+<kbd>D</kbd> | Switch desks, or open one for a project |
+| <kbd>Leader</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | New desk: pick the machine it runs on |
+| <kbd>Leader</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Set this desk's directory and name |
 | <kbd>Leader</kbd>+<kbd>Tab</kbd> | Go back to the previous desk |
 | <kbd>Leader</kbd>+<kbd>.</kbd> / <kbd>,</kbd> | Next or previous desk |
 | <kbd>Leader</kbd>+<kbd>`</kbd> | The home desk |
@@ -22,6 +24,34 @@ desk's name before its tabs.
 When a desk's last pane closes, the desk closes and Ratspace returns to the
 desk you used before it. The home desk can be closed too; <kbd>Leader</kbd>+<kbd>`</kbd>
 opens it again.
+
+## Desks without a project
+
+A desk doesn't need a project up front. <kbd>Leader</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>
+asks which machine it runs on (this one, or one from `[[machines]]`) and
+opens it with one terminal in that machine's home directory, named after the
+machine.
+
+When you know what you'll work on, <kbd>Leader</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>
+(the `desk-directory` component) lists the directories on the desk's
+machine, four levels under its home, Git checkouts first (marked ●). Type to
+filter, or type a path (`/srv/x`, `~/new`) the list misses. Then edit the
+desk's name, by default the directory's last part, and press Enter. From then
+on, new tabs and splits in the desk start in that directory. The terminals
+already open stay where they are.
+
+With `inherit_cwd`, a new terminal starts where the active pane is only while
+that's inside the desk's directory. A pane that went elsewhere (or the first
+terminal, still at home) gives the desk's directory.
+
+The home desk is the one for what every desk shares, such as a browser or
+games: it stays on this machine and has no directory. Name it with
+`[desks] home_name` ("home" by default).
+
+```sh
+ratspace desk set --cwd '~/src/website' --name website   # the active desk; quoted, so ~ is the desk machine's home
+ratspace desk set desk-3 --name experiment
+```
 
 ## Projects and machines
 

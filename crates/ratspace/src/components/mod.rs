@@ -3,10 +3,12 @@ mod activity;
 mod agents;
 mod artifacts;
 mod costs;
+mod desk_directory;
 mod desks;
 mod explorer;
 mod fuzzy;
 mod monitor;
+mod new_desk;
 mod picker;
 mod ports;
 mod preview;
@@ -47,6 +49,10 @@ pub(crate) enum Builtin {
     Desks,
     /// Find agents on every desk, by name or status, and go to one
     Agents,
+    /// Open a desk on a machine, with one terminal
+    NewDesk,
+    /// Set this desk's directory and name
+    DeskDirectory,
 }
 
 impl Builtin {
@@ -77,6 +83,8 @@ impl Builtin {
             Self::Picker => picker::run(),
             Self::Desks => desks::run(),
             Self::Agents => agents::run(),
+            Self::NewDesk => new_desk::run(),
+            Self::DeskDirectory => desk_directory::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("No reported activity", activity::rows),
             Self::Ports => monitor::run("No open TCP or UDP sockets", ports::rows),

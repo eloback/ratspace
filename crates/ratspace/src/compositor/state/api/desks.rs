@@ -63,6 +63,28 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"renamed": true}))
             }
+            "desk.set" => {
+                let id = match request.params.get("id") {
+                    None | Some(Value::Null) => self.active_desk_id()?,
+                    Some(_) => self.desk_param(request)?,
+                };
+                let text = |key: &str| -> Result<Option<String>, RpcError> {
+                    match request.params.get(key) {
+                        None | Some(Value::Null) => Ok(None),
+                        Some(Value::String(s)) => Ok(Some(s.clone())),
+                        Some(_) => Err(RpcError::invalid("cwd and name must be strings")),
+                    }
+                };
+                let (cwd, name) = (text("cwd")?, text("name")?);
+                if cwd.is_none() && name.is_none() {
+                    return Err(RpcError::invalid("set cwd, name or both"));
+                }
+                self.set_desk(id, cwd, name)?;
+                self.desk_values()
+                    .into_iter()
+                    .find(|d| d["id"] == desk_external(id))
+                    .ok_or_else(|| RpcError::not_found("desk"))
+            }
             "desk.close" => {
                 let id = self.desk_param(request)?;
                 let panes = self.close_desk(id)?;
@@ -154,7 +176,7 @@ impl State {
                 self.desks
                     .machines
                     .iter()
-                    .map(|m| json!({"name": m.name, "ssh": m.destination()}))
+                    .map(|m| json!({"name": m.name, "ssh": m.destination(), "ssh_args": m.ssh_args, "gui": m.gui}))
                     .collect(),
             )),
             _ => Err(RpcError::new(-32601, "method not found")),

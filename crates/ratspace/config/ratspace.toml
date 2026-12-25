@@ -25,6 +25,7 @@ status_colors = "provider" # theme or provider
 [desks]
 inherit_cwd = true # new tabs and splits start in the active pane's directory
 project_roots = [] # e.g. ["~/src"]: Git checkouts in these are projects
+home_name = "home" # the home desk: local, no directory, for what every desk shares
 
 # Machines that desks can run on, over SSH:
 # [[machines]]
@@ -78,6 +79,8 @@ keys = [
   { key = "n", action = "NewPane" },
   { key = "c", action = "ToggleComponent", component = "picker" },
   { key = "d", action = "ToggleComponent", component = "desks" },
+  { key = "n", with = "shift", action = "ToggleComponent", component = "new-desk" },
+  { key = "d", with = "shift", action = "ToggleComponent", component = "desk-directory" },
   { key = "g", action = "ToggleComponent", component = "agents" },
   { key = "Tab", action = "LastDesk" },
   { key = ".", action = "NextDesk" },

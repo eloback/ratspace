@@ -158,6 +158,7 @@ impl Compositor {
     pub(crate) fn run(mut self, multiplexer: Multiplexer) -> Result<()> {
         self.state.multiplexer = Some(multiplexer);
         self.state.apply_layouts();
+        self.state.apply_home_name();
         self.state.start_saved_apps();
         self.state.resize_terminal()?;
         self.state.start_splash()?;

@@ -88,11 +88,15 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 - [x] Desk actions: `NextDesk`, `PreviousDesk`, `LastDesk`, `HomeDesk`.
 - [x] The bar shows the desk's name (and machine) before its tabs.
 - [x] API and CLI: `desk.list`, `desk.get`, `desk.open`, `desk.focus`,
-      `desk.rename`, `desk.close`, `desk.meta`, `desk.projects`,
+      `desk.rename`, `desk.set`, `desk.close`, `desk.meta`, `desk.projects`,
       `desk.machines`; desks in snapshots and events; `pane.focus`,
       `app.focus` and `tab.focus` switch desks when needed.
 - [x] New tabs and splits start in the active pane's directory
-      (`desks.inherit_cwd`), or the desk's.
+      (`desks.inherit_cwd`) while it's inside the desk's, or the desk's.
+- [x] Desks without a project: a `new-desk` component picks the machine, and
+      a `desk-directory` component picks the desk's directory on that
+      machine (Git checkouts first) and its name, after it's open. The home
+      desk's name comes from `desks.home_name`.
 - [x] Per-tab and per-desk layout defaults in the config (`[layout]`, and
       `layout` on projects), and `ratspace run --tab N`, replacing the
       `RATSPACE_SCROLLING_TABS` variable and `@N` labels carried from earlier

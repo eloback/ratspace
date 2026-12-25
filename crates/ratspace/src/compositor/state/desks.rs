@@ -175,8 +175,92 @@ impl State {
                     pane.working_directory()
                 }
             })
-            .flatten();
+            .flatten()
+            // A desk's directory wins over one the pane left it for.
+            .filter(|dir| {
+                desk.cwd
+                    .as_deref()
+                    .is_none_or(|cwd| within(dir, cwd, desk.is_remote()))
+            });
         self.shell_spec_for(desk, inherited)
+    }
+
+    /// Sets a desk's directory (new terminals start there) and name.
+    pub(super) fn set_desk(
+        &mut self,
+        id: u64,
+        cwd: Option<String>,
+        name: Option<String>,
+    ) -> Result<(), crate::api::RpcError> {
+        use crate::api::RpcError;
+        let mux = self
+            .multiplexer
+            .as_ref()
+            .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        let desk = mux.desk(id).ok_or_else(|| RpcError::not_found("desk"))?;
+        if let Some(cwd) = &cwd {
+            if desk.home {
+                return Err(RpcError::invalid("the home desk has no directory"));
+            }
+            let valid = if desk.is_remote() {
+                cwd == "~" || cwd.starts_with("~/") || Path::new(cwd).is_absolute()
+            } else {
+                expand_home(cwd).is_some_and(|dir| dir.is_dir())
+            };
+            if !valid || cwd.contains(char::is_control) || cwd.len() > 4096 {
+                return Err(RpcError::invalid(
+                    "cwd must be an existing absolute directory",
+                ));
+            }
+        }
+        if let Some(name) = &name {
+            if name.is_empty() || name.len() > 64 || name.contains(char::is_control) {
+                return Err(RpcError::invalid(
+                    "desk names are 1 to 64 characters, single line",
+                ));
+            }
+            if mux
+                .desks()
+                .iter()
+                .any(|d| &d.info.name == name && d.info.id != id)
+            {
+                return Err(RpcError::invalid("another desk has that name"));
+            }
+        }
+        let mux = self
+            .multiplexer
+            .as_mut()
+            .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        let desk = mux
+            .desk_mut(id)
+            .ok_or_else(|| RpcError::not_found("desk"))?;
+        if let Some(cwd) = cwd {
+            desk.cwd = Some(cwd.into());
+        }
+        if let Some(name) = name {
+            desk.name = name;
+        }
+        self.redraw_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Names the home desk as the config does.
+    pub(in crate::compositor) fn apply_home_name(&mut self) {
+        let name = self.desks.config.home_name.clone();
+        if name.is_empty() || name.len() > 64 || name.contains(char::is_control) {
+            return;
+        }
+        if let Some(mux) = self.multiplexer.as_mut()
+            && let Some(id) = mux.home_desk()
+            && !mux
+                .desks()
+                .iter()
+                .any(|d| d.info.name == name && d.info.id != id)
+            && let Some(desk) = mux.desk_mut(id)
+        {
+            desk.name = name;
+        }
     }
 
     pub(super) fn shell_spec_for(
@@ -270,7 +354,11 @@ impl State {
             return Ok(id);
         }
         let mut info = if request.home {
-            DeskInfo::home()
+            let mut home = DeskInfo::home();
+            if request.name.is_none() && !self.desks.config.home_name.is_empty() {
+                home.name = self.desks.config.home_name.clone();
+            }
+            home
         } else {
             DeskInfo::default()
         };
@@ -414,6 +502,32 @@ impl State {
     }
 }
 
+/// Whether `dir` is `cwd` or inside it. A remote "~/x" matches any home
+/// directory's "x", since the remote home isn't known here.
+fn within(dir: &Path, cwd: &Path, remote: bool) -> bool {
+    let Some(text) = cwd.to_str() else {
+        return false;
+    };
+    let cwd = if remote {
+        match text.strip_prefix("~/") {
+            Some(rest) => {
+                let rest = Path::new(rest);
+                return dir.ancestors().any(|a| {
+                    a.ends_with(rest) && a.parent().is_some_and(|p| p.components().count() >= 2)
+                });
+            }
+            None if text == "~" => return true,
+            None => cwd.to_path_buf(),
+        }
+    } else {
+        match expand_home(text) {
+            Some(cwd) => cwd,
+            None => return false,
+        }
+    };
+    dir.starts_with(cwd)
+}
+
 /// "name", or "name 2", "name 3"... when a desk already has the name.
 fn truncate(text: &str, max: usize) -> String {
     let mut end = text.len().min(max);
@@ -441,6 +555,30 @@ fn unique_name(mux: &crate::multiplexer::Multiplexer, base: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desk_directory_wins_over_one_the_pane_left_it_for() {
+        let home = dirs::home_dir().unwrap();
+        let project = home.join("src/app");
+        assert!(within(&project.join("lib"), Path::new("~/src/app"), false));
+        assert!(within(&project, Path::new("~/src/app"), false));
+        assert!(!within(&home, Path::new("~/src/app"), false));
+        assert!(!within(
+            &home.join("src/application"),
+            Path::new("~/src/app"),
+            false
+        ));
+        let remote = Path::new("/home/me/src/app/lib");
+        assert!(within(remote, Path::new("~/src/app"), true));
+        assert!(within(remote, Path::new("/home/me/src/app"), true));
+        assert!(!within(Path::new("/home/me"), Path::new("~/src/app"), true));
+        assert!(!within(
+            Path::new("/home/me/src/other"),
+            Path::new("~/src/app"),
+            true
+        ));
+        assert!(within(Path::new("/srv"), Path::new("~"), true));
+    }
 
     #[test]
     fn ssh_shell_starts_in_the_remote_directory() {

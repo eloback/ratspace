@@ -151,6 +151,9 @@ pub(crate) struct DesksConfig {
     /// Directories whose subdirectories are offered as projects on the local
     /// machine, such as "~/src". A subdirectory counts when it has a .git.
     pub(crate) project_roots: Vec<String>,
+    /// Name of the home desk: the local desk with no directory, for what
+    /// all desks share (a browser, games).
+    pub(crate) home_name: String,
 }
 
 impl Default for DesksConfig {
@@ -158,6 +161,7 @@ impl Default for DesksConfig {
         Self {
             inherit_cwd: true,
             project_roots: Vec::new(),
+            home_name: "home".into(),
         }
     }
 }

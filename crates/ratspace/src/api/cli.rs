@@ -233,6 +233,16 @@ pub(crate) enum DeskCommand {
     },
     /// Rename a desk.
     Rename { id: String, name: String },
+    /// Set a desk's directory (where new terminals start) or name; the
+    /// active desk by default.
+    Set {
+        id: Option<String>,
+        /// Directory on the desk's machine.
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Close every pane of a desk.
     Close { id: String },
     /// Set (key=JSON or key=text) or unset (key) plugin metadata.
@@ -459,6 +469,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             DeskCommand::Rename { id, name } => {
                 params["name"] = json!(name);
                 ("desk.rename".into(), Some(id))
+            }
+            DeskCommand::Set { id, cwd, name } => {
+                params = json!({"cwd": cwd, "name": name});
+                ("desk.set".into(), id)
             }
             DeskCommand::Close { id } => ("desk.close".into(), Some(id)),
             DeskCommand::Meta { id, set, unset } => {

@@ -77,6 +77,7 @@ name.
 | `desk.open` | Optional `name`, `project`, `machine`, `cwd`, `meta`, `home` | New desk `id`, now active |
 | `desk.focus` | `id` | Switch to the desk |
 | `desk.rename` | `id`, `name` | Rename it; names are unique |
+| `desk.set` | optional `id` (the active desk), `cwd`, `name` | Set where its new terminals start (on its machine) and its name; the desk |
 | `desk.close` | `id` | Close every pane; the desk closes with the last |
 | `desk.meta` | `id`, optional `set` object and `unset` list | The desk's metadata |
 | `desk.projects` | None | Projects with the `desks` open for them |
