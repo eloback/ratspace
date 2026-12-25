@@ -119,6 +119,7 @@ impl LayoutMode {
             "master-stack" => Self::MasterStack,
             "grid" => Self::Grid,
             "scrolling" => Self::Scrolling,
+            "scrolling-vertical" => Self::ScrollingVertical,
             _ => Self::Bsp,
         }
     }

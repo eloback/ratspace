@@ -96,7 +96,7 @@ pub(crate) enum MultiplexerAction {
     NextTab,
     /// Select the previous multiplexer tab.
     PreviousTab,
-    /// Cycle between BSP, master-stack, grid, and scrolling layouts.
+    /// Cycle between BSP, master-stack, grid, and the scrolling layouts.
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
@@ -181,6 +181,8 @@ pub(crate) enum LayoutMode {
     Grid,
     #[serde(rename = "scrolling")]
     Scrolling,
+    #[serde(rename = "scrolling-vertical")]
+    ScrollingVertical,
 }
 
 /// The layouts new tabs start with: by tab number, else a default.
@@ -215,6 +217,7 @@ impl LayoutMode {
             Self::MasterStack => "master-stack",
             Self::Grid => "grid",
             Self::Scrolling => "scrolling",
+            Self::ScrollingVertical => "scrolling-vertical",
         }
     }
 
@@ -224,6 +227,16 @@ impl LayoutMode {
             Self::MasterStack => "Master stack",
             Self::Grid => "Grid",
             Self::Scrolling => "Scrolling",
+            Self::ScrollingVertical => "Vertical scrolling",
+        }
+    }
+
+    /// The direction a scrolling layout's strip runs in.
+    fn scroll_axis(self) -> Option<SplitAxis> {
+        match self {
+            Self::Scrolling => Some(SplitAxis::LeftRight),
+            Self::ScrollingVertical => Some(SplitAxis::TopBottom),
+            _ => None,
         }
     }
 
@@ -232,7 +245,8 @@ impl LayoutMode {
             Self::Bsp => Self::MasterStack,
             Self::MasterStack => Self::Grid,
             Self::Grid => Self::Scrolling,
-            Self::Scrolling => Self::Bsp,
+            Self::Scrolling => Self::ScrollingVertical,
+            Self::ScrollingVertical => Self::Bsp,
         }
     }
 }
@@ -249,6 +263,7 @@ struct Tab {
     name: String,
     layout: PaneLayout,
     resized_layout: Option<PaneLayout>,
+    /// A pane's share of the tab along a scrolling layout's strip.
     scrolling_width: f64,
     active_pane: PaneId,
     mode: LayoutMode,
@@ -387,7 +402,7 @@ impl Multiplexer {
     /// Whether focusing another pane changes the arrangement (it follows focus).
     pub(crate) fn focus_relayouts(&self) -> bool {
         let tab = self.active_tab();
-        tab.zoomed || tab.mode == LayoutMode::Scrolling
+        tab.zoomed || tab.mode.scroll_axis().is_some()
     }
 
     /// Select a pane in any tab.
@@ -681,17 +696,22 @@ impl Multiplexer {
         if !tab.layout.contains(pane) {
             return false;
         }
-        if tab.mode == LayoutMode::Scrolling {
-            if axis != SplitAxis::LeftRight || area.width < 2 {
+        if let Some(scroll_axis) = tab.mode.scroll_axis() {
+            let (length, minimum) = match scroll_axis {
+                SplitAxis::LeftRight => (area.width, 8),
+                SplitAxis::TopBottom => (area.height, 4),
+            };
+            if axis != scroll_axis || length < 2 {
                 return false;
             }
-            let current = (f64::from(area.width) * tab.scrolling_width) as i32;
+            // The epsilon keeps a stored ratio from truncating to a cell less.
+            let current = (f64::from(length) * tab.scrolling_width + 1e-9) as i32;
             let next = (current + i32::from(delta) * i32::from(edge))
-                .clamp(i32::from(area.width.min(8)), i32::from(area.width));
+                .clamp(i32::from(length.min(minimum)), i32::from(length));
             if current == next {
                 return false;
             }
-            tab.scrolling_width = f64::from(next) / f64::from(area.width);
+            tab.scrolling_width = f64::from(next) / f64::from(length);
             return true;
         }
         if tab.mode != LayoutMode::Bsp && tab.resized_layout.is_none() {
@@ -736,6 +756,11 @@ impl Multiplexer {
             // A floating pane is absent from the resized tiled layout.
             // Rebuild from the primary layout so its new sibling is visible.
             tab.resized_layout = None;
+        }
+        // The strip shows the active pane first and the pane after it below.
+        // Opening above keeps the pane this one was opened from in view.
+        if tab.mode == LayoutMode::ScrollingVertical {
+            tab.layout.swap(tab.active_pane, new_id);
         }
         self.panes.push(Some(pane));
         self.active_tab_mut().active_pane = new_id;
@@ -874,9 +899,20 @@ impl Tab {
                     .arrange_excluding(area, |id| self.floating.contains(&id)),
                 LayoutMode::Grid => arrange_grid(&tiled, area),
                 LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
-                LayoutMode::Scrolling => {
-                    arrange_scrolling(&tiled, area, self.active_pane, self.scrolling_width)
-                }
+                LayoutMode::Scrolling => arrange_scrolling(
+                    &tiled,
+                    area,
+                    self.active_pane,
+                    self.scrolling_width,
+                    SplitAxis::LeftRight,
+                ),
+                LayoutMode::ScrollingVertical => arrange_scrolling(
+                    &tiled,
+                    area,
+                    self.active_pane,
+                    self.scrolling_width,
+                    SplitAxis::TopBottom,
+                ),
             }
         };
 
@@ -934,7 +970,8 @@ fn arrange_scrolling(
     ids: &[PaneId],
     area: Rect,
     active: PaneId,
-    width_ratio: f64,
+    ratio: f64,
+    axis: SplitAxis,
 ) -> Vec<(PaneId, Rect)> {
     if ids.is_empty() {
         return Vec::new();
@@ -943,15 +980,27 @@ fn arrange_scrolling(
         return vec![(ids[0], area)];
     }
     let start = ids.iter().position(|id| *id == active).unwrap_or(0);
-    let width = ((f64::from(area.width) * width_ratio) as u16).max(1);
+    let share = |length: u16| ((f64::from(length) * ratio + 1e-9) as u16).max(1);
     ids.iter()
         .cycle()
         .skip(start)
         .take(ids.len())
         .enumerate()
         .map(|(index, id)| {
-            let x = area.x.saturating_add((index as u16).saturating_mul(width));
-            (*id, Rect::new(x, area.y, width, area.height))
+            let offset = |length: u16| (index as u16).saturating_mul(length);
+            let rect = match axis {
+                SplitAxis::LeftRight => {
+                    let width = share(area.width);
+                    let x = area.x.saturating_add(offset(width));
+                    Rect::new(x, area.y, width, area.height)
+                }
+                SplitAxis::TopBottom => {
+                    let height = share(area.height);
+                    let y = area.y.saturating_add(offset(height));
+                    Rect::new(area.x, y, area.width, height)
+                }
+            };
+            (*id, rect)
         })
         .collect()
 }
@@ -1058,6 +1107,40 @@ mod zoom_tests {
         assert!(!mux.toggle_zoom());
         assert_eq!(mux.arrange(area).len(), 2);
         assert!(mux.pane_is_visible(second));
+    }
+
+    #[test]
+    fn vertical_scrolling_opens_above_and_keeps_the_source_in_view() {
+        let area = Rect::new(0, 0, 80, 24);
+        let mut mux = Multiplexer::new(pane());
+        let first = mux.active_pane_id();
+        mux.active_tab_mut().mode = LayoutMode::ScrollingVertical;
+        assert_eq!(mux.arrange(area), vec![(first, area)]);
+
+        let second = mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        assert_eq!(
+            mux.arrange(area),
+            vec![
+                (second, Rect::new(0, 0, 80, 16)),
+                (first, Rect::new(0, 16, 80, 16)),
+            ]
+        );
+        let third = mux.split_active(pane(), SplitAxis::LeftRight).unwrap();
+        let order: Vec<_> = mux.arrange(area).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(order, vec![third, second, first]);
+
+        // Focus scrolls the strip, and only its own axis resizes.
+        assert!(mux.focus_relayouts());
+        assert!(mux.focus_next_pane());
+        assert_eq!(mux.arrange(area)[0], (second, Rect::new(0, 0, 80, 16)));
+        assert!(!mux.resize_pane(second, SplitAxis::LeftRight, 1, 2, area));
+        assert!(mux.resize_pane(second, SplitAxis::TopBottom, 1, 2, area));
+        assert_eq!(mux.arrange(area)[0], (second, Rect::new(0, 0, 80, 18)));
+        assert_eq!(
+            mux.pane_move(area, SplitAxis::TopBottom, 1),
+            Some(PaneMove::Swap(first))
+        );
+        assert_eq!(mux.pane_move(area, SplitAxis::LeftRight, 2), None);
     }
 
     #[test]

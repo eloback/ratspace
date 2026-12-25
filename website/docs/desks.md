@@ -155,7 +155,7 @@ all tabs or by tab number, and a project can choose its own for its desks:
 
 ```toml
 [layout]
-default = "split"               # split, master-stack, grid or scrolling
+default = "split"               # split, master-stack, grid, scrolling or scrolling-vertical
 tabs = { "3" = "scrolling" }    # tab 3 starts scrolling
 
 [[projects]]
@@ -164,7 +164,10 @@ path = "~/src/website"
 layout = { default = "grid" }   # its desks' tabs, before [layout]
 ```
 
-<kbd>Leader</kbd>+<kbd>\\</kbd> still cycles a tab's layout. `ratspace run --tab 3 -- CMD`
+<kbd>Leader</kbd>+<kbd>\\</kbd> still cycles a tab's layout.
+`scrolling-vertical` stacks the panes in a column: the active pane is on top,
+the next one below it, and a new pane opens above the one it was opened from,
+which stays in view. `ratspace run --tab 3 -- CMD`
 starts a command in a tab numbered 3, unless a tab has that number.
 
 ## From the CLI

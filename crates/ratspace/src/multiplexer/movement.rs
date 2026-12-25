@@ -2,7 +2,7 @@
 
 use ratatui::layout::Rect;
 
-use super::{LayoutMode, Multiplexer, PaneId, SplitAxis};
+use super::{Multiplexer, PaneId, SplitAxis};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PaneMove {
@@ -43,9 +43,9 @@ impl Multiplexer {
         let mut neighbors = panes
             .iter()
             .filter(|(id, rect)| *id != active && !tab.floating.contains(id) && !rect.is_empty());
-        // Scrolling puts the active pane first and wraps its predecessors to the right.
-        if tab.mode == LayoutMode::Scrolling {
-            if axis == SplitAxis::TopBottom {
+        // Scrolling puts the active pane first and wraps its predecessors to the end.
+        if let Some(scroll_axis) = tab.mode.scroll_axis() {
+            if axis != scroll_axis {
                 return None;
             }
             let neighbor = if delta < 0 {
@@ -83,7 +83,7 @@ impl Multiplexer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::multiplexer::Tab;
+    use crate::multiplexer::{LayoutMode, Tab};
     use SplitAxis::{LeftRight, TopBottom};
 
     const AREA: Rect = Rect::new(0, 0, 120, 40);

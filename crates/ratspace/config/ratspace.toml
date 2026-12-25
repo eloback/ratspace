@@ -55,7 +55,8 @@ command = ["notify-send", "--app-name=Ratspace", "--action=focus=Focus", "--wait
 states = ["blocked", "done", "error"]
 focused = false # also notify for the pane you are looking at
 
-# Layouts new tabs start with: split, master-stack, grid or scrolling.
+# Layouts new tabs start with: split, master-stack, grid, scrolling or
+# scrolling-vertical.
 # [layout]
 # default = "split"
 # tabs = { "3" = "scrolling" }
