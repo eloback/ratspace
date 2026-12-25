@@ -488,6 +488,25 @@ impl State {
 
     /// Toggle a component in the current tab, keeping its source pane alive.
     pub(super) fn toggle_component(&mut self, name: &str) -> Result<()> {
+        // ratspace-run-* keys start a program with no pane of their own (a
+        // fuzzel picker that opens a pane only once something is picked).
+        if std::path::Path::new(name)
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("ratspace-run-"))
+        {
+            let mut command = std::process::Command::new(name);
+            command
+                .envs(&self.environment)
+                .env("WAYLAND_DISPLAY", &self.socket_name)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null());
+            if let Some(mux) = &self.multiplexer {
+                command.env("RATSPACE_SOURCE_PANE", mux.active_pane_id().external());
+            }
+            let mut child = command.spawn().with_context(|| format!("start {name}"))?;
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
         if let Some(mux) = &self.multiplexer
             && let Some(id) = mux.active_tab_pane_ids().into_iter().find(|id| {
                 mux.pane(*id).is_some_and(|pane| {
