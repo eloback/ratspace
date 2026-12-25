@@ -132,6 +132,48 @@ impl State {
                         as usize,
                 ),
             };
+            // In a desk of its own, on that desk's machine.
+            if let Some(desk) = params
+                .as_object_mut()
+                .and_then(|p| p.remove("desk"))
+                .filter(|d| !d.is_null())
+            {
+                let desk = desk
+                    .as_str()
+                    .and_then(|d| {
+                        crate::multiplexer::desk_from_external(d)
+                            .filter(|id| mux.desk(*id).is_some())
+                            .or_else(|| {
+                                mux.desks()
+                                    .iter()
+                                    .find(|x| x.info.name == d)
+                                    .map(|x| x.info.id)
+                            })
+                    })
+                    .ok_or_else(|| RpcError::not_found("desk"))?;
+                let argv: Vec<String> = serde_json::from_value(params["argv"].clone())
+                    .map_err(|_| RpcError::invalid("expected argv"))?;
+                if argv.first().is_none_or(|s| s.is_empty())
+                    || argv.iter().any(|a| a.contains('\0'))
+                {
+                    return Err(RpcError::invalid("expected a nonempty command"));
+                }
+                let cwd = params["cwd"].as_str().map(str::to_owned);
+                let label = params["label"].as_str().map(str::to_owned);
+                if let Some(label) = &label
+                    && (label.is_empty()
+                        || label.len() > 96
+                        || label.starts_with("pane-")
+                        || label.chars().any(char::is_control)
+                        || mux.panes().any(|(_, p)| p.label.as_ref() == Some(label)))
+                {
+                    return Err(RpcError::invalid("invalid or already running pane label"));
+                }
+                let id = self.run_in_desk(desk, argv, cwd, label.clone(), tab)?;
+                return Ok(
+                    json!({"id":id.external(),"label":label,"desk":crate::multiplexer::desk_external(desk)}),
+                );
+            }
             let spec: CommandSpec = serde_json::from_value(params)
                 .map_err(|_| RpcError::invalid("expected argv, absolute cwd and optional label"))?;
             if !spec.cwd.is_absolute()

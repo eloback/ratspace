@@ -51,6 +51,10 @@ pub(crate) enum Command {
     Run {
         #[arg(long)]
         label: Option<String>,
+        /// Run it in this desk (ID or name), on the desk's machine, without
+        /// switching to it; --cwd is then a directory there.
+        #[arg(long)]
+        desk: Option<String>,
         #[arg(long)]
         cwd: Option<PathBuf>,
         /// Give the tab this number (as Leader+N), unless a tab has it.
@@ -230,6 +234,9 @@ pub(crate) enum DeskCommand {
         /// Open (or switch to) the home desk.
         #[arg(long, conflicts_with_all = ["project", "machine", "cwd"])]
         home: bool,
+        /// Open it behind the active desk, without switching to it.
+        #[arg(long)]
+        background: bool,
     },
     /// Rename a desk.
     Rename { id: String, name: String },
@@ -377,6 +384,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Run {
             argv,
             label,
+            desk: Some(desk),
+            cwd,
+            tab,
+        } => {
+            params = json!({"argv":argv,"label":label,"desk":desk,"cwd":cwd,"tab":tab});
+            ("pane.run".into(), None)
+        }
+        Command::Run {
+            argv,
+            label,
+            desk: None,
             cwd,
             tab,
         } => {
@@ -473,6 +491,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 cwd,
                 name,
                 home,
+                background,
             } => {
                 let cwd = match cwd {
                     // A local directory may be relative to where the CLI runs.
@@ -484,7 +503,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                     ),
                     other => other,
                 };
-                params = json!({"project": project, "machine": machine, "cwd": cwd, "name": name, "home": home});
+                params = json!({"project": project, "machine": machine, "cwd": cwd, "name": name, "home": home, "background": background});
                 ("desk.open".into(), None)
             }
             DeskCommand::Rename { id, name } => {

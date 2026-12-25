@@ -111,6 +111,9 @@ pub(in crate::compositor) struct DeskRequest {
     /// Open the home desk (the only fields used are name and meta).
     #[serde(default)]
     pub home: bool,
+    /// Open it behind the active desk, without switching to it.
+    #[serde(default)]
+    pub background: bool,
 }
 
 /// Expands a leading "~" to the local home directory.
@@ -132,6 +135,24 @@ pub(in crate::compositor) fn remote_path_ok(path: &str) -> bool {
         && !path.contains(['\\', '\''])
         && !path.contains(char::is_control)
         && path.len() <= 4096
+}
+
+/// argv for running `argv` on a machine over plain ssh, in `cwd` there.
+fn ssh_command(machine: &MachineConfig, cwd: &str, argv: &[String]) -> Vec<String> {
+    let mut command = vec!["ssh".to_owned()];
+    command.extend(machine.ssh_args.iter().cloned());
+    command.extend([
+        "-t".to_owned(),
+        machine.destination().to_owned(),
+        "--".to_owned(),
+    ]);
+    let words: Vec<String> = argv.iter().map(|word| shell_quote(word)).collect();
+    command.push(format!(
+        "cd {} && exec {}",
+        remote_dir(cwd),
+        words.join(" ")
+    ));
+    command
 }
 
 /// Single-quotes a word for a POSIX shell.
@@ -378,7 +399,9 @@ impl State {
         if request.home
             && let Some(id) = mux.home_desk()
         {
-            self.switch_desk(id)?;
+            if !request.background {
+                self.switch_desk(id)?;
+            }
             return Ok(id);
         }
         let mut info = if request.home {
@@ -482,9 +505,123 @@ impl State {
             .multiplexer
             .as_mut()
             .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        if request.background {
+            let (id, pane) = mux.create_desk_behind(info, pane);
+            self.api.record(pane, "Desk opened", &name);
+            self.redraw_terminal()?;
+            self.request_redraw();
+            return Ok(id);
+        }
         let (id, pane) = mux.create_desk(info, pane);
         self.api.record(pane, "Desk opened", &name);
         self.after_desk_change()?;
+        Ok(id)
+    }
+
+    /// Runs `argv` in a new tab of `desk`, on the desk's machine, in `cwd`
+    /// there (the desk's directory by default). A desk that isn't active
+    /// stays behind: nothing on screen changes.
+    pub(super) fn run_in_desk(
+        &mut self,
+        desk: u64,
+        argv: Vec<String>,
+        cwd: Option<String>,
+        label: Option<String>,
+        tab: Option<usize>,
+    ) -> Result<crate::multiplexer::PaneId, crate::api::RpcError> {
+        use crate::api::RpcError;
+        let mux = self
+            .multiplexer
+            .as_ref()
+            .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        let info = mux.desk(desk).ok_or_else(|| RpcError::not_found("desk"))?;
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let desk_cwd = info
+            .cwd
+            .as_deref()
+            .and_then(Path::to_str)
+            .map(str::to_owned);
+        let spec = match &info.machine {
+            Some(name) => {
+                let machine = self
+                    .desks
+                    .machine(name)
+                    .ok_or_else(|| RpcError::not_found("machine"))?
+                    .clone();
+                let dir = cwd.or(desk_cwd).unwrap_or_else(|| "~".into());
+                if !remote_path_ok(&dir) {
+                    return Err(RpcError::invalid(
+                        "cwd on another machine is absolute or ~/…, without ' or \\",
+                    ));
+                }
+                // Plain ssh (the fallback) hands it to the login shell there.
+                if argv.iter().any(|word| word.contains(['\'', '\\'])) {
+                    return Err(RpcError::invalid(
+                        "on another machine, commands can't contain ' or \\ (its login shell may not be POSIX)",
+                    ));
+                }
+                CommandSpec {
+                    argv: ssh_command(&machine, &dir, &argv),
+                    cwd: home,
+                    label,
+                    remote: Some(Remote {
+                        machine,
+                        cwd: dir,
+                        argv,
+                        term: None,
+                        instance: None,
+                    }),
+                }
+            }
+            None => {
+                let dir = match cwd {
+                    Some(dir) => expand_home(&dir)
+                        .filter(|dir| dir.is_dir())
+                        .ok_or_else(|| {
+                            RpcError::invalid("cwd must be an existing absolute directory")
+                        })?,
+                    None => desk_cwd
+                        .as_deref()
+                        .and_then(expand_home)
+                        .filter(|dir| dir.is_dir())
+                        .unwrap_or(home),
+                };
+                CommandSpec {
+                    argv,
+                    cwd: dir,
+                    label,
+                    remote: None,
+                }
+            }
+        };
+        if mux.active_desk().id == desk {
+            let id = mux.next_pane_id();
+            self.spawn_tab(tab, Some(&spec))?;
+            return Ok(id);
+        }
+        let (cols, rows) = self.terminal_size();
+        let content = self.pane_style.inner_area(Rect::new(0, 0, cols, rows));
+        if content.width == 0 || content.height == 0 {
+            return Err(RpcError::new(-32000, "not enough space"));
+        }
+        let pane = Pane::spawn(
+            content.width,
+            content.height,
+            &self.socket_name,
+            &self.environment,
+            mux.next_pane_id(),
+            Some(&spec),
+        )
+        .context("start the command")?;
+        let mux = self
+            .multiplexer
+            .as_mut()
+            .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
+        let id = mux
+            .add_tab_behind(desk, pane, tab)
+            .ok_or_else(|| RpcError::not_found("desk"))?;
+        self.redraw_terminal()?;
+        self.request_redraw();
         Ok(id)
     }
 

@@ -230,6 +230,58 @@ impl Multiplexer {
         (self.desk.id, pane_id)
     }
 
+    /// Creates a desk whose first tab holds `pane`, behind the active one:
+    /// nothing on screen changes, and it's the least recently used desk.
+    pub(crate) fn create_desk_behind(&mut self, mut info: DeskInfo, pane: Pane) -> (u64, PaneId) {
+        if self.desk_is_empty() {
+            return self.create_desk(info, pane);
+        }
+        self.next_desk += 1;
+        info.id = self.next_desk;
+        let pane_id = self.next_pane_id();
+        self.panes.push(Some(pane));
+        let mut tab = Tab::new(pane_id, 1);
+        tab.mode = self.tab_mode(&info, 1);
+        self.stash.push(Stashed {
+            info,
+            tabs: vec![tab],
+            active_tab: 0,
+            used: 0,
+        });
+        (self.next_desk, pane_id)
+    }
+
+    /// Adds a tab holding `pane` to a desk that isn't active, numbered
+    /// `number` unless one of its tabs has it. Its active tab stays.
+    pub(crate) fn add_tab_behind(
+        &mut self,
+        desk: u64,
+        pane: Pane,
+        number: Option<usize>,
+    ) -> Option<PaneId> {
+        let index = self.stash.iter().position(|d| d.info.id == desk)?;
+        let taken = |n: usize, tabs: &[Tab]| tabs.iter().any(|tab| tab.name == n.to_string());
+        let tabs = &self.stash[index].tabs;
+        let number = number
+            .filter(|n| !taken(*n, tabs))
+            .unwrap_or_else(|| (1..).find(|n| !taken(*n, tabs)).unwrap());
+        let pane_id = self.next_pane_id();
+        let mut tab = Tab::new(pane_id, number);
+        tab.mode = self.tab_mode(&self.stash[index].info, number);
+        self.panes.push(Some(pane));
+        let stashed = &mut self.stash[index];
+        let position = stashed
+            .tabs
+            .iter()
+            .position(|tab| tab.name.parse::<usize>().is_ok_and(|n| n > number))
+            .unwrap_or(stashed.tabs.len());
+        stashed.tabs.insert(position, tab);
+        if position <= stashed.active_tab && stashed.tabs.len() > 1 {
+            stashed.active_tab += 1;
+        }
+        Some(pane_id)
+    }
+
     /// Removes a pane from a desk that isn't active. Drops the desk once its
     /// last pane is gone.
     pub(super) fn remove_stashed_pane(&mut self, id: PaneId) -> Option<(Pane, Option<PaneId>)> {
@@ -467,6 +519,53 @@ mod tests {
         mux.remove_pane(first).unwrap();
         assert_eq!(mux.desks().len(), 1, "an empty desk is dropped");
         assert_eq!(mux.active_desk().id, 1);
+    }
+
+    #[test]
+    fn desks_and_tabs_behind_leave_the_screen_alone() {
+        let mut mux = Multiplexer::new(pane());
+        let (other, _) = mux.create_desk(
+            DeskInfo {
+                name: "other".into(),
+                ..DeskInfo::default()
+            },
+            pane(),
+        );
+        assert!(mux.switch_desk(1));
+        let (build, first) = mux.create_desk_behind(
+            DeskInfo {
+                name: "build".into(),
+                ..DeskInfo::default()
+            },
+            pane(),
+        );
+        assert_eq!(mux.active_desk().id, 1, "the active desk stays");
+        assert_eq!(
+            mux.previous_desk(),
+            Some(other),
+            "last desk still goes back to the one used"
+        );
+        let second = mux.add_tab_behind(build, pane(), None).unwrap();
+        let third = mux.add_tab_behind(build, pane(), Some(5)).unwrap();
+        assert_eq!(
+            mux.add_tab_behind(1, pane(), None),
+            None,
+            "the active desk isn't behind"
+        );
+        assert_eq!(mux.active_desk().id, 1);
+        let tabs: Vec<_> = mux
+            .all_tabs()
+            .filter(|t| t.desk == build)
+            .map(|t| t.number.to_owned())
+            .collect();
+        assert_eq!(tabs, ["1", "2", "5"]);
+        assert!(mux.switch_desk(build));
+        assert_eq!(
+            mux.active_pane_id(),
+            first,
+            "its own active tab stays the first"
+        );
+        assert!(mux.pane(second).is_some() && mux.pane(third).is_some());
     }
 
     #[test]

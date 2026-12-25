@@ -178,7 +178,17 @@ ratspace desk focus website
 ratspace desk rename desk-3 review
 ratspace desk close review
 ratspace desk projects
+
+# Without leaving the active desk (for scripts and agents):
+ratspace desk open --background --machine server --name build
+ratspace run --desk build --label check -- cargo test
+ratspace wait check; ratspace capture -b check
 ```
+
+`run --desk` starts the command in a new tab of that desk, on the desk's
+machine and in its directory unless `--cwd` names another one there. The skill
+in `skills/ratspace` teaches coding agents to build, test and run sub-agents on
+other machines this way.
 
 ## Archiving desks
 
