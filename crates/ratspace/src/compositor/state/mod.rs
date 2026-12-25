@@ -983,6 +983,7 @@ impl State {
         self.move_bindings = move_bindings;
         self.desks = desks::DeskSettings::from_config(&config);
         self.session.restore = config.session.restore;
+        self.session.apps = config.session.apps.clone();
         self.notifier.configure(&config.notifications);
         self.web.config = config.web.clone();
         self.update_web();

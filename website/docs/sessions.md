@@ -74,3 +74,23 @@ the machine's host daemon; over plain SSH, the pane starts over with a shell.
 
 [Agent hooks](agents.md) set the restore command of a pane running Claude
 Code by themselves.
+
+## Graphical apps
+
+Windows can't outlive Ratspace, so a restored session has none. The config
+can start apps again: for each saved window whose app ID matches a rule, the
+rule's command runs for the pane the window belonged to, as
+`ratspace launch` would (on a remote desk's machine through waypipe, if the
+machine has `gui = true`).
+
+```toml
+[session]
+restore = true
+apps = [
+  { app_id = "org.mozilla.firefox", command = ["firefox"] },
+  { app_id = "org.pwmt.zathura", command = ["zathura"] },
+]
+```
+
+`ratspace app list` shows the app IDs of open windows. Only windows of
+apps with a rule are saved; an app with several windows starts once per pane.

@@ -124,8 +124,9 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
       start: running terminals are attached again and repainted, the others
       start over in their directories. Pane and desk IDs are kept. Floating
       panes' positions are not kept yet.
-- [ ] Graphical apps that were open are started again where it makes sense (a
-      per-app rule), since their windows can't survive the compositor.
+- [x] Graphical apps that were open are started again where it makes sense (a
+      per-app rule, `[session] apps`), since their windows can't survive the
+      compositor.
 - [x] Restore hooks, so a pane running an agent can resume that agent's session
       instead of starting a plain shell: `ratspace restore -- CMD...` sets
       what runs in the pane when its terminal is gone.

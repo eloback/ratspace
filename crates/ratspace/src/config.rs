@@ -126,6 +126,19 @@ pub(crate) struct SessionConfig {
     /// the host daemon still runs are attached again, the others start
     /// over in their directories.
     pub(crate) restore: bool,
+    /// Graphical apps to start again when a session is restored, by the
+    /// app ID of their windows: their windows can't outlive Ratspace.
+    pub(crate) apps: Vec<AppRule>,
+}
+
+/// A graphical app a restored session starts again.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AppRule {
+    /// The app ID of its windows, such as "org.mozilla.firefox".
+    pub(crate) app_id: String,
+    /// What starts it, for the pane it belonged to (on that desk's machine).
+    pub(crate) command: Vec<String>,
 }
 
 /// How desks open terminals.

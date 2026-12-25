@@ -21,6 +21,16 @@ pub(crate) struct Session {
     pub active: usize,
     pub desks: Vec<SavedDesk>,
     pub panes: Vec<SavedPane>,
+    /// Graphical apps that were open, for the apps the config starts again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<SavedApp>,
+}
+
+/// A graphical app's window and the pane it belonged to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SavedApp {
+    pub app_id: String,
+    pub pane: usize,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -203,6 +213,7 @@ impl Multiplexer {
             active: 0,
             desks,
             panes,
+            apps: Vec::new(),
         }
     }
 
@@ -288,6 +299,7 @@ impl Multiplexer {
             active: 0,
             desks: vec![desk],
             panes,
+            apps: Vec::new(),
         };
         let restored = Self::restore(&session, spawn)?;
         let below = |id: usize| id < base;

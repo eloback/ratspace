@@ -143,6 +143,9 @@ impl PaneId {
     pub(crate) fn from_index(index: usize) -> Self {
         Self(index)
     }
+    pub(crate) fn index(self) -> usize {
+        self.0
+    }
     pub(crate) fn from_external(number: u64) -> Option<Self> {
         Some(Self(usize::try_from(number).ok()?.checked_sub(1)?))
     }

@@ -11,7 +11,7 @@ use super::State;
 use crate::{
     multiplexer::{
         DeskInfo, Multiplexer, Pane, PaneId,
-        session::{SavedPane, Session},
+        session::{SavedApp, SavedPane, Session},
     },
     terminal::pty::CommandSpec,
 };
@@ -19,8 +19,12 @@ use crate::{
 #[derive(Default)]
 pub(super) struct SessionState {
     pub(super) restore: bool,
+    /// Apps to start again on restore.
+    pub(super) apps: Vec<crate::config::AppRule>,
     /// The session last written, to skip writing it again.
     last: Option<String>,
+    /// Apps a restored session starts once Ratspace runs.
+    pending: Vec<(PaneId, Vec<String>)>,
 }
 
 pub(super) fn session_path() -> Option<PathBuf> {
@@ -31,7 +35,9 @@ impl SessionState {
     pub(super) fn new(config: &crate::config::Config) -> Self {
         Self {
             restore: config.session.restore,
+            apps: config.session.apps.clone(),
             last: None,
+            pending: Vec::new(),
         }
     }
 }
@@ -45,7 +51,9 @@ impl State {
         let Some(mux) = self.multiplexer.as_ref() else {
             return Ok(());
         };
-        let text = serde_json::to_string_pretty(&mux.save())?;
+        let mut session = mux.save();
+        session.apps = self.saved_apps();
+        let text = serde_json::to_string_pretty(&session)?;
         if self.session.last.as_deref() == Some(text.as_str()) {
             return Ok(());
         }
@@ -86,7 +94,66 @@ impl State {
             // forever, detached: hang them up.
             crate::host::client::kill_detached_local();
         }
+        // Apps the config starts again, for panes that came back.
+        if let Some(mux) = &mux {
+            let mut seen = std::collections::HashSet::new();
+            for app in &session.apps {
+                let pane = PaneId::from_index(app.pane);
+                if let Some(rule) = self
+                    .session
+                    .apps
+                    .iter()
+                    .find(|rule| rule.app_id == app.app_id)
+                    && !rule.command.is_empty()
+                    && mux.pane(pane).is_some()
+                    && seen.insert((app.pane, app.app_id.clone()))
+                {
+                    self.session.pending.push((pane, rule.command.clone()));
+                }
+            }
+        }
         mux
+    }
+
+    /// Windows of apps the config starts again, with their panes.
+    fn saved_apps(&self) -> Vec<SavedApp> {
+        use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
+        if self.session.apps.is_empty() {
+            return Vec::new();
+        }
+        let mut apps: Vec<SavedApp> = self
+            .window_panes
+            .iter()
+            .filter_map(|(surface, pane)| {
+                let app_id = with_states(surface, |states| {
+                    states
+                        .data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .and_then(|data| data.lock().ok())
+                        .and_then(|data| data.app_id.clone())
+                })?;
+                self.session
+                    .apps
+                    .iter()
+                    .any(|rule| rule.app_id == app_id)
+                    .then(|| SavedApp {
+                        app_id,
+                        pane: pane.index(),
+                    })
+            })
+            .collect();
+        apps.sort_by(|a, b| (a.pane, &a.app_id).cmp(&(b.pane, &b.app_id)));
+        apps.dedup();
+        apps
+    }
+
+    /// Starts the apps a restored session had open.
+    pub(in crate::compositor) fn start_saved_apps(&mut self) {
+        for (pane, argv) in std::mem::take(&mut self.session.pending) {
+            if let Err(error) = self.launch_app(pane, &argv, None, false) {
+                eprintln!("ratspace: start {} again: {error:#}", argv[0]);
+            }
+        }
     }
 
     pub(super) fn restore_pane(
