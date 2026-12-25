@@ -47,6 +47,44 @@ pub(crate) struct Config {
     /// Keeping terminals and layouts across restarts.
     #[serde(default)]
     pub(crate) session: SessionConfig,
+    /// Desktop notifications for program status, such as an agent that
+    /// waits for input.
+    #[serde(default)]
+    pub(crate) notifications: NotificationsConfig,
+}
+
+/// Desktop notifications for program status.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct NotificationsConfig {
+    pub(crate) enabled: bool,
+    /// The command that shows a notification; its title and body are
+    /// appended. If it prints `focus` (as `notify-send --action=focus=…`
+    /// does when that action is picked), the pane is focused.
+    pub(crate) command: Vec<String>,
+    /// The statuses that notify: "blocked", "done", "error", "working", "idle".
+    pub(crate) states: Vec<crate::terminal::status::State>,
+    /// Notify for the pane you are looking at too.
+    pub(crate) focused: bool,
+}
+
+impl Default for NotificationsConfig {
+    fn default() -> Self {
+        use crate::terminal::status::State;
+        Self {
+            enabled: true,
+            command: [
+                "notify-send",
+                "--app-name=Ratspace",
+                "--action=focus=Focus",
+                "--wait",
+            ]
+            .map(String::from)
+            .to_vec(),
+            states: vec![State::Blocked, State::Done, State::Error],
+            focused: false,
+        }
+    }
 }
 
 /// Keeping terminals and layouts across restarts.

@@ -94,7 +94,7 @@ impl State {
                     "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
                     "desk": tab.map(|tab| crate::multiplexer::desk_external(tab.desk)),
                     "active": pane == active_pane, "pid": owner.process_id(),
-                    "label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
+                    "label": owner.label, "title": owner.title(), "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "source_pane": owner.source().map(|id| id.external()),
                     "scope": owner.scope(),
                     "source_panes":owner.sources.iter().map(|id|id.external()).collect::<Vec<_>>(),

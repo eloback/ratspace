@@ -267,6 +267,23 @@ impl Multiplexer {
 }
 
 impl Multiplexer {
+    /// The most urgent program status on the desks out of view.
+    pub(crate) fn status_elsewhere(&self) -> Option<crate::terminal::status::State> {
+        let mut best: Option<&crate::terminal::status::Report> = None;
+        for desk in &self.stash {
+            for tab in &desk.tabs {
+                tab.layout.for_each_pane(|id| {
+                    if let Some(report) = self.pane(id).and_then(|p| p.statuses().indicator())
+                        && best.is_none_or(|b| report.priority() > b.priority())
+                    {
+                        best = Some(report);
+                    }
+                });
+            }
+        }
+        best.map(|report| report.state)
+    }
+
     fn desk_is_empty(&self) -> bool {
         self.tabs.iter().all(|tab| tab.layout.pane_ids().is_empty())
     }

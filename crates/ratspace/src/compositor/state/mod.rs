@@ -51,6 +51,7 @@ mod fullscreen;
 mod handlers;
 mod host_keyboard;
 mod layer_shell;
+mod notify;
 mod overlay_input;
 mod pane_geometry;
 mod pane_mode;
@@ -214,6 +215,7 @@ pub(crate) struct State {
     environment: HashMap<String, String>,
     desks: desks::DeskSettings,
     session: session::SessionState,
+    notifier: notify::Notifier,
     /// Multiplexer receiving PTY output and keyboard input.
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
@@ -463,6 +465,7 @@ impl State {
             environment: config.env.clone(),
             desks: desks::DeskSettings::from_config(config),
             session: session::SessionState::new(config),
+            notifier: notify::Notifier::new(&config.notifications),
             multiplexer: None,
             terminal_renderer: None,
             space: space::Space::default(),
@@ -955,6 +958,7 @@ impl State {
         self.move_bindings = move_bindings;
         self.desks = desks::DeskSettings::from_config(&config);
         self.session.restore = config.session.restore;
+        self.notifier.configure(&config.notifications);
         crate::host::set_enabled(config.session.host);
         crate::host::set_keep(config.session.restore);
 

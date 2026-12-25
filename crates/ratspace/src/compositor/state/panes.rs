@@ -193,10 +193,15 @@ impl State {
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
                         pane.process_output(&bytes)?;
-                        if let Some((state, detail)) = pane.statuses_mut().take_change() {
-                            self.api.record(pane_id, &format!("{state:?}"), detail);
-                        }
+                        let change = pane
+                            .statuses_mut()
+                            .take_change()
+                            .map(|(state, detail)| (state, detail.to_owned()));
                         changed |= visible || (watch_tab && before != marker(pane));
+                        if let Some((state, detail)) = change {
+                            self.api.record(pane_id, &format!("{state:?}"), &detail);
+                            self.notify_status(pane_id, state, &detail);
+                        }
                         // Yield to input even if a PTY continuously produces output.
                         if chunks >= 4
                             || poll_start.elapsed() >= std::time::Duration::from_millis(4)

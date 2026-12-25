@@ -129,6 +129,14 @@ pub(crate) enum Command {
         #[command(flatten)]
         report: crate::terminal::status::Report,
     },
+    /// Report an agent's hook events as pane status, from the agent's hook
+    /// configuration. Never fails the agent.
+    Hook {
+        agent: super::hook::Agent,
+        /// The event, for agents that pass it as an argument.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Set what a restored session runs in this pane once its terminal is
     /// gone, such as a command that resumes an agent. Pass argv after --.
     Restore {
@@ -267,6 +275,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let (method, target) = match command.context("API command is required")? {
         Command::Builtin { name } => return name.run(),
         Command::Host { command } => return command.run(json_output),
+        Command::Hook { agent, args } => {
+            super::hook::run(agent, &args);
+            return Ok(());
+        }
         Command::Run { argv, label, cwd } => {
             let cwd = cwd
                 .unwrap_or(std::env::current_dir()?)

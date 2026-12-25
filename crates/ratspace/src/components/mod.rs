@@ -1,5 +1,6 @@
 //! Native components bundled with Ratspace.
 mod activity;
+mod agents;
 mod artifacts;
 mod costs;
 mod desks;
@@ -44,6 +45,8 @@ pub(crate) enum Builtin {
     Picker,
     /// Switch desks, or open one for a project
     Desks,
+    /// Find agents on every desk, by name or status, and go to one
+    Agents,
 }
 
 impl Builtin {
@@ -73,6 +76,7 @@ impl Builtin {
             Self::Costs => monitor::costs(),
             Self::Picker => picker::run(),
             Self::Desks => desks::run(),
+            Self::Agents => agents::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("No reported activity", activity::rows),
             Self::Ports => monitor::run("No open TCP or UDP sockets", ports::rows),

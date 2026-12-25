@@ -432,10 +432,14 @@ impl State {
         let marker = |r: &Report| (r.state, r.progress);
         let before = statuses.indicator().map(marker);
         let changed = statuses.report(report);
-        if let Some((state, detail)) = statuses.take_change() {
-            self.api.record(id, &format!("{state:?}"), detail);
-        }
+        let change = statuses
+            .take_change()
+            .map(|(state, detail)| (state, detail.to_owned()));
         let after = statuses.indicator().map(marker);
+        if let Some((state, detail)) = change {
+            self.api.record(id, &format!("{state:?}"), &detail);
+            self.notify_status(id, state, &detail);
+        }
         let space_changed =
             before != after && self.space.visible && self.space_terminal_visible(id);
         let bar_changed = before.map(|m| m.0) != after.map(|m| m.0) && self.tab_overlay().is_some();

@@ -887,10 +887,22 @@ impl TerminalRenderer {
         // The desk's name leads the tabs once there is more than one desk.
         let desk = (mux.desks().len() > 1 || !mux.active_desk().home).then(|| {
             let desk = mux.active_desk();
-            match &desk.machine {
+            let mut chip = match &desk.machine {
                 Some(machine) => format!(" {} @{machine} ", desk.name),
                 None => format!(" {} ", desk.name),
+            };
+            // Another desk needs attention: an agent waits, failed or finished.
+            use crate::terminal::status::State;
+            if let Some(mark) = mux.status_elsewhere().and_then(|state| match state {
+                State::Blocked => Some("?"),
+                State::Error => Some("!"),
+                State::Done => Some("✓"),
+                _ => None,
+            }) {
+                chip.push_str(mark);
+                chip.push(' ');
             }
+            chip
         });
         if self.tab_cache.as_ref().is_some_and(|old| {
             old.active == active

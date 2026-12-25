@@ -138,18 +138,21 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 ### Agents
 
-- [ ] An agent status for each pane: working, needs input (blocked), done or
-      idle. It is fed by the agents' own hooks (Claude Code hooks, Codex notify)
-      through the API, with output heuristics as a fallback.
+- [x] An agent status for each pane: working, needs input (blocked), done or
+      idle. `ratspace hook claude|codex` turns the agents' own hooks (Claude
+      Code hooks, Codex notify) into status, and a Claude session's start sets
+      the pane's restore command to resume it. Known agents without hooks are
+      still listed in the agents panel, by their command.
 - [x] Status for remote panes too: OSC 7501 reports pass through the host
       daemon like any output, and are repainted on attach.
-- [ ] Notifications when an agent finishes or needs input, through the desktop
-      notification daemon and a badge in the bar and the desk switcher.
-      Clicking a notification focuses the pane.
-- [ ] An agents panel: every agent on every desk and machine, with fuzzy search
-      and a status filter. Picking one focuses its pane and switches desk when
-      needed.
-- [ ] Agent events in the API (`events.subscribe`), so other tools can react.
+- [x] Notifications when an agent finishes or needs input, through the desktop
+      notification daemon (`[notifications]`), and a badge on the bar's desk
+      chip and in the desk switcher. Clicking a notification focuses the pane.
+- [x] An agents panel (`agents` component, leader+g): every agent on every
+      desk and machine, with fuzzy search and a status filter. Picking one
+      focuses its pane and switches desk when needed.
+- [x] Agent events in the API: status changes show up in `events.subscribe`
+      (the pane's `statuses`) and in the timeline, and panes carry their title.
 
 ### Web app
 
