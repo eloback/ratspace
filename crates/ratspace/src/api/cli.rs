@@ -306,9 +306,20 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                     .and_then(|term| term.parse().ok())
                 && std::env::var_os("RATSPACE_REMOTE").is_some()
             {
+                if local || pane.is_some() {
+                    bail!(
+                        "--local and --pane work only on the machine Ratspace runs on: another machine's programs can't start apps there"
+                    );
+                }
                 return crate::host::client::request_launch(term, argv, cwd);
             }
-            params = json!({"argv": argv, "cwd": cwd, "local": local});
+            // This directory is the pane's only when run in that pane; from
+            // a launcher, the pane's own directory is used.
+            let in_pane = pane.is_none() && pane_context.is_some();
+            params = json!({"argv": argv, "local": local});
+            if in_pane {
+                params["cwd"] = json!(cwd);
+            }
             ("app.launch".into(), pane.or(pane_context))
         }
         Command::Hook { agent, args } => {

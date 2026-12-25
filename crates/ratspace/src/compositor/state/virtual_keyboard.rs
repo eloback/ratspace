@@ -9,7 +9,10 @@ use smithay::{
 
 /// Registers the global; it stays for the display lifetime.
 pub(super) fn init(display: &DisplayHandle) {
-    let _ = VirtualKeyboardManagerState::new::<State, _>(display, |_| true);
+    let _ = VirtualKeyboardManagerState::new::<State, _>(
+        display,
+        super::launch::local_clients_only(display),
+    );
 }
 
 delegate_virtual_keyboard_manager!(State);

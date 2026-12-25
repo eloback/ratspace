@@ -81,8 +81,16 @@ impl Clipboard {
             })
             .map_err(|error| anyhow::anyhow!("register clipboard listener: {error:?}"))?;
         Ok(Self {
-            wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
-            ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
+            wlr: wlr_data_control::DataControlState::new::<State, _>(
+                display,
+                None,
+                super::launch::local_clients_only(display),
+            ),
+            ext: ext_data_control::DataControlState::new::<State, _>(
+                display,
+                None,
+                super::launch::local_clients_only(display),
+            ),
             client_type: None,
             generation: 0,
             worker: Worker::new(sender.clone())?,

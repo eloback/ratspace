@@ -9,7 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change; both ends must agree.
-pub(crate) const VERSION: u32 = 2;
+pub(crate) const VERSION: u32 = 3;
 const MAX_FRAME: usize = 8 << 20;
 const TAG_MESSAGE: u8 = 1;
 const TAG_OUTPUT: u8 = 2;

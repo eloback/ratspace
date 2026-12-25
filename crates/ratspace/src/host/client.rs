@@ -304,7 +304,12 @@ fn origin() -> Option<String> {
     ORIGIN
         .get_or_init(|| {
             use std::{io::Read, os::unix::fs::OpenOptionsExt};
-            let path = dirs::state_dir()?.join("ratspace").join("origin");
+            // A home shared between machines shares the file: the host
+            // name tells them apart.
+            let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+            let path = dirs::state_dir()?
+                .join("ratspace")
+                .join(format!("origin-{}", host.trim()));
             if let Ok(origin) = std::fs::read_to_string(&path)
                 && origin.trim().len() >= 16
             {
@@ -488,13 +493,19 @@ impl Connection {
             Frame::Message(message) => match message {
                 Message::Ready { req, term, .. } => {
                     // Register the terminal before reading its first output.
-                    let pending = self.replies.lock().unwrap().remove(&req);
+                    let mut replies = self.replies.lock().unwrap();
+                    let pending = replies.remove(&req);
+                    let abandoned = match pending {
+                        Some(_) => None,
+                        None => self.abandoned.lock().unwrap().remove(&req),
+                    };
+                    drop(replies);
                     if let Some((reply, sink)) = pending {
                         if let Some(sink) = sink {
                             sinks().insert(term, sink);
                         }
                         let _ = reply.send(message);
-                    } else if let Some(created) = self.abandoned.lock().unwrap().remove(&req) {
+                    } else if let Some(created) = abandoned {
                         // Nobody waits for it any more: don't leave it behind.
                         self.send(Frame::Message(if created {
                             Message::Kill { term }
@@ -568,10 +579,13 @@ impl Connection {
         match rx.recv_timeout(REPLY_TIMEOUT) {
             Ok(message) => Ok(message),
             Err(RecvTimeoutError::Timeout) => {
-                if self.replies.lock().unwrap().remove(&req).is_some() {
+                // Under the table's lock, as `dispatch` looks at both.
+                let mut replies = self.replies.lock().unwrap();
+                if replies.remove(&req).is_some() {
                     self.abandoned.lock().unwrap().insert(req, creates);
                     bail!("the host daemon didn't answer")
                 }
+                drop(replies);
                 // The answer is being handed over right now: it is sent, or
                 // its sender dropped, at once.
                 rx.recv().map_err(|_| anyhow!("the host daemon went away"))

@@ -33,7 +33,7 @@ project_roots = [] # e.g. ["~/src"]: Git checkouts in these are projects
 # ssh_args = ["-p", "2222"]
 # transport = "auto" # "host": its host daemon, "ssh": plain ssh -t, "auto": either
 # ratspace = "ratspace" # the Ratspace command on that machine
-# gui = false # graphical apps of its desks show here through waypipe (ratspace launch)
+# gui = false # graphical apps of its desks show here through waypipe (ratspace launch); its programs can open windows here
 
 # Projects the desk switcher offers (on top of project_roots):
 # [[projects]]

@@ -85,15 +85,24 @@ gui = true                  # needs waypipe on both machines; off by default
 ```
 
 ```sh
-ratspace launch -- firefox          # in a remote desk's shell: runs on its machine
-ratspace launch --local -- firefox  # runs here, in the same desk
+ratspace launch -- firefox                    # in a remote desk's shell: runs on its machine
+ratspace launch --local --pane pane-3 -- foot # from here: runs here, for that pane's desk
 ```
 
 In a terminal on another machine, `ratspace launch` asks that machine's host
 daemon, which passes the request to the Ratspace showing the terminal; it
-needs Ratspace installed there. From a launcher or a key binding here,
-`ratspace launch` (or the `app.launch` API method) starts the app for the
-active pane's desk.
+needs Ratspace installed there. It returns once Ratspace has the request; if
+the app can't start or fails, the pane says why. There, `--local` and
+`--pane` are refused: another machine's programs can't start apps on this
+one. From a launcher or a key binding here, `ratspace launch` (or the
+`app.launch` API method) starts the app for the active pane's desk, in that
+pane's directory.
+
+With `gui = true`, programs on that machine can open windows here. Those
+apps don't get the virtual keyboard or the background clipboard (the
+protocols `wtype` and clipboard managers use), so they can't type into or
+read other windows. Turn it on only for machines you trust with windows on
+your screen.
 
 ## From the CLI
 

@@ -188,9 +188,12 @@ pub(crate) fn run(agent: Agent, args: &[String]) {
             eprintln!("ratspace hook: {method}: {error}");
         }
     };
-    // And through the API when the terminal didn't pass it on (tmux drops
-    // it). Not otherwise: it could land after a later prompt cleared it.
-    if let Some(report) = report.filter(|_| !told || std::env::var_os("TMUX").is_some()) {
+    // And through the API when the terminal didn't pass it on (tmux, zellij
+    // and screen drop it). Not otherwise: it could land after a later prompt cleared it.
+    let multiplexed = ["TMUX", "ZELLIJ", "STY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    if let Some(report) = report.filter(|_| !told || multiplexed) {
         call("pane.status", json!({"id": pane, "status": report}));
     }
     if let Some(argv) = update.restore {

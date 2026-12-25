@@ -109,6 +109,7 @@ impl Compositor {
                         state.stop_with_error(error.context("animate startup splash"));
                     }
                     state.publish_api_events();
+                    state.reap_launches();
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
                         Duration::from_millis(10),
                     )
