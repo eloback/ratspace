@@ -113,6 +113,43 @@
       ...
     }: let
       cfg = config.programs.ratspace;
+      toml = pkgs.formats.toml {};
+      nonNull = lib.filterAttrs (_: value: value != null);
+      # The typed options, written into the config file on top of settings.
+      generated =
+        lib.optionalAttrs (cfg.machines != {}) {
+          machines =
+            lib.mapAttrsToList (name: machine:
+              nonNull {
+                inherit name;
+                inherit (machine) ssh transport ratspace gui;
+                ssh_args =
+                  if machine.sshArgs == []
+                  then null
+                  else machine.sshArgs;
+              })
+            cfg.machines;
+        }
+        // lib.optionalAttrs (cfg.projects != {}) {
+          projects =
+            lib.mapAttrsToList (name: project:
+              nonNull {
+                inherit name;
+                inherit (project) path machine;
+                layout =
+                  if project.layout == {}
+                  then null
+                  else project.layout;
+              })
+            cfg.projects;
+        }
+        // lib.optionalAttrs cfg.web.enable {
+          web = {
+            enabled = true;
+            inherit (cfg.web) listen;
+          };
+        };
+      settings = lib.recursiveUpdate cfg.settings generated;
       sessionEntry =
         (pkgs.writeTextDir "share/wayland-sessions/ratspace.desktop" ''
           [Desktop Entry]
@@ -143,10 +180,104 @@
           default = true;
           description = "Whether to offer Ratspace as a Wayland session in the display manager.";
         };
+
+        settings = lib.mkOption {
+          type = toml.type;
+          default = {};
+          example = lib.literalExpression ''
+            {
+              session = { host = true; restore = true; };
+              layout.tabs."3" = "scrolling";
+            }
+          '';
+          description = ''
+            Settings written to /etc/xdg/ratspace/ratspace.toml, on top of the
+            built-in defaults. A user's ~/.config/ratspace/ratspace.toml is read
+            instead when it exists.
+          '';
+        };
+
+        machines = lib.mkOption {
+          default = {};
+          description = "Machines that desks can run on, by name.";
+          type = lib.types.attrsOf (lib.types.submodule {
+            options = {
+              ssh = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "SSH destination; the name by default.";
+              };
+              sshArgs = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [];
+                description = "Extra ssh arguments.";
+              };
+              transport = lib.mkOption {
+                type = lib.types.nullOr (lib.types.enum ["auto" "host" "ssh"]);
+                default = null;
+                description = "Use the machine's host daemon, plain ssh, or either (auto).";
+              };
+              ratspace = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "The Ratspace command on that machine.";
+              };
+              gui = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = "Show graphical apps of its desks here through waypipe (installs waypipe).";
+              };
+            };
+          });
+        };
+
+        projects = lib.mkOption {
+          default = {};
+          description = "Projects the desk switcher offers, by name.";
+          type = lib.types.attrsOf (lib.types.submodule {
+            options = {
+              path = lib.mkOption {
+                type = lib.types.str;
+                description = "Directory on the machine; ~/ is the home directory there.";
+              };
+              machine = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Machine name from programs.ratspace.machines; this machine when null.";
+              };
+              layout = lib.mkOption {
+                type = toml.type;
+                default = {};
+                example = {default = "grid";};
+                description = "Layouts of its desks' new tabs.";
+              };
+            };
+          });
+        };
+
+        web = {
+          enable = lib.mkEnableOption "the web app for phones (ratspace web)";
+          listen = lib.mkOption {
+            type = lib.types.str;
+            default = "127.0.0.1:7681";
+            description = "The one address it listens on, such as loopback behind tailscale serve.";
+          };
+        };
       };
 
       config = lib.mkIf cfg.enable {
-        environment.systemPackages = [cfg.package];
+        assertions =
+          lib.mapAttrsToList (name: project: {
+            assertion = project.machine == null || cfg.machines ? ${project.machine} || cfg.settings ? machines;
+            message = "programs.ratspace.projects.${name}.machine names an unknown machine";
+          })
+          cfg.projects;
+        environment.systemPackages =
+          [cfg.package]
+          ++ lib.optional (lib.any (machine: machine.gui) (lib.attrValues cfg.machines)) pkgs.waypipe;
+        environment.etc."xdg/ratspace/ratspace.toml" = lib.mkIf (settings != {}) {
+          source = toml.generate "ratspace.toml" settings;
+        };
         services.displayManager.sessionPackages = lib.mkIf cfg.displayManagerSession [sessionEntry];
         hardware.graphics.enable = lib.mkDefault true;
       };

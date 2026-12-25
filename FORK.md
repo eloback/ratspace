@@ -190,8 +190,9 @@ These are needed by plugins planned later, not by the core features above:
       package, a session entry for the display manager, a wrappable session
       command), `lib.buildComponent` for native components, a dev shell and a
       formatter.
-- [ ] Module options for the declared machines and projects, and for the web
-      app.
+- [x] Module options for the declared machines and projects, and for the web
+      app (`programs.ratspace.{settings,machines,projects,web}`, written to
+      `/etc/xdg/ratspace/ratspace.toml`).
 
 ## Differences from upstream
 
@@ -252,11 +253,22 @@ as they are.
     nixosConfigurations.host = nixpkgs.lib.nixosSystem {
       modules = [
         ratspace.nixosModules.default
-        {programs.ratspace.enable = true;}
+        {
+          programs.ratspace = {
+            enable = true;
+            settings.session = {host = true; restore = true;};
+            machines.server = {ssh = "me@server.example"; gui = true;};
+            projects.website = {path = "~/src/website"; machine = "server";};
+            web.enable = true;
+          };
+        }
       ];
     };
   };
 }
 ```
+
+The options are written to `/etc/xdg/ratspace/ratspace.toml`. A user's
+`~/.config/ratspace/ratspace.toml` is read instead when it exists.
 
 `nix develop` opens a shell with the Rust toolchain and the native libraries.
