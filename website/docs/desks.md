@@ -88,6 +88,13 @@ when the machine answers again. Their titles show the directory and program on
 that machine, and new tabs and splits start in the active pane's directory
 there.
 
+Components (the desk switcher, the explorer…) run on this machine: on a
+desk of another machine they start in your home directory here. In a
+terminal on another machine, `ratspace` can't reach this Ratspace, so
+desk, pane and tab commands refuse to run there rather than reach a
+Ratspace that machine may run itself. Use the keys instead. `ratspace
+launch` works: it goes through the host daemon.
+
 ```toml
 [[machines]]
 name = "server"

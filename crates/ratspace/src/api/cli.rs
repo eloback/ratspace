@@ -316,7 +316,28 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     };
     let mut params = json!({});
     let mut wait_timeout = None;
-    let (method, target) = match command.context("API command is required")? {
+    let command = command.context("API command is required")?;
+    // A shell on another machine, shown by a Ratspace elsewhere: the
+    // Ratspace running here (if any) isn't the one it belongs to.
+    if let Some(machine) = std::env::var("RATSPACE_REMOTE")
+        .ok()
+        .filter(|m| !m.is_empty())
+        && socket.is_none()
+        && inherited_socket.is_none()
+        && !matches!(
+            command,
+            Command::Builtin { .. }
+                | Command::Host { .. }
+                | Command::Web { .. }
+                | Command::Launch { .. }
+                | Command::Hook { .. }
+        )
+    {
+        bail!(
+            "this shell runs on {machine}, in a desk of a Ratspace on another machine, which its commands can't reach: use that Ratspace's keys (desks, the desk's directory, the home desk), or --socket for a Ratspace running here"
+        );
+    }
+    let (method, target) = match command {
         Command::Builtin { name } => return name.run(),
         Command::Host { command } => return command.run(json_output),
         Command::Web { command } => return command.run(),
