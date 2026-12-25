@@ -414,29 +414,8 @@ impl State {
         pane: PaneId,
         surface: Option<WlSurface>,
     ) -> Result<(), RpcError> {
-        if let Some(desk) = self
-            .multiplexer
-            .as_ref()
-            .and_then(|m| m.desk_for_pane(pane))
-            .filter(|desk| {
-                self.multiplexer
-                    .as_ref()
-                    .is_some_and(|m| m.active_desk().id != *desk)
-            })
-        {
-            if self.closing_panes.contains(&pane) {
-                return Err(RpcError::new(-32000, "pane is closing"));
-            }
-            self.switch_desk(desk)?;
-        }
-        let tab = self
-            .multiplexer
-            .as_ref()
-            .and_then(|m| m.tab_for_pane(pane))
-            .ok_or_else(|| RpcError::not_found("pane"))?;
-        if self.closing_panes.contains(&pane) {
-            return Err(RpcError::new(-32000, "pane is closing"));
-        }
+        // Resolve the target before switching desks, so a failed request
+        // leaves the user where they are.
         let window = surface
             .as_ref()
             .map(|surface| {
@@ -451,6 +430,26 @@ impl State {
                     .ok_or_else(|| RpcError::not_found("app"))
             })
             .transpose()?;
+        if self.closing_panes.contains(&pane) {
+            return Err(RpcError::new(-32000, "pane is closing"));
+        }
+        if let Some(desk) = self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.desk_for_pane(pane))
+            .filter(|desk| {
+                self.multiplexer
+                    .as_ref()
+                    .is_some_and(|m| m.active_desk().id != *desk)
+            })
+        {
+            self.switch_desk(desk)?;
+        }
+        let tab = self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.tab_for_pane(pane))
+            .ok_or_else(|| RpcError::not_found("pane"))?;
         let target = surface
             .as_ref()
             .map(|s| Target::App(s.clone()))

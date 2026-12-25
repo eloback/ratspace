@@ -205,6 +205,14 @@ impl Multiplexer {
         info.id = self.next_desk;
         let pane_id = self.next_pane_id();
         self.panes.push(Some(pane));
+        if self.desk_is_empty() {
+            // The splash's leftover desk has nothing to keep.
+            self.desk = info;
+            self.tabs = vec![Tab::new(pane_id, 1)];
+            self.active_tab = 0;
+            self.clock += 1;
+            return (self.desk.id, pane_id);
+        }
         self.clock += 1;
         let previous = Stashed {
             info: std::mem::replace(&mut self.desk, info),
@@ -237,7 +245,7 @@ impl Multiplexer {
     /// When the active desk lost its last pane and other desks remain, select
     /// the most recently used one and drop the empty desk.
     pub(super) fn leave_empty_desk(&mut self) -> bool {
-        if !self.tabs.iter().all(|tab| tab.layout.pane_ids().is_empty()) {
+        if !self.desk_is_empty() {
             return false;
         }
         let Some(index) = self
@@ -255,6 +263,26 @@ impl Multiplexer {
         self.active_tab = next.active_tab.min(self.tabs.len().saturating_sub(1));
         self.clock += 1;
         true
+    }
+}
+
+impl Multiplexer {
+    fn desk_is_empty(&self) -> bool {
+        self.tabs.iter().all(|tab| tab.layout.pane_ids().is_empty())
+    }
+
+    /// Once every desk is empty, start over on a local home desk, so the
+    /// next shell never runs on a machine the last desk was on.
+    pub(crate) fn reset_desks(&mut self) {
+        if !self.desk_is_empty() || !self.stash.is_empty() {
+            return;
+        }
+        self.next_desk += 1;
+        self.desk = DeskInfo {
+            id: self.next_desk,
+            ..DeskInfo::home()
+        };
+        self.clock += 1;
     }
 }
 
@@ -373,6 +401,24 @@ mod tests {
         assert_eq!(replacement, Some(PaneId::first()));
         assert_eq!(mux.desks().len(), 1);
         assert!(!mux.all_panes_closed());
+    }
+
+    #[test]
+    fn emptied_desks_start_over_at_home() {
+        let mut mux = Multiplexer::new(pane());
+        mux.remove_pane(PaneId::first()).unwrap();
+        let remote = DeskInfo {
+            machine: Some("server".into()),
+            ..work()
+        };
+        let (desk, first) = mux.create_desk(remote, pane());
+        assert_eq!(mux.desks().len(), 1, "the empty desk is replaced");
+        mux.remove_pane(first).unwrap();
+        assert_eq!(mux.active_desk().id, desk);
+        mux.reset_desks();
+        assert!(mux.active_desk().home);
+        assert!(!mux.active_desk().is_remote());
+        assert_ne!(mux.active_desk().id, desk);
     }
 
     #[test]

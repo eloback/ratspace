@@ -71,6 +71,7 @@ impl State {
                 let desk = mux
                     .desk_mut(id)
                     .ok_or_else(|| RpcError::not_found("desk"))?;
+                let mut meta = desk.meta.clone();
                 if let Some(set) = request.params.get("set").filter(|v| !v.is_null()) {
                     let set = set
                         .as_object()
@@ -79,7 +80,7 @@ impl State {
                         if key.is_empty() || key.len() > 128 {
                             return Err(RpcError::invalid("keys are 1 to 128 bytes"));
                         }
-                        desk.meta.insert(key.clone(), value.clone());
+                        meta.insert(key.clone(), value.clone());
                     }
                 }
                 if let Some(unset) = request.params.get("unset").filter(|v| !v.is_null()) {
@@ -88,13 +89,14 @@ impl State {
                         .ok_or_else(|| RpcError::invalid("unset must be a list of keys"))?;
                     for key in unset {
                         if let Some(key) = key.as_str() {
-                            desk.meta.remove(key);
+                            meta.remove(key);
                         }
                     }
                 }
-                if serde_json::to_vec(&desk.meta).map_or(0, |v| v.len()) > 64 * 1024 {
+                if serde_json::to_vec(&meta).map_or(0, |v| v.len()) > 64 * 1024 {
                     return Err(RpcError::invalid("desk metadata is limited to 64 KiB"));
                 }
+                desk.meta = meta;
                 Ok(json!(desk.meta))
             }
             "desk.projects" => {

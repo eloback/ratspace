@@ -139,6 +139,7 @@ impl State {
             mux.panes().find_map(|(id, pane)| {
                 (pane.component_name() == Some(name)
                     && pane.sources.contains(&target)
+                    && mux.desk_for_pane(id) == mux.desk_for_pane(target)
                     && mux.tab_for_pane(id) == mux.tab_for_pane(target))
                 .then_some(id)
             })

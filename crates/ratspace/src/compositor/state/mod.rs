@@ -665,6 +665,9 @@ impl State {
     }
 
     fn return_to_splash(&mut self) -> Result<()> {
+        if let Some(mux) = self.multiplexer.as_mut() {
+            mux.reset_desks();
+        }
         self.set_app_focus(None);
         self.shell_key_repeat = None;
         self.pane_mode = None;

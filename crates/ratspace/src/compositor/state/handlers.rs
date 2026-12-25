@@ -269,7 +269,12 @@ impl XdgShellHandler for State {
             {
                 self.space_focus(Some(super::space::Target::App(wl_surface)));
             }
-        } else {
+        } else if pane_id.is_none_or(|id| {
+            // A window from a desk out of view waits until its desk is shown.
+            self.multiplexer
+                .as_ref()
+                .is_none_or(|m| m.desk_for_pane(id).is_none_or(|d| d == m.active_desk().id))
+        }) {
             self.set_app_focus(Some(wl_surface));
         }
         self.desktop.refresh();

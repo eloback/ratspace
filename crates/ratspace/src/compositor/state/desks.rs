@@ -230,6 +230,13 @@ impl State {
             .as_ref()
             .ok_or_else(|| RpcError::new(-32000, "multiplexer unavailable"))?;
         if request.home
+            && (request.project.is_some() || request.machine.is_some() || request.cwd.is_some())
+        {
+            return Err(RpcError::invalid(
+                "a home desk has no project, machine or directory",
+            ));
+        }
+        if request.home
             && let Some(id) = mux.home_desk()
         {
             self.switch_desk(id)?;
@@ -274,6 +281,7 @@ impl State {
             ));
         }
         info.meta = request.meta;
+        let named = request.name.is_some();
         let base = request
             .name
             .or_else(|| info.project.clone())
@@ -286,6 +294,12 @@ impl State {
                     .map(str::to_owned)
             })
             .unwrap_or_else(|| "desk".into());
+        // Names taken from a project, machine or directory are cut to fit.
+        let base = if named {
+            base
+        } else {
+            truncate(&base.replace(char::is_control, ""), 60)
+        };
         if base.is_empty() || base.len() > 64 || base.contains(char::is_control) {
             return Err(RpcError::invalid(
                 "desk names are 1 to 64 characters, single line",
@@ -373,13 +387,25 @@ impl State {
 }
 
 /// "name", or "name 2", "name 3"... when a desk already has the name.
+fn truncate(text: &str, max: usize) -> String {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].trim_end().to_owned()
+}
+
+/// `base`, or `base N` when taken, never past 64 bytes.
 fn unique_name(mux: &crate::multiplexer::Multiplexer, base: &str) -> String {
     let taken = |name: &str| mux.desks().iter().any(|d| d.info.name == name);
     if !taken(base) {
         return base.to_owned();
     }
     (2..)
-        .map(|n| format!("{base} {n}"))
+        .map(|n| {
+            let suffix = format!(" {n}");
+            format!("{}{suffix}", truncate(base, 64 - suffix.len()))
+        })
         .find(|name| !taken(name))
         .unwrap()
 }
