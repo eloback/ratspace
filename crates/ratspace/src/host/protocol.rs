@@ -86,6 +86,19 @@ pub(crate) enum Message {
     Keep {
         keep: bool,
     },
+    /// Start a graphical app for a terminal's pane: `ratspace launch` in
+    /// the terminal asks its daemon, which passes it on to the client the
+    /// terminal is attached to (with `req` 0).
+    Launch {
+        req: u64,
+        term: u64,
+        argv: Vec<String>,
+        cwd: String,
+    },
+    /// The request was handled.
+    Done {
+        req: u64,
+    },
     /// Another client attached the terminal.
     Detached {
         term: u64,

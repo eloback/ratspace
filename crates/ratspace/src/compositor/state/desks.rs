@@ -445,6 +445,7 @@ mod tests {
             ssh_args: vec!["-p".into(), "2222".into()],
             transport: Default::default(),
             ratspace: None,
+            gui: false,
         };
         assert_eq!(
             ssh_shell(&machine, Some("~/src/it's")),

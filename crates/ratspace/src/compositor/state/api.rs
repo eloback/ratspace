@@ -220,6 +220,7 @@ impl State {
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
+                {"method":"app.launch", "description":"Start a graphical app where a pane's desk lives: on its machine through waypipe, or here"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.restore", "description":"Set or clear what a restored session runs in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
@@ -313,6 +314,25 @@ impl State {
             | "component.publish"
             | "component.snapshot" => self.api_links(request),
             "component.open" => self.api_open_component(request),
+            "app.launch" => {
+                let argv: Vec<String> = serde_json::from_value(request.params["argv"].clone())
+                    .map_err(|_| RpcError::invalid("argv must be a list of strings"))?;
+                let local = request.params["local"].as_bool().unwrap_or(false);
+                let cwd = request.params["cwd"].as_str();
+                let owner = match request.selector()? {
+                    Some(_) => PaneId::from_external(request.numeric_id("pane")?)
+                        .ok_or_else(|| RpcError::invalid("invalid pane id"))?,
+                    None => self
+                        .multiplexer
+                        .as_ref()
+                        .map(|mux| mux.active_pane_id())
+                        .ok_or_else(|| RpcError::not_found("pane"))?,
+                };
+                let pid = self
+                    .launch_app(owner, &argv, cwd, local)
+                    .map_err(|error| RpcError::new(-32000, format!("{error:#}")))?;
+                Ok(json!({"pid": pid, "pane": owner.external()}))
+            }
             method if method.starts_with("desk.") => self.api_desks(request),
             "cost.list" => Ok(self.api.costs.list(request.selector()?)),
             "cost.report" => {

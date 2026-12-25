@@ -42,6 +42,13 @@ impl State {
             {
                 return Some(pane);
             }
+            if let Some(pane) = self
+                .launched
+                .get(&pid)
+                .filter(|id| mux.pane(**id).is_some())
+            {
+                return Some(*pane);
+            }
             let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
             let parent = status
                 .lines()

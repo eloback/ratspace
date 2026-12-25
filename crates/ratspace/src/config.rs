@@ -141,6 +141,10 @@ pub(crate) struct MachineConfig {
     /// The Ratspace command on the machine, for its host daemon.
     #[serde(default)]
     pub(crate) ratspace: Option<String>,
+    /// Graphical apps launched on the machine's desks (`ratspace launch`)
+    /// show here through waypipe, which both machines need.
+    #[serde(default)]
+    pub(crate) gui: bool,
 }
 
 /// How terminals reach a machine.

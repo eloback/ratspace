@@ -180,7 +180,12 @@ impl State {
                     if check_titles && chunks == 0 && pane_visible {
                         changed |= pane.refresh_title();
                     }
-                    pane.poll_output(pane_visible, focused == Some(pane_id))
+                    let output = pane.poll_output(pane_visible, focused == Some(pane_id));
+                    let launches = pane.take_launches();
+                    if !launches.is_empty() {
+                        self.launch_requested(pane_id, launches);
+                    }
+                    output
                 };
                 match output {
                     OutputPoll::Data(bytes) => {

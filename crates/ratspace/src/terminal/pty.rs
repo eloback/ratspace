@@ -160,6 +160,14 @@ impl PtySession {
         }
     }
 
+    /// Graphical apps programs in a terminal on another machine asked for.
+    pub(crate) fn take_launches(&mut self) -> Vec<(Vec<String>, String)> {
+        match self {
+            Self::Local(_) => Vec::new(),
+            Self::Hosted { pty, .. } => pty.take_launches(),
+        }
+    }
+
     /// Whether the last output was a host daemon's repaint, not new output.
     pub(crate) fn replayed(&self) -> bool {
         self.hosted().is_some_and(|pty| pty.replayed())

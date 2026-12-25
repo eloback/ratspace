@@ -30,6 +30,11 @@ pub(crate) enum Event {
     Closed(Option<u32>),
     /// The connection to the daemon went away; the terminal may still run.
     Lost,
+    /// A program in the terminal asked for a graphical app.
+    Launch {
+        argv: Vec<String>,
+        cwd: String,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -243,6 +248,40 @@ pub(crate) fn shutdown() {
     }
 }
 
+/// Asks this machine's daemon to have the compositor showing `term` launch
+/// a graphical app: what `ratspace launch` does on another machine.
+pub(crate) fn request_launch(term: u64, argv: Vec<String>, cwd: String) -> Result<()> {
+    let stream = std::os::unix::net::UnixStream::connect(super::server::socket_path())
+        .context("connect to the host daemon")?;
+    stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
+    let mut reader = stream.try_clone()?;
+    let mut writer = stream;
+    let hello = Message::Hello {
+        version: VERSION,
+        keep: true,
+    };
+    write_frame(&mut writer, &Frame::Message(hello))?;
+    match read_frame(&mut reader)? {
+        Some(Frame::Message(Message::Welcome { version, .. })) if version == VERSION => {}
+        _ => bail!("the host daemon speaks another protocol"),
+    }
+    let launch = Message::Launch {
+        req: 1,
+        term,
+        argv,
+        cwd,
+    };
+    write_frame(&mut writer, &Frame::Message(launch))?;
+    loop {
+        match read_frame(&mut reader)? {
+            Some(Frame::Message(Message::Done { req: 1 })) => return Ok(()),
+            Some(Frame::Message(Message::Failed { req: 1, message })) => bail!(message),
+            Some(_) => {}
+            None => bail!("the host daemon went away"),
+        }
+    }
+}
+
 /// Hangs up the local daemon's detached terminals.
 pub(crate) fn kill_detached_local() {
     let Ok(connection) = connection(None) else {
@@ -408,7 +447,17 @@ impl Connection {
                         }));
                     }
                 }
-                Message::Failed { req, .. } | Message::Terms { req, .. } => {
+                Message::Launch {
+                    term, argv, cwd, ..
+                } => {
+                    let events = sinks().get(&term).map(|sink| sink.events.clone());
+                    if let Some(events) = events {
+                        let _ = events.send(Event::Launch { argv, cwd });
+                    }
+                }
+                Message::Failed { req, .. }
+                | Message::Terms { req, .. }
+                | Message::Done { req } => {
                     if let Some((reply, _)) = self.replies.lock().unwrap().remove(&req) {
                         let _ = reply.send(message);
                     } else {
@@ -593,6 +642,8 @@ pub(crate) struct HostedPty {
     /// The next output is a repaint, and whether the last one was.
     repainting: bool,
     replayed: bool,
+    /// Apps programs in the terminal asked for: argv and directory.
+    launches: Vec<(Vec<String>, String)>,
     /// Input typed before the terminal was attached.
     pending: Vec<u8>,
     code: Option<u32>,
@@ -671,6 +722,7 @@ impl HostedPty {
             cancel: Arc::default(),
             repainting: false,
             replayed: false,
+            launches: Vec::new(),
             pending: Vec::new(),
             code: None,
             info: TermInfo::default(),
@@ -695,6 +747,7 @@ impl HostedPty {
             cancel: Arc::default(),
             repainting,
             replayed: false,
+            launches: Vec::new(),
             pending: Vec::new(),
             code: None,
             info: TermInfo::default(),
@@ -774,6 +827,11 @@ impl HostedPty {
             .map_or("the host daemon", |m| m.name.as_str())
     }
 
+    /// Apps programs in the terminal asked for since the last call.
+    pub(crate) fn take_launches(&mut self) -> Vec<(Vec<String>, String)> {
+        std::mem::take(&mut self.launches)
+    }
+
     /// Whether the output the last poll returned was a repaint of what the
     /// terminal already showed, rather than new output.
     pub(crate) fn replayed(&self) -> bool {
@@ -794,6 +852,12 @@ impl HostedPty {
                         }));
                         self.replayed = std::mem::take(&mut self.repainting);
                         HostedPoll::Data(bytes)
+                    }
+                    Ok(Event::Launch { argv, cwd }) => {
+                        if self.launches.len() < 16 {
+                            self.launches.push((argv, cwd));
+                        }
+                        HostedPoll::Empty
                     }
                     Ok(Event::Closed(code)) => {
                         self.code = code;

@@ -70,6 +70,31 @@ so `ssh <destination>` works without prompts. A plain SSH session can still
 ask for a password. Terminals on another machine connect in the background, so
 an unreachable machine never stalls the desktop.
 
+## Graphical apps
+
+`ratspace launch -- CMD` starts a graphical app where the desk lives. On a
+remote desk it runs on that machine and shows here through
+[waypipe](https://gitlab.freedesktop.org/mstoeckl/waypipe), in the pane's
+directory there; elsewhere it runs here. Its windows belong to the pane it was
+launched for, like windows of programs started in a local shell.
+
+```toml
+[[machines]]
+name = "server"
+gui = true                  # needs waypipe on both machines; off by default
+```
+
+```sh
+ratspace launch -- firefox          # in a remote desk's shell: runs on its machine
+ratspace launch --local -- firefox  # runs here, in the same desk
+```
+
+In a terminal on another machine, `ratspace launch` asks that machine's host
+daemon, which passes the request to the Ratspace showing the terminal; it
+needs Ratspace installed there. From a launcher or a key binding here,
+`ratspace launch` (or the `app.launch` API method) starts the app for the
+active pane's desk.
+
 ## From the CLI
 
 ```sh

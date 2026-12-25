@@ -131,10 +131,15 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
 
 ### Graphical apps from remote machines
 
-- [ ] Graphical apps started in a remote desk run on that machine and show
+- [x] Graphical apps started in a remote desk run on that machine and show
       locally through [waypipe](https://gitlab.freedesktop.org/mstoeckl/waypipe),
-      joining the pane that started them like local apps do.
-- [ ] A per-desk choice between running an app remotely or locally.
+      joining the pane that started them like local apps do: `ratspace launch`
+      in a remote shell asks its host daemon, which asks the Ratspace showing
+      the terminal (opt-in per machine with `gui = true`).
+- [x] A choice between running an app remotely or locally: `ratspace launch`
+      runs it where the desk lives, `--local` here; `app.launch` in the API.
+- [ ] Apps started in a remote shell without `ratspace launch` (a
+      `WAYLAND_DISPLAY` forwarded into remote terminals).
 
 ### Agents
 

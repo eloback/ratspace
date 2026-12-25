@@ -426,6 +426,33 @@ fn handle(shared: &Shared, client: u64, frame: Frame) -> Result<()> {
                     term.credit.ack(bytes);
                 }
             }
+            Message::Launch {
+                req,
+                term,
+                argv,
+                cwd,
+            } => {
+                let owner = daemon.terms.get(&term).and_then(|t| t.owner);
+                let reply = match owner {
+                    Some(owner) => {
+                        daemon.send(
+                            owner,
+                            Frame::Message(Message::Launch {
+                                req: 0,
+                                term,
+                                argv,
+                                cwd,
+                            }),
+                        );
+                        Message::Done { req }
+                    }
+                    None => Message::Failed {
+                        req,
+                        message: "no Ratspace shows this terminal".into(),
+                    },
+                };
+                daemon.send(client, Frame::Message(reply));
+            }
             Message::Keep { keep } => {
                 if let Some(target) = daemon.clients.get_mut(&client) {
                     target.keep = keep;
@@ -588,6 +615,9 @@ fn spawn(
     for (name, value) in env {
         command.env(name, value);
     }
+    let id = daemon.next_term + 1;
+    // `ratspace launch` in the terminal names it to the daemon.
+    command.env("RATSPACE_HOST_TERM", id.to_string());
     let mut child = pair
         .slave
         .spawn_command(command)
@@ -612,8 +642,7 @@ fn spawn(
                 }
             }
         })?;
-    daemon.next_term += 1;
-    let id = daemon.next_term;
+    daemon.next_term = id;
     daemon.terms.insert(
         id,
         Term {

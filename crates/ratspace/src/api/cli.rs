@@ -129,6 +129,18 @@ pub(crate) enum Command {
         #[command(flatten)]
         report: crate::terminal::status::Report,
     },
+    /// Start a graphical app where the desk lives: on a remote desk's
+    /// machine (shown here through waypipe), else here. Pass argv after --.
+    Launch {
+        /// Run it on this machine even on a remote desk.
+        #[arg(long)]
+        local: bool,
+        /// Target a specific pane's desk instead of RATSPACE_PANE's.
+        #[arg(long)]
+        pane: Option<String>,
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
     /// Report an agent's hook events as pane status, from the agent's hook
     /// configuration. Never fails the agent.
     Hook {
@@ -275,6 +287,24 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let (method, target) = match command.context("API command is required")? {
         Command::Builtin { name } => return name.run(),
         Command::Host { command } => return command.run(json_output),
+        Command::Launch { local, pane, argv } => {
+            let cwd = std::env::current_dir()
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            // On another machine there is no API: ask its host daemon,
+            // which asks the Ratspace showing this terminal.
+            if inherited_socket.is_none()
+                && socket.is_none()
+                && let Some(term) = std::env::var("RATSPACE_HOST_TERM")
+                    .ok()
+                    .and_then(|term| term.parse().ok())
+                && std::env::var_os("RATSPACE_REMOTE").is_some()
+            {
+                return crate::host::client::request_launch(term, argv, cwd);
+            }
+            params = json!({"argv": argv, "cwd": cwd, "local": local});
+            ("app.launch".into(), pane.or(pane_context))
+        }
         Command::Hook { agent, args } => {
             super::hook::run(agent, &args);
             return Ok(());

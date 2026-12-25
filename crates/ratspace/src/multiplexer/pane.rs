@@ -124,6 +124,14 @@ impl Pane {
         })
     }
 
+    /// Graphical apps programs in the pane's terminal asked for.
+    pub(crate) fn take_launches(&mut self) -> Vec<(Vec<String>, String)> {
+        match &mut self.content {
+            Content::Shell { pty, .. } => pty.take_launches(),
+            Content::Component(_) => Vec::new(),
+        }
+    }
+
     /// Whether the last output was a host daemon's repaint of the screen.
     pub(crate) fn output_replayed(&self) -> bool {
         match &self.content {

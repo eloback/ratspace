@@ -50,6 +50,7 @@ mod focus;
 mod fullscreen;
 mod handlers;
 mod host_keyboard;
+mod launch;
 mod layer_shell;
 mod notify;
 mod overlay_input;
@@ -216,6 +217,9 @@ pub(crate) struct State {
     desks: desks::DeskSettings,
     session: session::SessionState,
     notifier: notify::Notifier,
+    /// Apps Ratspace started for a pane (waypipe for remote ones), whose
+    /// windows belong to that pane.
+    launched: rustc_hash::FxHashMap<u32, PaneId>,
     /// Multiplexer receiving PTY output and keyboard input.
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
@@ -466,6 +470,7 @@ impl State {
             desks: desks::DeskSettings::from_config(config),
             session: session::SessionState::new(config),
             notifier: notify::Notifier::new(&config.notifications),
+            launched: Default::default(),
             multiplexer: None,
             terminal_renderer: None,
             space: space::Space::default(),
