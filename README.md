@@ -1,5 +1,7 @@
 <img src="website/assets/rat.svg" width="20%" >
 
+> **This is a fork.** See [FORK.md](FORK.md) for why it exists, what it adds and how it differs from [upstream](https://github.com/orhun/ratspace).
+
 # ratspace
 
 _Your terminals and apps, together in one space 🌌_
