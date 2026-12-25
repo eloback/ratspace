@@ -208,7 +208,6 @@ small, general fixes or features that could be proposed upstream as they are.
 | Relative pointer motion and pointer constraints, so games can capture the mouse | feature, upstream candidate |
 | `zwp_virtual_keyboard_v1`, so tools such as wtype can type | feature, upstream candidate |
 | `[pointer] mouse_acceleration_profile = "flat"` for a flat libinput profile on mice | feature, upstream candidate |
-| `CycleWindows`: switch between the windows of a pane (a second window used to hide the first) | feature, upstream candidate |
 | `ReloadConfig` action and `ratspace reload`: re-read key bindings and restart the bar in place | feature, upstream candidate |
 | Fullscreen panes (`ToggleFullscreen` and client fullscreen requests) | feature, upstream candidate |
 | `ratspace screenshot FILE [--region X Y W H]`, since there is no screencopy protocol | feature |

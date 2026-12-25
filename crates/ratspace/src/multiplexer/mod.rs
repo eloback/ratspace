@@ -98,8 +98,6 @@ pub(crate) enum MultiplexerAction {
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
-    /// Bring the active pane's back-most application window to the front.
-    CycleWindows,
     /// Re-read the config: key bindings and the bar command.
     ReloadConfig,
     /// Select the next desk, in the order they were opened.
