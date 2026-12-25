@@ -121,7 +121,18 @@ impl State {
             .as_ref()
             .ok_or_else(|| RpcError::not_found("workspace"))?;
         if req.method == "pane.run" {
-            let spec: CommandSpec = serde_json::from_value(req.params.clone())
+            let mut params = req.params.clone();
+            // The tab number it gets, as Leader+N would, unless one has it.
+            let tab = match params.as_object_mut().and_then(|p| p.remove("tab")) {
+                None | Some(Value::Null) => None,
+                Some(tab) => Some(
+                    tab.as_u64()
+                        .filter(|n| (1..=99).contains(n))
+                        .ok_or_else(|| RpcError::invalid("tab must be a number from 1 to 99"))?
+                        as usize,
+                ),
+            };
+            let spec: CommandSpec = serde_json::from_value(params)
                 .map_err(|_| RpcError::invalid("expected argv, absolute cwd and optional label"))?;
             if !spec.cwd.is_absolute()
                 || spec.argv.first().is_none_or(|s| s.is_empty())
@@ -141,17 +152,10 @@ impl State {
                 return Err(RpcError::invalid("invalid or already running pane label"));
             }
             let id = mux.next_pane_id();
-            // A label ending in @N (comms@3) gets tab number N, as Leader+N
-            // would, when no tab has that number yet.
-            let number = spec
-                .label
-                .as_deref()
-                .and_then(|label| label.rsplit_once('@'))
-                .and_then(|(_, n)| n.parse::<usize>().ok())
-                .filter(|n| {
-                    !mux.tabs()
-                        .any(|(_, name)| name.parse::<usize>().ok() == Some(*n))
-                });
+            let number = tab.filter(|n| {
+                !mux.tabs()
+                    .any(|(_, name)| name.parse::<usize>().ok() == Some(*n))
+            });
             self.spawn_tab(number, Some(&spec))?;
             if self.multiplexer.as_ref().and_then(|m| m.pane(id)).is_none() {
                 return Err(RpcError::invalid("not enough space"));

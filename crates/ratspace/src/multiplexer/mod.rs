@@ -163,15 +163,46 @@ pub(crate) struct Multiplexer {
     next_desk: u64,
     /// Orders desks by when they were last used.
     clock: u64,
+    /// Layouts of new tabs, unless their desk says otherwise.
+    layouts: LayoutDefaults,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, Deserialize)]
 pub(crate) enum LayoutMode {
     #[default]
+    #[serde(rename = "split", alias = "bsp")]
     Bsp,
+    #[serde(rename = "master-stack")]
     MasterStack,
+    #[serde(rename = "grid")]
     Grid,
+    #[serde(rename = "scrolling")]
     Scrolling,
+}
+
+/// The layouts new tabs start with: by tab number, else a default.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct LayoutDefaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<LayoutMode>,
+    /// Tab numbers, as text ("3"), to layouts.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tabs: std::collections::BTreeMap<String, LayoutMode>,
+}
+
+impl LayoutDefaults {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.default.is_none() && self.tabs.is_empty()
+    }
+
+    fn for_tab(&self, number: usize) -> Option<LayoutMode> {
+        self.tabs
+            .iter()
+            .find(|(key, _)| key.trim().parse::<usize>().ok() == Some(number))
+            .map(|(_, mode)| *mode)
+            .or(self.default)
+    }
 }
 
 impl LayoutMode {
@@ -237,6 +268,26 @@ impl Multiplexer {
             stash: Vec::new(),
             next_desk: 1,
             clock: 0,
+            layouts: LayoutDefaults::default(),
+        }
+    }
+
+    /// The layout a new tab numbered `number` on `desk` starts with.
+    fn tab_mode(&self, desk: &DeskInfo, number: usize) -> LayoutMode {
+        desk.layout
+            .for_tab(number)
+            .or_else(|| self.layouts.for_tab(number))
+            .unwrap_or_default()
+    }
+
+    /// Sets the layouts of new tabs. A workspace that was just started
+    /// (one tab, one pane, nothing used yet) lays its first tab out anew.
+    pub(crate) fn set_layouts(&mut self, layouts: LayoutDefaults) {
+        self.layouts = layouts;
+        if self.clock == 0 && self.stash.is_empty() && self.tabs.len() == 1 {
+            let number = self.tabs[0].name.parse().unwrap_or(1);
+            let mode = self.tab_mode(&self.desk, number);
+            self.tabs[0].mode = mode;
         }
     }
 
@@ -496,7 +547,9 @@ impl Multiplexer {
             .iter()
             .position(|tab| tab.name.parse::<usize>().is_ok_and(|n| n > number))
             .unwrap_or(self.tabs.len());
-        self.tabs.insert(position, Tab::new(pane_id, number));
+        let mut tab = Tab::new(pane_id, number);
+        tab.mode = self.tab_mode(&self.desk, number);
+        self.tabs.insert(position, tab);
         self.active_tab = position;
         pane_id
     }
@@ -765,15 +818,7 @@ impl Tab {
             resized_layout: None,
             scrolling_width: 2.0 / 3.0,
             active_pane: id,
-            // Tab numbers listed in RATSPACE_SCROLLING_TABS start scrolling.
-            mode: if std::env::var("RATSPACE_SCROLLING_TABS").is_ok_and(|tabs| {
-                tabs.split([',', ' '])
-                    .any(|n| n.trim().parse::<usize>().ok() == Some(number))
-            }) {
-                LayoutMode::Scrolling
-            } else {
-                LayoutMode::Bsp
-            },
+            mode: LayoutMode::Bsp,
             floating: FxHashSet::default(),
             floating_positions: FxHashMap::default(),
             floating_sizes: FxHashMap::default(),

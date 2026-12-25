@@ -220,6 +220,8 @@ pub(crate) struct State {
     session: session::SessionState,
     notifier: notify::Notifier,
     web: web::Web,
+    /// The layouts new tabs start with.
+    layouts: crate::multiplexer::LayoutDefaults,
     /// Apps Ratspace started for a pane (waypipe for remote ones), whose
     /// windows belong to that pane.
     /// Apps started for a pane (`ratspace launch`), with their launch number.
@@ -479,6 +481,7 @@ impl State {
             session: session::SessionState::new(config),
             notifier: notify::Notifier::new(&config.notifications),
             web: web::Web::new(&config.web),
+            layouts: config.layout.clone(),
             launched: Default::default(),
             multiplexer: None,
             terminal_renderer: None,
@@ -492,6 +495,14 @@ impl State {
     }
 
     /// Returns the terminal cell dimensions for the current output.
+    /// Hands the configured tab layouts to the workspace.
+    pub(in crate::compositor) fn apply_layouts(&mut self) {
+        let layouts = self.layouts.clone();
+        if let Some(mux) = self.multiplexer.as_mut() {
+            mux.set_layouts(layouts);
+        }
+    }
+
     pub(super) fn terminal_size(&self) -> (u16, u16) {
         self.terminal_renderer
             .as_ref()
@@ -975,6 +986,8 @@ impl State {
         self.notifier.configure(&config.notifications);
         self.web.config = config.web.clone();
         self.update_web();
+        self.layouts = config.layout.clone();
+        self.apply_layouts();
         crate::host::set_enabled(config.session.host);
         crate::host::set_keep(config.session.restore);
 

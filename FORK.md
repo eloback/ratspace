@@ -93,7 +93,8 @@ Status: `[x]` done, `[~]` in progress, `[ ]` planned.
       `app.focus` and `tab.focus` switch desks when needed.
 - [x] New tabs and splits start in the active pane's directory
       (`desks.inherit_cwd`), or the desk's.
-- [ ] Per-tab and per-desk layout defaults in the config, replacing the
+- [x] Per-tab and per-desk layout defaults in the config (`[layout]`, and
+      `layout` on projects), and `ratspace run --tab N`, replacing the
       `RATSPACE_SCROLLING_TABS` variable and `@N` labels carried from earlier
       patches.
 
@@ -212,8 +213,8 @@ small, general fixes or features that could be proposed upstream as they are.
 | Each top-level window opens in a pane of its own; `RATSPACE_WINDOW_SLOT` names the component that holds its place | feature, to be redesigned with desks |
 | The API also opens root-owned executables, such as Nix store paths | feature |
 | `ratspace-run-*` components start without a pane (pickers that open a pane only once something is picked) | feature, to be redesigned as a proper action |
-| `pane.run` labels ending in `@N` get tab number N | feature, to be replaced by desks |
-| Tabs listed in `RATSPACE_SCROLLING_TABS` start in the scrolling layout | feature, to be replaced by layout config |
+| `pane.run` takes a `tab` number (`ratspace run --tab N`) | feature (replaced `@N` labels) |
+| Tab layouts from the config (`[layout]`, per project) | feature (replaced `RATSPACE_SCROLLING_TABS`) |
 | `flake.nix` | packaging |
 | Desks, machines and projects ([docs](website/docs/desks.md)) | feature |
 | Host daemon and session restore ([docs](website/docs/sessions.md)) | feature |

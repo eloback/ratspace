@@ -96,13 +96,14 @@ desk; events report desk changes with `kind: "desk"`.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `pane.run` | `argv`, absolute `cwd`, optional `label` | New pane ID and label |
+| `pane.run` | `argv`, absolute `cwd`, optional `label` and `tab` number | New pane ID and label |
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
 | `pane.capture` | `id` | Screen text and cursor when available |
 | `pane.wait` | `id` | Poll `done` and read `exit_code` on completion |
 | `pane.close` | `id` | Request closure |
 
-`pane.run` passes arguments directly to the executable. Labels must be unique
+`pane.run` passes arguments directly to the executable. With `tab`, the new tab
+gets that number (as <kbd>Leader</kbd>+N would) unless a tab has it. Labels must be unique
 among running commands, at most 96 bytes and can't start with `pane-`.
 Ratspace retains the last 32 completed commands and up to 64 KiB of text each.
 

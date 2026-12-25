@@ -41,6 +41,7 @@ impl DeskSettings {
                 name: p.name.clone(),
                 path: p.path.clone(),
                 machine: p.machine.clone(),
+                layout: p.layout.clone(),
             })
             .collect();
         for root in &self.config.project_roots {
@@ -78,6 +79,7 @@ impl DeskSettings {
                     name,
                     path: text.to_owned(),
                     machine: None,
+                    layout: Default::default(),
                 });
             }
         }
@@ -91,6 +93,8 @@ pub(in crate::compositor) struct Project {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    #[serde(skip_serializing_if = "crate::multiplexer::LayoutDefaults::is_empty")]
+    pub layout: crate::multiplexer::LayoutDefaults,
 }
 
 /// What to open a desk for. Everything is optional: a bare request opens a
@@ -280,6 +284,7 @@ impl State {
             info.project = Some(project.name);
             info.machine = project.machine;
             info.cwd = Some(project.path.into());
+            info.layout = project.layout;
         }
         if let Some(machine) = request.machine {
             info.machine = Some(machine);

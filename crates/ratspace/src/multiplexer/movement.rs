@@ -99,6 +99,7 @@ mod tests {
             stash: Vec::new(),
             next_desk: 1,
             clock: 0,
+            layouts: Default::default(),
         }
     }
 

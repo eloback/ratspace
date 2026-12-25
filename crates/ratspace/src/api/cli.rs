@@ -53,6 +53,9 @@ pub(crate) enum Command {
         label: Option<String>,
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// Give the tab this number (as Leader+N), unless a tab has it.
+        #[arg(long)]
+        tab: Option<u32>,
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
@@ -340,12 +343,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             super::hook::run(agent, &args);
             return Ok(());
         }
-        Command::Run { argv, label, cwd } => {
+        Command::Run {
+            argv,
+            label,
+            cwd,
+            tab,
+        } => {
             let cwd = cwd
                 .unwrap_or(std::env::current_dir()?)
                 .canonicalize()
                 .context("resolve command directory")?;
-            params = json!({"argv":argv,"label":label,"cwd":cwd});
+            params = json!({"argv":argv,"label":label,"cwd":cwd,"tab":tab});
             ("pane.run".into(), None)
         }
         Command::Capture { pane } => ("pane.capture".into(), Some(pane)),

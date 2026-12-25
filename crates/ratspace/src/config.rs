@@ -54,6 +54,9 @@ pub(crate) struct Config {
     /// The web app for phones (`ratspace web`).
     #[serde(default)]
     pub(crate) web: WebConfig,
+    /// The layouts new tabs start with.
+    #[serde(default)]
+    pub(crate) layout: crate::multiplexer::LayoutDefaults,
 }
 
 /// The web app for phones.
@@ -204,6 +207,9 @@ pub(crate) struct ProjectConfig {
     /// Machine name from [[machines]]; the local machine when unset.
     #[serde(default)]
     pub(crate) machine: Option<String>,
+    /// The layouts its desks' new tabs start with.
+    #[serde(default)]
+    pub(crate) layout: crate::multiplexer::LayoutDefaults,
 }
 
 #[derive(Debug, Deserialize)]

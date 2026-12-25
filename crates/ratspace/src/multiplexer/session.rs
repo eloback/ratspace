@@ -38,6 +38,8 @@ pub(crate) struct SavedDesk {
     pub cwd: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "super::LayoutDefaults::is_empty")]
+    pub layout: super::LayoutDefaults,
     pub active_tab: usize,
     pub tabs: Vec<SavedTab>,
 }
@@ -89,6 +91,7 @@ impl SavedDesk {
             machine: self.machine.clone(),
             cwd: self.cwd.clone(),
             meta: self.meta.clone(),
+            layout: self.layout.clone(),
         }
     }
 }
@@ -141,6 +144,7 @@ fn save_desk(info: &DeskInfo, tabs: &[Tab], active_tab: usize) -> SavedDesk {
         machine: info.machine.clone(),
         cwd: info.cwd.clone(),
         meta: info.meta.clone(),
+        layout: info.layout.clone(),
         active_tab,
         tabs: tabs
             .iter()
@@ -473,6 +477,7 @@ impl Multiplexer {
             clock: stash.len() as u64 + 1,
             stash,
             next_desk,
+            layouts: super::LayoutDefaults::default(),
         })
     }
 }
@@ -545,6 +550,31 @@ mod tests {
     }
 
     #[test]
+    fn new_tabs_take_configured_layouts() {
+        let mut mux = Multiplexer::new(pane());
+        let layouts: crate::multiplexer::LayoutDefaults = toml::from_str(
+            "default = \"grid\"\ntabs = { \"2\" = \"scrolling\", \"1\" = \"split\" }",
+        )
+        .unwrap();
+        mux.set_layouts(layouts);
+        assert_eq!(mux.tabs[0].mode, LayoutMode::Bsp, "tab 1 is split");
+        mux.add_tab(pane());
+        assert_eq!(mux.tabs[1].mode, LayoutMode::Scrolling);
+        mux.add_tab(pane());
+        assert_eq!(mux.tabs[2].mode, LayoutMode::Grid, "the default");
+        let project = DeskInfo {
+            name: "p".into(),
+            layout: toml::from_str("default = \"master-stack\"").unwrap(),
+            ..DeskInfo::default()
+        };
+        mux.create_desk(project, pane());
+        assert_eq!(mux.tabs[0].mode, LayoutMode::MasterStack, "the desk's own");
+        assert!(
+            toml::from_str::<crate::multiplexer::LayoutDefaults>("default = \"spiral\"").is_err()
+        );
+    }
+
+    #[test]
     fn archived_desks_open_again_with_new_ids() {
         let mut mux = Multiplexer::new(pane());
         let work = DeskInfo {
@@ -612,6 +642,7 @@ mod tests {
             machine: None,
             cwd: None,
             meta: Default::default(),
+            layout: Default::default(),
             active_tab: 0,
             tabs: vec![SavedTab {
                 id: 1,

@@ -27,6 +27,9 @@ pub(crate) struct DeskInfo {
     /// Free-form data for plugins, kept with the desk.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, serde_json::Value>,
+    /// Layouts of its new tabs, from its project.
+    #[serde(skip_serializing_if = "super::LayoutDefaults::is_empty")]
+    pub layout: super::LayoutDefaults,
 }
 
 fn external_desk_id<S: serde::Serializer>(id: &u64, serializer: S) -> Result<S::Ok, S::Error> {
@@ -205,10 +208,12 @@ impl Multiplexer {
         info.id = self.next_desk;
         let pane_id = self.next_pane_id();
         self.panes.push(Some(pane));
+        let mut tab = Tab::new(pane_id, 1);
+        tab.mode = self.tab_mode(&info, 1);
         if self.desk_is_empty() {
             // The splash's leftover desk has nothing to keep.
             self.desk = info;
-            self.tabs = vec![Tab::new(pane_id, 1)];
+            self.tabs = vec![tab];
             self.active_tab = 0;
             self.clock += 1;
             return (self.desk.id, pane_id);
@@ -216,7 +221,7 @@ impl Multiplexer {
         self.clock += 1;
         let previous = Stashed {
             info: std::mem::replace(&mut self.desk, info),
-            tabs: std::mem::replace(&mut self.tabs, vec![Tab::new(pane_id, 1)]),
+            tabs: std::mem::replace(&mut self.tabs, vec![tab]),
             active_tab: std::mem::replace(&mut self.active_tab, 0),
             used: self.clock,
         };

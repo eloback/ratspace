@@ -157,6 +157,7 @@ impl Compositor {
     /// Runs the compositor until all shells exit or a compositor error occurs.
     pub(crate) fn run(mut self, multiplexer: Multiplexer) -> Result<()> {
         self.state.multiplexer = Some(multiplexer);
+        self.state.apply_layouts();
         self.state.resize_terminal()?;
         self.state.start_splash()?;
         self.state.request_redraw();
