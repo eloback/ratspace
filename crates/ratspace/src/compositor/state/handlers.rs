@@ -42,10 +42,10 @@ impl State {
             {
                 return Some(pane);
             }
-            if let Some(pane) = self
+            if let Some((pane, _)) = self
                 .launched
                 .get(&pid)
-                .filter(|id| mux.pane(**id).is_some())
+                .filter(|(id, _)| mux.pane(*id).is_some())
             {
                 return Some(*pane);
             }

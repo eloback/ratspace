@@ -110,6 +110,7 @@ impl Compositor {
                     }
                     state.publish_api_events();
                     state.reap_launches();
+                    state.check_web();
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
                         Duration::from_millis(10),
                     )

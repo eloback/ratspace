@@ -222,7 +222,8 @@ pub(crate) struct State {
     web: web::Web,
     /// Apps Ratspace started for a pane (waypipe for remote ones), whose
     /// windows belong to that pane.
-    launched: rustc_hash::FxHashMap<u32, PaneId>,
+    /// Apps started for a pane (`ratspace launch`), with their launch number.
+    launched: rustc_hash::FxHashMap<u32, (PaneId, u64)>,
     /// Multiplexer receiving PTY output and keyboard input.
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
@@ -343,7 +344,11 @@ impl State {
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
-        let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
+        // Apps of other machines can't cover the screen or take the keyboard.
+        let layer_shell_state = WlrLayerShellState::new_with_filter::<Self, _>(
+            &display_handle,
+            launch::local_clients_only(&display_handle),
+        );
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
         pointer_lock::init(&display_handle);
         virtual_keyboard::init(&display_handle);

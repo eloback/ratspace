@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 use smithay::reexports::wayland_server::{Client, DisplayHandle};
 
 use super::State;
@@ -18,10 +18,13 @@ use crate::multiplexer::PaneId;
 /// don't get the globals that control this session (virtual keyboards and
 /// the clipboard in the background): another machine's programs can start
 /// them.
-fn remote_apps() -> &'static Mutex<FxHashSet<u32>> {
-    static APPS: OnceLock<Mutex<FxHashSet<u32>>> = OnceLock::new();
+fn remote_apps() -> &'static Mutex<FxHashMap<u32, u64>> {
+    static APPS: OnceLock<Mutex<FxHashMap<u32, u64>>> = OnceLock::new();
     APPS.get_or_init(Mutex::default)
 }
+
+/// Numbers each launch: a PID can be reused once its app ended.
+static LAUNCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Whether `pid` or one of its parents is such an app.
 fn is_remote_app(mut pid: u32) -> bool {
@@ -30,7 +33,7 @@ fn is_remote_app(mut pid: u32) -> bool {
         return false;
     }
     for _ in 0..32 {
-        if apps.contains(&pid) {
+        if apps.contains_key(&pid) {
             return true;
         }
         let Some(parent) = std::fs::read_to_string(format!("/proc/{pid}/status"))
@@ -69,6 +72,7 @@ pub(super) fn local_clients_only(
 /// An app that ended, and why it failed if it did.
 pub(super) struct Ended {
     pid: u32,
+    launch: u64,
     owner: PaneId,
     failure: Option<String>,
 }
@@ -213,21 +217,22 @@ impl State {
             )
         })?;
         let pid = child.id();
-        self.launched.insert(pid, owner);
-        let remote = machine.is_some();
-        if remote {
+        let launch = LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.launched.insert(pid, (owner, launch));
+        if machine.is_some() {
             remote_apps()
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .insert(pid);
+                .insert(pid, launch);
         }
         let name = argv[0].clone();
-        std::thread::spawn(move || {
-            // The end of what it said, for a failure.
-            let mut said = Vec::new();
-            if let Some(stderr) = child.stderr.take() {
+        // The end of what it said, for a failure. Read apart from waiting:
+        // something it started may keep the pipe open.
+        let (said_tx, said_rx) = std::sync::mpsc::channel();
+        if let Some(mut stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                let mut said = Vec::new();
                 let mut chunk = [0u8; 4096];
-                let mut stderr = stderr;
                 while let Ok(read) = stderr.read(&mut chunk) {
                     if read == 0 {
                         break;
@@ -237,8 +242,14 @@ impl State {
                         said.drain(..said.len() - 2048);
                     }
                 }
-            }
+                let _ = said_tx.send(said);
+            });
+        }
+        std::thread::spawn(move || {
             let status = child.wait();
+            let said = said_rx
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .unwrap_or_default();
             let failure = match status {
                 Ok(status) if status.success() => None,
                 // Closed by its user, or by Ratspace.
@@ -267,6 +278,7 @@ impl State {
                 .unwrap_or_else(|p| p.into_inner())
                 .push(Ended {
                     pid,
+                    launch,
                     owner,
                     failure,
                 });
@@ -280,13 +292,23 @@ impl State {
         if ended.is_empty() {
             return;
         }
+        // Only the entries of the launch that ended: its PID may be another
+        // app's by now.
         let mut remote = remote_apps().lock().unwrap_or_else(|p| p.into_inner());
         for app in &ended {
-            remote.remove(&app.pid);
+            if remote.get(&app.pid) == Some(&app.launch) {
+                remote.remove(&app.pid);
+            }
         }
         drop(remote);
         for app in ended {
-            self.launched.remove(&app.pid);
+            if self
+                .launched
+                .get(&app.pid)
+                .is_some_and(|(_, launch)| *launch == app.launch)
+            {
+                self.launched.remove(&app.pid);
+            }
             let Some(failure) = app.failure else {
                 continue;
             };

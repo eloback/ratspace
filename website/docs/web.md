@@ -7,7 +7,8 @@ agent away from the desk. Picking **Focus** or **Show** shows that pane or
 desk on the desktop.
 
 It is off by default. It is a separate process that Ratspace starts and
-stops, and that talks to it over its API socket.
+stops (and starts again if it ends), and that talks to it over its API
+socket. Up to four pages can be open at once.
 
 ```toml
 [web]
@@ -30,20 +31,28 @@ private network such as [Tailscale](https://tailscale.com):
 
 ## Pairing
 
-Every request needs a token, which is made on first use and kept in
-`$XDG_STATE_HOME/ratspace/web-token`. Print the pairing link and open it
-once on the phone:
+Every request needs a device session. Print a pairing link and open it on
+the phone:
 
 ```sh
+ratspace web url                                     # for [web] listen
 ratspace web url --base https://desktop.example.ts.net
 ```
 
-The link sets a cookie (`HttpOnly`, `SameSite=Strict`, valid for a year)
-and goes to the app. Scripts can send `Authorization: Bearer <token>`
-instead. `ratspace web revoke` makes a new token, which unpairs every device.
+The link works once, within ten minutes. It sets a cookie for that device
+(`HttpOnly`, `SameSite=Strict`, valid for a year) and goes to the app.
+Scripts can pair with `curl` the same way and send the session as
+`Authorization: Bearer <session>`. `ratspace web revoke` unpairs every
+device at once. Sessions are kept in `$XDG_STATE_HOME/ratspace/web-sessions`.
 
-The app can only read the workspace and screens, type into panes, and focus
-panes and desks. It can't start programs or run any other API method.
+A paired device is as powerful as a shell: it can type into any terminal,
+including those on other machines. The app can't call other API methods
+(only reading the workspace and screens, typing into panes, and focusing
+panes and desks), but typing is enough to run anything. Keep it on a private
+network. It warns when `listen` is neither loopback nor a Tailscale
+address. Over plain HTTP on loopback, other web services on the same machine
+see the cookie too, so prefer `tailscale serve`, which also marks it
+`Secure`.
 
 ## Notifications
 

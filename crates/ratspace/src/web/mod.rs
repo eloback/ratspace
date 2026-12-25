@@ -2,18 +2,19 @@
 //! read a pane and type into it. It is a separate process that talks to
 //! Ratspace over its API socket. It listens on one address (loopback by
 //! default, meant to sit behind `tailscale serve` for HTTPS on a private
-//! network), and every request needs the pairing token.
+//! network), and every request needs a device session made by pairing.
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
@@ -21,9 +22,19 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 
 const PAGE: &str = include_str!("index.html");
-const MAX_CONNECTIONS: usize = 32;
-const MAX_HEADERS: usize = 16 * 1024;
+/// Connections at once, and of those, live event streams.
+const MAX_CONNECTIONS: usize = 48;
+const MAX_STREAMS: usize = 4;
+/// Connections still sending their request.
+const MAX_UNREAD: usize = 16;
+const MAX_HEADERS: u64 = 16 * 1024;
 const MAX_BODY: usize = 64 * 1024;
+/// The whole request must arrive within this.
+const REQUEST_TIME: Duration = Duration::from_secs(10);
+/// An event stream ends after this; the page connects again.
+const STREAM_LIFETIME: Duration = Duration::from_secs(15 * 60);
+/// A pairing link works once, within this.
+const PAIRING_TIME: u64 = 10 * 60;
 /// What the web app may ask Ratspace for; reading needs no list.
 const WRITE_METHODS: &[&str] = &["pane.send", "pane.focus", "desk.focus"];
 
@@ -35,14 +46,15 @@ pub(crate) enum WebCommand {
         #[arg(long, default_value = "127.0.0.1:7681")]
         listen: SocketAddr,
     },
-    /// Print the pairing link: open it once on the phone.
+    /// Print a pairing link: open it on the phone within ten minutes. It
+    /// works once.
     Url {
         /// The address the phone reaches, such as
-        /// https://desktop.tailnet.ts.net.
+        /// https://desktop.tailnet.ts.net; [web] listen by default.
         #[arg(long)]
         base: Option<String>,
     },
-    /// Make a new token, unpairing every device.
+    /// Unpair every device.
     Revoke,
 }
 
@@ -51,54 +63,64 @@ impl WebCommand {
         match self {
             Self::Serve { listen } => serve(listen),
             Self::Url { base } => {
-                let token = token()?;
-                let base = base.unwrap_or_else(|| "http://127.0.0.1:7681".into());
-                println!("{}/pair?token={token}", base.trim_end_matches('/'));
+                let base = match base {
+                    Some(base) => base,
+                    None => format!("http://{}", crate::config::Config::load()?.web.listen),
+                };
+                let code = random()?;
+                let now = now();
+                write_private(&state_file("web-pairing")?, &format!("{code} {now}\n"))?;
+                println!("{}/pair?code={code}", base.trim_end_matches('/'));
                 Ok(())
             }
             Self::Revoke => {
-                let path = token_path()?;
-                let _ = std::fs::remove_file(&path);
-                token()?;
-                println!("new token in {}; pair devices again", path.display());
+                for name in ["web-sessions", "web-pairing"] {
+                    let _ = std::fs::remove_file(state_file(name)?);
+                }
+                println!("every device is unpaired");
                 Ok(())
             }
         }
     }
 }
 
-fn token_path() -> Result<PathBuf> {
-    let state = dirs::state_dir().context("find the state directory")?;
-    Ok(state.join("ratspace").join("web-token"))
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
-/// The pairing token, made on first use.
-fn token() -> Result<String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let path = token_path()?;
-    if let Ok(token) = std::fs::read_to_string(&path) {
-        let token = token.trim().to_owned();
-        if token.len() >= 32 {
-            return Ok(token);
-        }
-    }
+fn state_file(name: &str) -> Result<PathBuf> {
+    Ok(dirs::state_dir()
+        .context("find the state directory")?
+        .join("ratspace")
+        .join(name))
+}
+
+fn random() -> Result<String> {
     let mut bytes = [0u8; 32];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut random| random.read_exact(&mut bytes))
         .context("read random bytes")?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Writes a file only this user reads, replacing it whole.
+fn write_private(path: &std::path::Path, text: &str) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let directory = path.parent().context("no directory")?;
+    std::fs::create_dir_all(directory)?;
+    let temporary = directory.join(format!(".web.{}", std::process::id()));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(&path)
-        .with_context(|| format!("write {}", path.display()))?;
-    file.write_all(token.as_bytes())?;
-    Ok(token)
+        .open(&temporary)
+        .with_context(|| format!("write {}", temporary.display()))?;
+    file.write_all(text.as_bytes())?;
+    std::fs::rename(&temporary, path)?;
+    Ok(())
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -109,24 +131,111 @@ fn same(a: &str, b: &str) -> bool {
             == 0
 }
 
+/// Device sessions, read on every request so revoking takes effect at once.
+fn has_session(given: &str) -> bool {
+    let Ok(sessions) =
+        state_file("web-sessions").and_then(|path| Ok(std::fs::read_to_string(path)?))
+    else {
+        return false;
+    };
+    given.len() >= 32
+        && sessions
+            .lines()
+            .fold(false, |found, line| found | same(line.trim(), given))
+}
+
+/// Uses up a pairing code, making a device session.
+fn pair(code: &str) -> Option<String> {
+    static PAIRING: Mutex<()> = Mutex::new(());
+    let _guard = PAIRING.lock().unwrap_or_else(|p| p.into_inner());
+    let path = state_file("web-pairing").ok()?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let (expected, made) = text.trim().split_once(' ')?;
+    let made: u64 = made.parse().ok()?;
+    if !same(expected, code) {
+        return None;
+    }
+    std::fs::remove_file(&path).ok()?;
+    if now().saturating_sub(made) > PAIRING_TIME {
+        return None;
+    }
+    let session = random().ok()?;
+    let sessions = state_file("web-sessions").ok()?;
+    let mut text = std::fs::read_to_string(&sessions).unwrap_or_default();
+    text.push_str(&session);
+    text.push('\n');
+    write_private(&sessions, &text).ok()?;
+    Some(session)
+}
+
+/// Loopback, or a Tailscale address.
+fn private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            ip.is_loopback() || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64)
+        }
+        IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
+}
+
+struct Limits {
+    open: AtomicUsize,
+    unread: AtomicUsize,
+    streams: AtomicUsize,
+}
+
+/// Holds one of a limited number of places; frees it when dropped.
+struct Place<'a>(&'a AtomicUsize);
+
+impl<'a> Place<'a> {
+    fn take(count: &'a AtomicUsize, max: usize) -> Option<Self> {
+        if count.fetch_add(1, Ordering::AcqRel) >= max {
+            count.fetch_sub(1, Ordering::AcqRel);
+            return None;
+        }
+        Some(Self(count))
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn serve(listen: SocketAddr) -> Result<()> {
     if listen.ip().is_unspecified() {
         bail!("listen on one address, not {listen}: the web app controls your terminals");
     }
-    let token = Arc::new(token()?);
+    if !private(listen.ip()) {
+        eprintln!(
+            "ratspace web: {listen} is neither loopback nor a Tailscale address; anyone who can reach it can try to pair"
+        );
+    }
     let listener = TcpListener::bind(listen).with_context(|| format!("listen on {listen}"))?;
     eprintln!("ratspace web: listening on http://{listen}");
-    let open = Arc::new(AtomicUsize::new(0));
+    let limits: &'static Limits = Box::leak(Box::new(Limits {
+        open: AtomicUsize::new(0),
+        unread: AtomicUsize::new(0),
+        streams: AtomicUsize::new(0),
+    }));
+    let hub: &'static Hub = Box::leak(Box::default());
     for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            open.fetch_sub(1, Ordering::AcqRel);
+        let Ok(mut stream) = stream else { continue };
+        let Some(place) = Place::take(&limits.open, MAX_CONNECTIONS) else {
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+            let _ = respond(
+                &mut stream,
+                "503 Service Unavailable",
+                "text/plain",
+                "",
+                b"busy",
+            );
             continue;
-        }
-        let (token, open) = (token.clone(), open.clone());
+        };
         thread::spawn(move || {
-            let _ = handle(stream, &token);
-            open.fetch_sub(1, Ordering::AcqRel);
+            let _place = place;
+            let _ = handle(stream, limits, hub);
         });
     }
     Ok(())
@@ -163,16 +272,26 @@ impl Request {
     }
 }
 
+/// Reads one request, all of it within `REQUEST_TIME`.
 fn read_request(stream: &TcpStream) -> Result<Request> {
+    let deadline = Instant::now() + REQUEST_TIME;
+    let left = || {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            bail!("the request took too long");
+        }
+        Ok(left)
+    };
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut head = Vec::new();
     loop {
-        let before = head.len();
-        reader.read_until(b'\n', &mut head)?;
-        if head.len() == before {
+        stream.set_read_timeout(Some(left()?))?;
+        let room = (MAX_HEADERS + 1).saturating_sub(head.len() as u64);
+        let read = (&mut reader).take(room).read_until(b'\n', &mut head)?;
+        if read == 0 {
             bail!("connection closed");
         }
-        if head.len() > MAX_HEADERS {
+        if head.len() as u64 > MAX_HEADERS {
             bail!("headers too large");
         }
         if head.ends_with(b"\r\n\r\n") || head.ends_with(b"\n\n") {
@@ -198,15 +317,25 @@ fn read_request(stream: &TcpStream) -> Result<Request> {
         headers,
         body: Vec::new(),
     };
-    let length: usize = request
-        .header("content-length")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
+    if request.header("transfer-encoding").is_some() {
+        bail!("chunked requests aren't supported");
+    }
+    let length: usize = match request.header("content-length") {
+        Some(length) => length.parse().context("bad content length")?,
+        None => 0,
+    };
     if length > MAX_BODY {
         bail!("body too large");
     }
     request.body.resize(length, 0);
-    reader.read_exact(&mut request.body)?;
+    let mut read = 0;
+    while read < length {
+        stream.set_read_timeout(Some(left()?))?;
+        match reader.read(&mut request.body[read..])? {
+            0 => bail!("connection closed"),
+            n => read += n,
+        }
+    }
     Ok(request)
 }
 
@@ -261,13 +390,35 @@ fn call(method: &str, params: &Value) -> Result<Value> {
     Ok(value)
 }
 
-fn handle(mut stream: TcpStream, token: &str) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+fn handle(mut stream: TcpStream, limits: &Limits, hub: &'static Hub) -> Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let request = read_request(&stream)?;
+    let request = {
+        let Some(_unread) = Place::take(&limits.unread, MAX_UNREAD) else {
+            return respond(
+                &mut stream,
+                "503 Service Unavailable",
+                "text/plain",
+                "",
+                b"busy",
+            );
+        };
+        match read_request(&stream) {
+            Ok(request) => request,
+            Err(error) => {
+                let _ = respond(
+                    &mut stream,
+                    "400 Bad Request",
+                    "text/plain",
+                    "",
+                    error.to_string().as_bytes(),
+                );
+                return Err(error);
+            }
+        }
+    };
     if request.method == "GET" && request.path == "/pair" {
-        return match request.param("token") {
-            Some(given) if same(given, token) => {
+        return match request.param("code").and_then(pair) {
+            Some(session) => {
                 // Secure when the phone came through HTTPS (tailscale serve).
                 let secure = if request.header("x-forwarded-proto") == Some("https") {
                     "; Secure"
@@ -275,7 +426,7 @@ fn handle(mut stream: TcpStream, token: &str) -> Result<()> {
                     ""
                 };
                 let cookie = format!(
-                    "Set-Cookie: ratspace={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}\r\nLocation: /\r\n"
+                    "Set-Cookie: ratspace={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}\r\nLocation: /\r\n"
                 );
                 respond(
                     &mut stream,
@@ -285,23 +436,23 @@ fn handle(mut stream: TcpStream, token: &str) -> Result<()> {
                     b"paired",
                 )
             }
-            _ => respond(
+            None => respond(
                 &mut stream,
                 "403 Forbidden",
                 "text/plain",
                 "",
-                b"wrong token",
+                b"This pairing link was used or has expired. Run 'ratspace web url' for a new one.",
             ),
         };
     }
     let bearer = request
         .header("authorization")
         .and_then(|value| value.strip_prefix("Bearer "));
-    let authorized = request
+    if !request
         .cookie("ratspace")
         .or(bearer)
-        .is_some_and(|given| same(given, token));
-    if !authorized {
+        .is_some_and(has_session)
+    {
         let page =
             b"Not paired. Run 'ratspace web url' on the desktop and open the link it prints.";
         return respond(
@@ -352,47 +503,142 @@ fn handle(mut stream: TcpStream, token: &str) -> Result<()> {
             }
             json_response(&mut stream, call(method, &body["params"]))
         }
-        ("GET", "/api/events") => events(stream),
+        ("GET", "/api/events") => {
+            let Some(_stream_place) = Place::take(&limits.streams, MAX_STREAMS) else {
+                return respond(
+                    &mut stream,
+                    "503 Service Unavailable",
+                    "text/plain",
+                    "",
+                    b"too many pages open",
+                );
+            };
+            events(stream, hub)
+        }
         _ => respond(&mut stream, "404 Not Found", "text/plain", "", b"not found"),
     }
 }
 
+/// One subscription to Ratspace's events, shared by every open page.
+#[derive(Default)]
+struct Hub {
+    /// The pages, and whether the upstream reader runs.
+    clients: Mutex<(Vec<SyncSender<Arc<str>>>, bool)>,
+    /// The last workspace, for a page that just connected.
+    latest: Mutex<Option<Arc<str>>>,
+}
+
+impl Hub {
+    fn join(&'static self) -> Result<(Receiver<Arc<str>>, Arc<str>)> {
+        let (tx, rx) = mpsc::sync_channel(64);
+        let mut clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
+        if !clients.1 {
+            let (first, reader) =
+                ratspace_component::workspace::request(api()?, "events.subscribe", &json!({}))?;
+            let data: Arc<str> = json!({"workspace": first["workspace"]}).to_string().into();
+            *self.latest.lock().unwrap_or_else(|p| p.into_inner()) = Some(data);
+            clients.1 = true;
+            thread::spawn(move || self.relay(reader));
+        }
+        clients.0.push(tx);
+        let latest = self
+            .latest
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .unwrap_or_else(|| "{}".into());
+        Ok((rx, latest))
+    }
+
+    /// Passes Ratspace's events on to the pages, until none is left.
+    fn relay(&self, mut reader: BufReader<UnixStream>) {
+        let _ = reader
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_secs(30)));
+        let mut line = Vec::new();
+        loop {
+            let data: Option<Arc<str>> = match reader.read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) if line.ends_with(b"\n") => {
+                    let event: Value = serde_json::from_slice(&line).unwrap_or_default();
+                    line.clear();
+                    let params = &event["params"];
+                    let data: Arc<str> = params.to_string().into();
+                    if !params["workspace"].is_null() {
+                        *self.latest.lock().unwrap_or_else(|p| p.into_inner()) = Some(data.clone());
+                    }
+                    Some(data)
+                }
+                // Part of a line: the rest comes with the next read.
+                Ok(_) => None,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    None
+                }
+                Err(_) => break,
+            };
+            let mut clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(data) = data {
+                clients
+                    .0
+                    .retain(|client| client.try_send(data.clone()).is_ok());
+            } else {
+                clients.0.retain(|client| {
+                    !matches!(
+                        client.try_send("".into()),
+                        Err(mpsc::TrySendError::Disconnected(_))
+                    )
+                });
+            }
+            if clients.0.is_empty() {
+                clients.1 = false;
+                return;
+            }
+        }
+        // Ratspace went away: the pages connect again.
+        let mut clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
+        clients.0.clear();
+        clients.1 = false;
+    }
+}
+
 /// Workspace changes as server-sent events, until either side goes away.
-fn events(mut stream: TcpStream) -> Result<()> {
-    let (first, mut reader) =
-        ratspace_component::workspace::request(api()?, "events.subscribe", &json!({}))?;
-    reader
-        .get_ref()
-        .set_read_timeout(Some(Duration::from_secs(30)))?;
+fn events(mut stream: TcpStream, hub: &'static Hub) -> Result<()> {
+    let (events, latest) = match hub.join() {
+        Ok(joined) => joined,
+        Err(error) => {
+            return respond(
+                &mut stream,
+                "503 Service Unavailable",
+                "text/plain",
+                "",
+                format!("{error:#}").as_bytes(),
+            );
+        }
+    };
+    let _ = rustix::net::sockopt::set_socket_keepalive(&stream, true);
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
     write!(
         stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\ndata: {}\n\n",
-        json!({"workspace": first["workspace"]})
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nretry: 3000\n\ndata: {latest}\n\n"
     )?;
     stream.flush()?;
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {
-                let event: Value = serde_json::from_str(&line).unwrap_or_default();
-                write!(stream, "data: {}\n\n", event["params"])?;
-            }
+    let end = Instant::now() + STREAM_LIFETIME;
+    while Instant::now() < end {
+        match events.recv_timeout(Duration::from_secs(25)) {
+            Ok(data) if data.is_empty() => continue,
+            Ok(data) => write!(stream, "data: {data}\n\n")?,
             // Quiet: keep the connection alive through proxies.
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                write!(stream, ": ping\n\n")?;
-            }
-            Err(error) => return Err(error.into()),
+            Err(RecvTimeoutError::Timeout) => write!(stream, ": ping\n\n")?,
+            Err(RecvTimeoutError::Disconnected) => break,
         }
         stream.flush()?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -407,22 +653,48 @@ mod tests {
     }
 
     #[test]
-    fn requests_parse() {
+    fn private_addresses() {
+        assert!(private("127.0.0.1".parse().unwrap()));
+        assert!(private("100.64.0.10".parse().unwrap()));
+        assert!(private("100.127.255.1".parse().unwrap()));
+        assert!(!private("100.128.0.1".parse().unwrap()));
+        assert!(!private("192.168.1.5".parse().unwrap()));
+        assert!(private("fd7a:115c:a1e0::1".parse().unwrap()));
+        assert!(!private("fd00::1".parse().unwrap()));
+    }
+
+    fn parse(bytes: &'static [u8]) -> Result<Request> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let client = thread::spawn(move || {
             let mut stream = TcpStream::connect(address).unwrap();
-            stream
-                .write_all(b"POST /api/call?x=1&token=t HTTP/1.1\r\nHost: a\r\nCookie: a=b; ratspace=tok\r\nContent-Length: 2\r\n\r\n{}")
-                .unwrap();
+            let _ = stream.write_all(bytes);
+            let _ = stream.shutdown(std::net::Shutdown::Write);
         });
         let (stream, _) = listener.accept().unwrap();
-        let request = read_request(&stream).unwrap();
+        let request = read_request(&stream);
         client.join().unwrap();
+        request
+    }
+
+    #[test]
+    fn requests_parse() {
+        let request = parse(
+            b"POST /api/call?x=1&code=t HTTP/1.1\r\nHost: a\r\nCookie: a=b; ratspace=tok\r\nContent-Length: 2\r\n\r\n{}",
+        )
+        .unwrap();
         assert_eq!(request.method, "POST");
         assert_eq!(request.path, "/api/call");
-        assert_eq!(request.param("token"), Some("t"));
+        assert_eq!(request.param("code"), Some("t"));
         assert_eq!(request.cookie("ratspace"), Some("tok"));
         assert_eq!(request.body, b"{}");
+    }
+
+    #[test]
+    fn oversized_or_chunked_requests_fail() {
+        static LONG: [u8; 20000] = [b'a'; 20000];
+        assert!(parse(&LONG).is_err());
+        assert!(parse(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n").is_err());
+        assert!(parse(b"POST / HTTP/1.1\r\nContent-Length: 999999\r\n\r\n").is_err());
     }
 }

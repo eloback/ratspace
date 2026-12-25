@@ -1,6 +1,10 @@
 //! The web app's server: a `ratspace web serve` child process while
 //! `[web]` is enabled, talking to this compositor over its API socket.
-use std::process::{Child, Command, Stdio};
+use std::{
+    os::unix::process::CommandExt,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
 
 use super::State;
 use crate::config::WebConfig;
@@ -9,6 +13,10 @@ use crate::config::WebConfig;
 pub(super) struct Web {
     pub(super) config: WebConfig,
     server: Option<(WebConfig, Child)>,
+    /// When it was last started or checked: a server that keeps failing
+    /// (its address taken, say) is started again only now and then.
+    started: Option<Instant>,
+    checked: Option<Instant>,
 }
 
 impl Drop for Web {
@@ -22,6 +30,8 @@ impl Web {
         Self {
             config: config.clone(),
             server: None,
+            started: None,
+            checked: None,
         }
     }
 
@@ -34,6 +44,27 @@ impl Web {
 }
 
 impl State {
+    /// Restarts the web app's server if it ended, now and then.
+    pub(in crate::compositor) fn check_web(&mut self) {
+        if !self.web.config.enabled
+            || self
+                .web
+                .checked
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+        {
+            return;
+        }
+        self.web.checked = Some(Instant::now());
+        if self
+            .web
+            .started
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
+        {
+            return;
+        }
+        self.update_web();
+    }
+
     /// Starts, restarts or stops the web app's server for the config.
     pub(super) fn update_web(&mut self) {
         let web = &mut self.web;
@@ -50,12 +81,28 @@ impl State {
         let Ok(exe) = std::env::current_exe() else {
             return;
         };
-        let child = Command::new(exe)
+        web.started = Some(Instant::now());
+        let parent = rustix::process::getpid();
+        let mut command = Command::new(exe);
+        command
             .args(["web", "serve", "--listen", &web.config.listen.to_string()])
             .envs(&self.environment)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .spawn();
+            .stdout(Stdio::null());
+        // It ends with Ratspace, however Ratspace ends.
+        // SAFETY: only async-signal-safe calls between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                rustix::process::set_parent_process_death_signal(Some(
+                    rustix::process::Signal::TERM,
+                ))?;
+                if rustix::process::getppid() != Some(parent) {
+                    return Err(std::io::Error::other("Ratspace ended"));
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn();
         match child {
             Ok(child) => web.server = Some((web.config.clone(), child)),
             Err(error) => eprintln!("ratspace: start the web app: {error}"),

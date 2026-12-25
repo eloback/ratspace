@@ -182,7 +182,11 @@ function connect() {
     const data = JSON.parse(message.data);
     if (data.workspace) { workspace = data.workspace; announce(workspace); render(); }
   };
-  events.onerror = () => { $("conn").textContent = "reconnecting…"; };
+  events.onerror = () => {
+    $("conn").textContent = "reconnecting…";
+    // Closed for good (such as a busy server): try again later.
+    if (events.readyState === EventSource.CLOSED) setTimeout(connect, 5000);
+  };
 }
 connect();
 </script>
