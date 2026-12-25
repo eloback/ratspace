@@ -16,7 +16,7 @@ use smithay::{
     input::{Seat, SeatState},
     output::Output,
     reexports::{
-        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
+        calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, generic::Generic},
         wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Size},
@@ -182,6 +182,10 @@ pub(crate) struct State {
     notice: Option<(Instant, &'static str)>,
     bar_position: BarPosition,
     status_provider: Option<status::Provider>,
+    /// Bumped by a config reload so the replaced status provider's events are ignored.
+    status_generation: u64,
+    /// Event loop handle for work started after construction (config reload).
+    reload_handle: LoopHandle<'static, State>,
     status_blocks: Vec<status::Block>,
     status_ready_at: Option<Instant>,
     /// Pane styling shared by terminal rendering and geometry calculations.
@@ -300,61 +304,7 @@ impl State {
             "component shortcuts belong in multiplexer or space bindings"
         );
         let pane_style = PaneStyle::new(&config.compositor.style)?;
-        let status_provider = match status::Provider::spawn(&config.bar.command) {
-            Ok(Some((provider, channel))) => {
-                event_loop
-                    .handle()
-                    .insert_source(channel, |event, _, state| match event {
-                        smithay::reexports::calloop::channel::Event::Msg(
-                            status::Event::Header(clicks),
-                        ) => {
-                            if let Some(provider) = &mut state.status_provider {
-                                provider.enable_clicks(clicks);
-                            }
-                        }
-                        smithay::reexports::calloop::channel::Event::Msg(
-                            status::Event::Blocks(blocks),
-                        ) => {
-                            if state.status_blocks != blocks {
-                                if blocks.is_empty() {
-                                    state.status_ready_at = None;
-                                } else if state.status_blocks.is_empty() {
-                                    state.status_ready_at = Some(Instant::now());
-                                }
-                                state.status_blocks = blocks;
-                                if state.bar_status_requested() {
-                                    if let Err(error) = state.redraw_terminal() {
-                                        state.stop_with_error(error);
-                                    }
-                                    state.request_redraw();
-                                }
-                            }
-                        }
-                        smithay::reexports::calloop::channel::Event::Msg(status::Event::End(
-                            error,
-                        )) => {
-                            eprintln!("ratspace: {error}");
-                            state.status_provider = None;
-                            state.status_blocks.clear();
-                            state.status_ready_at = None;
-                            if state.bar_status_requested() {
-                                if let Err(error) = state.redraw_terminal() {
-                                    state.stop_with_error(error);
-                                }
-                                state.request_redraw();
-                            }
-                        }
-                        smithay::reexports::calloop::channel::Event::Closed => {}
-                    })
-                    .map_err(|error| anyhow!("watch status command: {error:?}"))?;
-                Some(provider)
-            }
-            Ok(None) => None,
-            Err(error) => {
-                eprintln!("ratspace: {error:#}");
-                None
-            }
-        };
+        let status_provider = start_status_provider(&event_loop.handle(), &config.bar.command, 0)?;
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
@@ -477,6 +427,8 @@ impl State {
             notice: None,
             bar_position: config.bar.position,
             status_provider,
+            status_generation: 0,
+            reload_handle: event_loop.handle(),
             status_blocks: Vec::new(),
             status_ready_at: None,
             pane_style,
@@ -867,5 +819,121 @@ impl State {
     /// Stops the compositor event loop when the host output closes.
     pub(crate) fn stop(&self) {
         self.loop_signal.stop();
+    }
+}
+
+/// Spawns the bar's status command and routes its output into the state.
+fn start_status_provider(
+    handle: &LoopHandle<'static, State>,
+    command: &[String],
+    generation: u64,
+) -> Result<Option<status::Provider>> {
+    Ok(match status::Provider::spawn(command) {
+        Ok(Some((provider, channel))) => {
+            handle
+                .insert_source(channel, move |event, _, state| {
+                    // A reload replaces the provider; drop the old one's late events.
+                    if state.status_generation != generation {
+                        return;
+                    }
+                    match event {
+                        smithay::reexports::calloop::channel::Event::Msg(
+                            status::Event::Header(clicks),
+                        ) => {
+                            if let Some(provider) = &mut state.status_provider {
+                                provider.enable_clicks(clicks);
+                            }
+                        }
+                        smithay::reexports::calloop::channel::Event::Msg(
+                            status::Event::Blocks(blocks),
+                        ) => {
+                            if state.status_blocks != blocks {
+                                if blocks.is_empty() {
+                                    state.status_ready_at = None;
+                                } else if state.status_blocks.is_empty() {
+                                    state.status_ready_at = Some(Instant::now());
+                                }
+                                state.status_blocks = blocks;
+                                if state.bar_status_requested() {
+                                    if let Err(error) = state.redraw_terminal() {
+                                        state.stop_with_error(error);
+                                    }
+                                    state.request_redraw();
+                                }
+                            }
+                        }
+                        smithay::reexports::calloop::channel::Event::Msg(status::Event::End(
+                            error,
+                        )) => {
+                            eprintln!("ratspace: {error}");
+                            state.status_provider = None;
+                            state.status_blocks.clear();
+                            state.status_ready_at = None;
+                            if state.bar_status_requested() {
+                                if let Err(error) = state.redraw_terminal() {
+                                    state.stop_with_error(error);
+                                }
+                                state.request_redraw();
+                            }
+                        }
+                        smithay::reexports::calloop::channel::Event::Closed => {}
+                    }
+                })
+                .map_err(|error| anyhow!("watch status command: {error:?}"))?;
+            Some(provider)
+        }
+        Ok(None) => None,
+        Err(error) => {
+            eprintln!("ratspace: {error:#}");
+            None
+        }
+    })
+}
+
+impl State {
+    /// Reads the config again and applies what can change at runtime: key
+    /// bindings and the bar's status command. Fonts, theme, pointer and
+    /// compositor settings still need a restart.
+    pub(super) fn reload_config(&mut self) -> Result<()> {
+        let config = crate::config::Config::load().context("load config")?;
+        let bindings = &config.bindings;
+        let terminal_bindings = compositor_input::terminal_bindings(bindings.terminal.as_ref())
+            .context("load terminal key bindings")?;
+        let multiplexer_bindings = compositor_input::ModeBindings::resolve(&bindings.multiplexer)
+            .context("load multiplexer key bindings")?;
+        let space_bindings = compositor_input::ModeBindings::resolve(&bindings.space)
+            .context("load space key bindings")?;
+        let resize_bindings = compositor_input::ModeBindings::resolve(&bindings.resize)
+            .context("load resize key bindings")?;
+        let move_bindings = compositor_input::ModeBindings::resolve(&bindings.movement)
+            .context("load move key bindings")?;
+        anyhow::ensure!(
+            !resize_bindings
+                .keys
+                .iter()
+                .chain(&move_bindings.keys)
+                .any(|b| b.component.is_some()),
+            "component shortcuts belong in multiplexer or space bindings"
+        );
+        self.terminal_bindings = terminal_bindings;
+        self.multiplexer_bindings = multiplexer_bindings;
+        self.space_bindings = space_bindings;
+        self.resize_bindings = resize_bindings;
+        self.move_bindings = move_bindings;
+
+        self.status_generation = self.status_generation.wrapping_add(1);
+        // Dropping the old provider kills its command.
+        self.status_provider = None;
+        self.status_blocks.clear();
+        self.status_ready_at = None;
+        self.status_provider = start_status_provider(
+            &self.reload_handle,
+            &config.bar.command,
+            self.status_generation,
+        )?;
+        self.notice = Some((Instant::now(), "Config reloaded"));
+        self.redraw_terminal()?;
+        self.request_redraw();
+        Ok(())
     }
 }

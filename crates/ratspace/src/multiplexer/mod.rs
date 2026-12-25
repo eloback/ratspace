@@ -96,6 +96,8 @@ pub(crate) enum MultiplexerAction {
     ToggleFloatingPane,
     /// Bring the active pane's back-most application window to the front.
     CycleWindows,
+    /// Re-read the config: key bindings and the bar command.
+    ReloadConfig,
 }
 
 impl MultiplexerAction {

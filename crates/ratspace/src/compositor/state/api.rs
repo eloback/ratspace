@@ -152,9 +152,14 @@ impl State {
         }
         match request.method.as_str() {
             "ping" => Ok(json!({"version": 1})),
+            "config.reload" => {
+                self.reload_config()?;
+                Ok(json!({"reloaded": true}))
+            }
             "api.list" => Ok(json!([
                 {"method":"ping", "description":"Check the API version"},
                 {"method":"api.list", "description":"List API methods"},
+                {"method":"config.reload", "description":"Reload key bindings and the bar"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},

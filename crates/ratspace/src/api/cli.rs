@@ -133,6 +133,8 @@ pub(crate) enum Command {
     Events,
     /// Check that Ratspace is responding.
     Ping,
+    /// Reload key bindings and the bar command from the config.
+    Reload,
 }
 
 #[derive(Subcommand)]
@@ -303,6 +305,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             command: ApiCommand::List,
         } => ("api.list".into(), None),
         Command::Ping => ("ping".into(), None),
+        Command::Reload => ("config.reload".into(), None),
         Command::Events => ("events.subscribe".into(), None),
     };
     let stream = match socket.or(inherited_socket) {

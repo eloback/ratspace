@@ -555,6 +555,15 @@ impl State {
                 }
             }
             Some(MultiplexerAction::CycleWindows) => self.cycle_pane_windows(),
+            Some(MultiplexerAction::ReloadConfig) => {
+                if let Err(error) = self.reload_config() {
+                    // A bad config keeps the old one running.
+                    eprintln!("ratspace: reload config: {error:#}");
+                    self.notice = Some((std::time::Instant::now(), "Config reload failed"));
+                    let _ = self.redraw_terminal();
+                    self.request_redraw();
+                }
+            }
             Some(MultiplexerAction::NewPane) => {
                 if let Err(error) = self.split_active_pane(None) {
                     self.stop_with_error(error.context("split terminal pane"));
