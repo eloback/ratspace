@@ -124,6 +124,16 @@ pub(in crate::compositor) fn expand_home(path: &str) -> Option<PathBuf> {
     Path::new(path).is_absolute().then(|| PathBuf::from(path))
 }
 
+/// Whether a directory can be given to another machine's login shell:
+/// absolute or "~/…", without the quote and backslash that shells such as
+/// fish read differently inside single quotes.
+pub(in crate::compositor) fn remote_path_ok(path: &str) -> bool {
+    (path == "~" || path.starts_with("~/") || path.starts_with('/'))
+        && !path.contains(['\\', '\''])
+        && !path.contains(char::is_control)
+        && path.len() <= 4096
+}
+
 /// Single-quotes a word for a POSIX shell.
 fn shell_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
@@ -202,18 +212,26 @@ impl State {
             if desk.home {
                 return Err(RpcError::invalid("the home desk has no directory"));
             }
-            let valid = if desk.is_remote() {
-                cwd == "~" || cwd.starts_with("~/") || Path::new(cwd).is_absolute()
-            } else {
-                expand_home(cwd).is_some_and(|dir| dir.is_dir())
-            };
-            if !valid || cwd.contains(char::is_control) || cwd.len() > 4096 {
+            if desk.is_remote() {
+                if !remote_path_ok(cwd) {
+                    return Err(RpcError::invalid(
+                        "cwd on another machine is absolute or ~/…, without ' or \\",
+                    ));
+                }
+            } else if !expand_home(cwd).is_some_and(|dir| dir.is_dir())
+                || cwd.contains(char::is_control)
+            {
                 return Err(RpcError::invalid(
                     "cwd must be an existing absolute directory",
                 ));
             }
         }
         if let Some(name) = &name {
+            if desk.home {
+                return Err(RpcError::invalid(
+                    "the home desk is named by [desks] home_name",
+                ));
+            }
             if name.is_empty() || name.len() > 64 || name.contains(char::is_control) {
                 return Err(RpcError::invalid(
                     "desk names are 1 to 64 characters, single line",
@@ -235,6 +253,10 @@ impl State {
             .desk_mut(id)
             .ok_or_else(|| RpcError::not_found("desk"))?;
         if let Some(cwd) = cwd {
+            // Another directory: no longer the project's desk.
+            if desk.cwd.as_deref() != Some(Path::new(&cwd)) {
+                desk.project = None;
+            }
             desk.cwd = Some(cwd.into());
         }
         if let Some(name) = name {
@@ -273,8 +295,14 @@ impl State {
             let machine = self.desks.machine(name)?;
             let cwd = inherited
                 .as_deref()
-                .or(desk.cwd.as_deref())
-                .and_then(Path::to_str);
+                .and_then(Path::to_str)
+                .filter(|dir| remote_path_ok(dir))
+                .or_else(|| {
+                    desk.cwd
+                        .as_deref()
+                        .and_then(Path::to_str)
+                        .filter(|dir| remote_path_ok(dir))
+                });
             return Some(CommandSpec {
                 argv: ssh_shell(machine, cwd),
                 cwd: home,
@@ -385,6 +413,14 @@ impl State {
         {
             return Err(RpcError::not_found("machine"));
         }
+        if info.is_remote()
+            && let Some(cwd) = info.cwd.as_deref().and_then(Path::to_str)
+            && !remote_path_ok(cwd)
+        {
+            return Err(RpcError::invalid(
+                "cwd on another machine is absolute or ~/…, without ' or \\",
+            ));
+        }
         if !info.is_remote()
             && let Some(cwd) = &info.cwd
             && !cwd
@@ -400,6 +436,7 @@ impl State {
         let named = request.name.is_some();
         let base = request
             .name
+            .or_else(|| info.home.then(|| info.name.clone()))
             .or_else(|| info.project.clone())
             .or_else(|| info.machine.clone())
             .or_else(|| {
@@ -521,7 +558,8 @@ fn within(dir: &Path, cwd: &Path, remote: bool) -> bool {
         }
     } else {
         match expand_home(text) {
-            Some(cwd) => cwd,
+            // The pane's directory comes resolved, from /proc.
+            Some(cwd) => std::fs::canonicalize(&cwd).unwrap_or(cwd),
             None => return false,
         }
     };
@@ -559,6 +597,7 @@ mod tests {
     #[test]
     fn a_desk_directory_wins_over_one_the_pane_left_it_for() {
         let home = dirs::home_dir().unwrap();
+        let home = std::fs::canonicalize(&home).unwrap_or(home);
         let project = home.join("src/app");
         assert!(within(&project.join("lib"), Path::new("~/src/app"), false));
         assert!(within(&project, Path::new("~/src/app"), false));
@@ -578,6 +617,17 @@ mod tests {
             true
         ));
         assert!(within(Path::new("/srv"), Path::new("~"), true));
+    }
+
+    #[test]
+    fn remote_directories_avoid_what_login_shells_disagree_on() {
+        assert!(remote_path_ok("~"));
+        assert!(remote_path_ok("~/src/my app"));
+        assert!(remote_path_ok("/srv/x"));
+        assert!(!remote_path_ok("src/x"));
+        assert!(!remote_path_ok("/tmp/a\\'; echo hi; #"));
+        assert!(!remote_path_ok("/tmp/it's"));
+        assert!(!remote_path_ok("/tmp/a\nb"));
     }
 
     #[test]

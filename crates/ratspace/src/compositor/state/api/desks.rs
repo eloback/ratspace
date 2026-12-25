@@ -56,9 +56,13 @@ impl State {
                 {
                     return Err(RpcError::invalid("another desk has that name"));
                 }
-                mux.desk_mut(id)
-                    .ok_or_else(|| RpcError::not_found("desk"))?
-                    .name = name;
+                let desk = mux.desk_mut(id).ok_or_else(|| RpcError::not_found("desk"))?;
+                if desk.home {
+                    return Err(RpcError::invalid(
+                        "the home desk is named by [desks] home_name",
+                    ));
+                }
+                desk.name = name;
                 self.redraw_terminal()?;
                 self.request_redraw();
                 Ok(json!({"renamed": true}))

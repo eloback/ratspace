@@ -182,7 +182,15 @@ impl State {
                         desk.and_then(|d| d.cwd.as_ref())
                             .map(|d| d.to_string_lossy().into_owned())
                     })
+                    .filter(|cwd| super::desks::remote_path_ok(cwd))
                     .unwrap_or_else(|| "~".into());
+                // The command goes through the login shell there, which
+                // may read quotes and backslashes differently (fish).
+                if argv.iter().any(|word| word.contains(['\'', '\\'])) {
+                    bail!(
+                        "on another machine, launched commands can't contain ' or \\ (its login shell may not be POSIX)"
+                    );
+                }
                 let mut command = Command::new("waypipe");
                 command
                     .arg("ssh")

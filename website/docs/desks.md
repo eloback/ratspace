@@ -34,7 +34,8 @@ machine.
 
 When you know what you'll work on, <kbd>Leader</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>
 (the `desk-directory` component) lists the directories on the desk's
-machine, four levels under its home, Git checkouts first (marked ●). Type to
+machine, five levels under its home, Git checkouts first (marked ●); it needs
+GNU find there. Type to
 filter, or type a path (`/srv/x`, `~/new`) the list misses. Then edit the
 desk's name, by default the directory's last part, and press Enter. From then
 on, new tabs and splits in the desk start in that directory. The terminals
@@ -45,8 +46,12 @@ that's inside the desk's directory. A pane that went elsewhere (or the first
 terminal, still at home) gives the desk's directory.
 
 The home desk is the one for what every desk shares, such as a browser or
-games: it stays on this machine and has no directory. Name it with
-`[desks] home_name` ("home" by default).
+games: it stays on this machine and has no directory. Its name comes from
+`[desks] home_name` ("home" by default), so it can't be renamed.
+
+Directories on another machine can't contain `'` or `\`: they go through
+that machine's login shell, and shells such as fish read those differently
+inside quotes. Commands `ratspace launch` starts there have the same limit.
 
 ```sh
 ratspace desk set --cwd '~/src/website' --name website   # the active desk; quoted, so ~ is the desk machine's home
@@ -60,7 +65,8 @@ projects. Picking a project opens a new desk for it, even if one is open.
 
 ```toml
 [desks]
-inherit_cwd = true          # new tabs and splits start where the active pane is
+inherit_cwd = true          # new tabs and splits start where the active pane is, inside the desk's directory
+home_name = "home"          # the home desk's name
 project_roots = ["~/src"]   # every Git checkout in ~/src is a project
 
 [[machines]]

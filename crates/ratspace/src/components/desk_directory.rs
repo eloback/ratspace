@@ -12,11 +12,13 @@ use std::{
 };
 
 /// Lists the home directory ("H"), Git checkouts ("G") and directories
-/// ("D") four levels down, skipping hidden and build directories. Sent to
-/// `sh -s` on stdin, so the login shell never parses it.
+/// ("D") five levels down, skipping hidden and build directories, each
+/// record ended by a NUL (names can hold newlines). Sent to `sh -s` on
+/// stdin, so the login shell never parses it; what a shell startup file
+/// prints comes before the first NUL.
 const LIST: &str = r#"cd "$HOME" 2>/dev/null || exit 1
-printf "H %s\n" "$HOME"
-find "$HOME" -mindepth 1 -maxdepth 4 \( -name .git -printf "G %h\n" -prune \) -o \( -name ".*" -o -name node_modules -o -name target -o -name result -o -name __pycache__ \) -prune -o -type d -printf "D %p\n" 2>/dev/null | head -n 50000
+printf "\0H %s\0" "$HOME"
+find "$HOME" -mindepth 1 -maxdepth 5 \( -name .git -printf "G %h\0" -prune \) -o \( -name ".*" -o -name node_modules -o -name target -o -name result -o -name __pycache__ \) -prune -o -type d -printf "D %p\0" 2>/dev/null | head -z -n 50000
 "#;
 
 /// The home directory and listing lines, or why there are none.
@@ -35,6 +37,7 @@ enum Stage {
 
 struct DeskDirectory {
     desk: String,
+    name: String,
     machine: Option<String>,
     current: Option<String>,
     loading: Option<mpsc::Receiver<Listing>>,
@@ -54,6 +57,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     let machine = desk["machine"].as_str().map(str::to_owned);
     let mut picker = DeskDirectory {
         desk: desk["id"].as_str().unwrap_or_default().to_owned(),
+        name: desk["name"].as_str().unwrap_or_default().to_owned(),
         machine: machine.clone(),
         current: desk["cwd"].as_str().map(str::to_owned),
         loading: None,
@@ -115,6 +119,15 @@ fn list(machine: Option<&Value>) -> Listing {
             command
         }
     };
+    // Ends with the picker (Esc), not after a slow listing.
+    // SAFETY: only async-signal-safe calls between fork and exec.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::TERM))?;
+            Ok(())
+        });
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -126,13 +139,15 @@ fn list(machine: Option<&Value>) -> Listing {
     }
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut lines = text.lines();
-    let home = lines
+    let mut records = text
+        .split('\0')
+        .skip_while(|record| !record.starts_with("H "));
+    let home = records
         .next()
-        .and_then(|line| line.strip_prefix("H "))
+        .and_then(|record| record.strip_prefix("H "))
         .map(str::to_owned);
     match home {
-        Some(home) => Ok((home, lines.map(str::to_owned).collect())),
+        Some(home) => Ok((home, records.map(str::to_owned).collect())),
         None => {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let reason = stderr
@@ -172,15 +187,26 @@ fn base_name(path: &str) -> String {
 
 impl DeskDirectory {
     fn load(&mut self, home: String, lines: Vec<String>) {
+        // Paths a desk can't take: names with line breaks, and on another
+        // machine quotes and backslashes (see desk.set).
+        let remote = self.machine.is_some();
+        let usable = |path: &str| {
+            !path.contains(char::is_control) && !(remote && path.contains(['\'', '\\']))
+        };
         let mut git = Vec::new();
         let mut dirs = Vec::new();
         for line in lines {
             if let Some(path) = line.strip_prefix("G ") {
-                git.push(path.to_owned());
-            } else if let Some(path) = line.strip_prefix("D ") {
+                if usable(path) && path != home {
+                    git.push(path.to_owned());
+                }
+            } else if let Some(path) = line.strip_prefix("D ")
+                && usable(path)
+            {
                 dirs.push(path.to_owned());
             }
         }
+        let kept = self.selected_path();
         git.sort();
         git.dedup();
         dirs.sort_by_key(|d| (d.matches('/').count(), d.clone()));
@@ -213,6 +239,26 @@ impl DeskDirectory {
         self.home = home;
         self.entries = entries;
         self.filter();
+        // Keep the row someone moved to while the list was loading.
+        if let Some(kept) = kept {
+            let offset = usize::from(self.typed().is_some());
+            if let Some(row) = self
+                .matches
+                .iter()
+                .position(|i| self.entries[*i].path == kept)
+            {
+                self.selected = row + offset;
+            }
+        }
+    }
+
+    fn selected_path(&self) -> Option<String> {
+        let index = self
+            .selected
+            .checked_sub(usize::from(self.typed().is_some()))?;
+        self.matches
+            .get(index)
+            .map(|i| self.entries[*i].path.clone())
     }
 
     /// A typed path ("/x", "~/x") is offered too, for one the list misses.
@@ -256,7 +302,13 @@ impl DeskDirectory {
                 entry.path.clone()
             }
         };
-        let name = base_name(&path);
+        // Home is no project: keep the desk's name.
+        let name = if path == self.home || path == "~" {
+            self.name.clone()
+        } else {
+            base_name(&path)
+        };
+        self.error = None;
         self.stage = Stage::Name { path, name };
     }
 
@@ -413,7 +465,13 @@ impl Component for DeskDirectory {
                     name.pop();
                     self.error = None;
                 }
-                KeyCode::Char(c) if name.len() < 64 && !c.is_control() => {
+                KeyCode::Char(c)
+                    if name.len() + c.len_utf8() <= 64
+                        && !c.is_control()
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
                     name.push(c);
                     self.error = None;
                 }
@@ -436,7 +494,12 @@ impl Component for DeskDirectory {
                     self.query.pop();
                     self.filter();
                 }
-                KeyCode::Char(c) if self.query.len() < 256 => {
+                KeyCode::Char(c)
+                    if self.query.len() < 256
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
                     self.query.push(c);
                     self.filter();
                 }
@@ -481,6 +544,7 @@ mod tests {
     fn listing_puts_checkouts_first() {
         let mut picker = DeskDirectory {
             desk: "desk-2".into(),
+            name: "violet".into(),
             machine: None,
             current: None,
             loading: None,
@@ -507,6 +571,10 @@ mod tests {
         );
         let shown: Vec<_> = picker.entries.iter().map(|e| e.shown.as_str()).collect();
         assert_eq!(shown, ["~", "~/src/app", "~/docs", "~/src"]);
+        picker.selected = 0;
+        picker.pick();
+        assert!(matches!(&picker.stage, Stage::Name { name, .. } if name == "violet"));
+        picker.stage = Stage::Directory;
         picker.query = "~/new".into();
         picker.filter();
         picker.selected = 0;

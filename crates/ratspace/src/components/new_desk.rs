@@ -7,6 +7,8 @@ use serde_json::json;
 struct NewDesk {
     /// Machine names; `None` is this machine.
     machines: Vec<(Option<String>, String)>,
+    here: String,
+    visible: usize,
     selected: usize,
     error: Option<String>,
 }
@@ -18,7 +20,8 @@ pub(super) fn run() -> anyhow::Result<()> {
         .ok()
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "this machine".into());
-    let mut machines = vec![(None, format!("{here}  (this machine)"))];
+    let machines_here = vec![(None, format!("{here}  (this machine)"))];
+    let mut machines = machines_here;
     for machine in listed.as_array().into_iter().flatten() {
         if let Some(name) = machine["name"].as_str() {
             let ssh = machine["ssh"].as_str().unwrap_or(name);
@@ -32,6 +35,8 @@ pub(super) fn run() -> anyhow::Result<()> {
     }
     let mut picker = NewDesk {
         machines,
+        here,
+        visible: 0,
         selected: 0,
         error: None,
     };
@@ -50,7 +55,8 @@ impl NewDesk {
         };
         let params = match machine {
             Some(machine) => json!({"machine": machine}),
-            None => json!({}),
+            // Named after the machine, as remote desks are.
+            None => json!({"name": self.here}),
         };
         match workspace::call("desk.open", &params) {
             Ok(_) => std::process::exit(0),
@@ -69,6 +75,7 @@ impl Component for NewDesk {
         let mut lines = area.rows();
         Line::from(" New desk on".fg(MUTED)).render(lines.next().unwrap(), buf);
         let rows = usize::from(area.height.saturating_sub(2));
+        self.visible = rows;
         for (index, (_, label)) in self.machines.iter().enumerate().take(rows) {
             let Some(line) = lines.next() else { break };
             let selected = index == self.selected;
@@ -110,7 +117,9 @@ impl Component for NewDesk {
                 _ => return false,
             },
             Event::Mouse(mouse) => match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) if mouse.row >= 1 => {
+                MouseEventKind::Down(MouseButton::Left)
+                    if (1..=self.visible).contains(&usize::from(mouse.row)) =>
+                {
                     let index = usize::from(mouse.row) - 1;
                     if index <= last {
                         self.selected = index;
