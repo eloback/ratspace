@@ -539,10 +539,12 @@ impl State {
         self.drag_target_pane = None;
         self.drag_preview_area = None;
         if let Some(output) = &self.output {
+            // The backend set the display's own rate when it made the output.
+            let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
             output.change_current_state(
                 Some(smithay::output::Mode {
                     size: self.output_size.into(),
-                    refresh: 60_000,
+                    refresh,
                 }),
                 None,
                 Some(smithay::output::Scale::Fractional(scale_factor)),
