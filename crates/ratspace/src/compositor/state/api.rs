@@ -167,27 +167,6 @@ impl State {
         }
         match request.method.as_str() {
             "ping" => Ok(json!({"version": 1})),
-            "screenshot" => {
-                let path = request
-                    .params
-                    .get("path")
-                    .and_then(|path| path.as_str())
-                    .filter(|path| path.starts_with('/'))
-                    .ok_or_else(|| RpcError::invalid("path must be an absolute file path"))?;
-                let region = match request.params.get("region") {
-                    None | Some(Value::Null) => None,
-                    Some(region) => {
-                        let [x, y, w, h] = serde_json::from_value::<[i32; 4]>(region.clone())
-                            .map_err(|_| {
-                                RpcError::invalid("region must be [x, y, width, height]")
-                            })?;
-                        Some(smithay::utils::Rectangle::new((x, y).into(), (w, h).into()))
-                    }
-                };
-                self.screenshot = Some((path.into(), region));
-                self.request_redraw();
-                Ok(json!({"pending": true}))
-            }
             "config.reload" => {
                 self.reload_config()?;
                 Ok(json!({"reloaded": true}))
@@ -196,7 +175,6 @@ impl State {
                 {"method":"ping", "description":"Check the API version"},
                 {"method":"api.list", "description":"List API methods"},
                 {"method":"config.reload", "description":"Reload key bindings and the bar"},
-                {"method":"screenshot", "description":"Write the screen, or a region, to a PAM image"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},

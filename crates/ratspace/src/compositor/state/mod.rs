@@ -44,6 +44,7 @@ use super::{input as compositor_input, pane_style::PaneStyle, renderer::Terminal
 mod api;
 mod archive;
 mod bar;
+mod capture;
 mod clipboard;
 mod close;
 mod desks;
@@ -72,6 +73,7 @@ mod window_panes;
 mod windows;
 mod xdg_shell;
 
+pub(crate) use self::capture::{CaptureSource, CaptureTarget};
 use self::handlers::ClientState;
 pub(crate) use self::windows::PaneWindowRenderElement;
 
@@ -144,11 +146,8 @@ pub(crate) struct State {
     /// Windows that asked for fullscreen before they had a pane of their
     /// own; applied once placed (a game would otherwise fullscreen Steam).
     fullscreen_after_placement: Vec<WlSurface>,
-    /// A screenshot to take on the next frame: the file, and the region.
-    pub(crate) screenshot: Option<(
-        std::path::PathBuf,
-        Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>>,
-    )>,
+    /// Programs capturing the screen or a window.
+    pub(crate) capture: capture::Capture,
     api: api::WorkspaceApi,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
@@ -359,6 +358,7 @@ impl State {
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
         pointer_lock::init(&display_handle);
         virtual_keyboard::init(&display_handle);
+        let capture = capture::init(&display_handle);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
 
         let mut seat_state = SeatState::new();
@@ -433,7 +433,7 @@ impl State {
             fullscreen_pane: None,
             fullscreen_tiled: false,
             fullscreen_after_placement: Vec::new(),
-            screenshot: None,
+            capture,
             api: api::WorkspaceApi::default(),
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),

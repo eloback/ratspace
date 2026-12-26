@@ -28,6 +28,7 @@ Ratspace exits. You can also focus a tab by its number.
 | Bring a window forward | `ratspace app focus app-1` |
 | Fit the current tab in Space | `ratspace mode space --fit` |
 | Tile the panes again | `ratspace mode multiplexer` |
+| Capture a window, even on another tab | `grim -T CAPTURE_ID shot.png`, with the `capture_id` from `ratspace --json app list` |
 | Inspect the current pane | `ratspace pane inspect` |
 | Get the entire workspace | `ratspace workspace snapshot --json` |
 

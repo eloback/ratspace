@@ -242,6 +242,14 @@ impl XdgShellHandler for State {
         &mut self.xdg_shell_state
     }
 
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        self.capture_window_renamed(surface.wl_surface());
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.capture_window_renamed(surface.wl_surface());
+    }
+
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
         let pid = wl_surface
@@ -250,6 +258,7 @@ impl XdgShellHandler for State {
             .and_then(|credentials| u32::try_from(credentials.pid).ok())
             .filter(|pid| *pid > 0);
         self.api.register_app(wl_surface.clone(), pid);
+        self.capture_window_opened(&wl_surface);
         let pane_id = pid
             .and_then(|pid| self.pane_for_process(pid))
             .or_else(|| self.multiplexer.as_ref().map(Multiplexer::active_pane_id));
@@ -375,6 +384,7 @@ impl XdgShellHandler for State {
         let wl_surface = surface.wl_surface();
         let number = self.api.app_number(wl_surface);
         self.api.unregister_app(wl_surface);
+        self.capture_window_closed(wl_surface);
         let pane = self
             .window_panes
             .iter()

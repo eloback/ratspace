@@ -28,14 +28,8 @@ use smithay::{
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
+use super::{OutputElement, capture::render_captures};
 use crate::compositor::state::State;
-
-smithay::backend::renderer::element::render_elements! {
-    OutputElement<=GlesRenderer>;
-    Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<GlesRenderer>>,
-    Layer=smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<GlesRenderer>,
-}
 
 const OUTPUT_NAME: &str = env!("CARGO_PKG_NAME");
 const OUTPUT_REFRESH: i32 = 60_000;
@@ -65,6 +59,10 @@ impl WinitOutput {
             .and_then(|device| device.try_get_render_node().ok().flatten());
         if let Some(node) = render_node {
             state.install_explicit_sync(node);
+            state.install_capture_formats(
+                node,
+                backend.renderer().egl_context().dmabuf_render_formats(),
+            );
         }
         let default_feedback = render_node.and_then(|node| {
             DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats.clone())
@@ -232,25 +230,11 @@ impl WinitOutput {
         let damage = {
             let (renderer, mut framebuffer) = backend.bind().context("bind Winit framebuffer")?;
             let mut elements = Vec::new();
-            if let Some(((x, y), CursorImageStatus::Surface(surface))) = state.pointer_cursor()
-                && surface.is_alive()
-            {
-                let hotspot = smithay::wayland::compositor::with_states(&surface, |states| {
-                    states
-                        .data_map
-                        .get::<CursorImageSurfaceData>()
-                        .and_then(|data| data.lock().ok().map(|attrs| attrs.hotspot))
-                        .unwrap_or_default()
-                });
-                let scale = output.current_scale().fractional_scale();
-                let location = (
-                    ((x - f64::from(hotspot.x)) * scale).round() as i32,
-                    ((y - f64::from(hotspot.y)) * scale).round() as i32,
-                );
-                elements.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
-                    renderer, &surface, location, scale, 1.0, Kind::Cursor,
-                ).into_iter().map(OutputElement::Layer));
+            let scale = output.current_scale().fractional_scale();
+            if let Some((location, _)) = state.pointer_cursor() {
+                elements.extend(cursor_elements(renderer, state, location, scale));
             }
+            let cursor = elements.len();
             if let Some((pixels, source_size, opacity)) = state.splash_overlay() {
                 let logical_size = state
                     .output_geometry_size(output)
@@ -380,7 +364,7 @@ impl WinitOutput {
                         ],
                     )
                     .into_iter()
-                    .map(OutputElement::Layer),
+                    .map(OutputElement::Surface),
             );
             // Application surfaces render above their pane terminals.
             elements.extend(app_elements.into_iter().map(|element| {
@@ -447,9 +431,16 @@ impl WinitOutput {
                         ],
                     )
                     .into_iter()
-                    .map(OutputElement::Layer),
+                    .map(OutputElement::Surface),
             );
-            super::screenshot::capture_pending(state, renderer, output, &elements);
+            render_captures(
+                state,
+                renderer,
+                output,
+                &elements,
+                cursor,
+                |renderer, state, location| Ok(cursor_elements(renderer, state, location, scale)),
+            );
             let rendered = damage_tracker
                 .render_output(
                     renderer,
@@ -470,4 +461,42 @@ impl WinitOutput {
         state.send_frame_callbacks(output);
         Ok(())
     }
+}
+
+/// The pointer image of an app, drawn at `(x, y)` in logical coordinates. The
+/// host draws the named ones, so captures of a nested Ratspace lack them.
+fn cursor_elements(
+    renderer: &mut GlesRenderer,
+    state: &State,
+    (x, y): (f64, f64),
+    scale: f64,
+) -> Vec<OutputElement> {
+    let Some((_, CursorImageStatus::Surface(surface))) = state.pointer_cursor() else {
+        return Vec::new();
+    };
+    if !surface.is_alive() {
+        return Vec::new();
+    }
+    let hotspot = smithay::wayland::compositor::with_states(&surface, |states| {
+        states
+            .data_map
+            .get::<CursorImageSurfaceData>()
+            .and_then(|data| data.lock().ok().map(|attrs| attrs.hotspot))
+            .unwrap_or_default()
+    });
+    let location = (
+        ((x - f64::from(hotspot.x)) * scale).round() as i32,
+        ((y - f64::from(hotspot.y)) * scale).round() as i32,
+    );
+    render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
+        renderer,
+        &surface,
+        location,
+        scale,
+        1.0,
+        Kind::Cursor,
+    )
+    .into_iter()
+    .map(OutputElement::Surface)
+    .collect()
 }

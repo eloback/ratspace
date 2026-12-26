@@ -147,7 +147,7 @@ impl State {
                     json!({
                         "id": format!("app-{id}"), "pane": pane.map(PaneId::external),
                         "hidden_by_terminal": pane.is_some_and(|id| self.terminal_visible_panes.contains(&id)),
-                        "app_id": app_id, "title": title, "focused": focused, "pid": app.pid,
+                        "app_id": app_id, "title": title, "capture_id": self.capture_identifier(surface), "focused": focused, "pid": app.pid,
                         "frontmost": pane.is_some_and(|id| top.get(&id) == Some(&surface)
                             && !self.terminal_visible_panes.contains(&id)),
                         "space": space_apps.get(&id)

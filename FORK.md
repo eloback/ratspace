@@ -219,7 +219,7 @@ small, general fixes or features that could be proposed upstream as they are.
 | Fullscreen panes (`ToggleFullscreen` and client fullscreen requests) | feature, upstream candidate |
 | `ToggleZoom`: the active pane fills its tab in any layout, terminal or app, and the zoom follows focus (Space still shows every pane) | feature, upstream candidate |
 | A fullscreen window (a game's own request) is shown tiled while focus is on another pane of its tab, and fullscreen again when focus comes back; it used to keep covering the screen | fix, upstream candidate |
-| `ratspace screenshot FILE [--region X Y W H]`, since there is no screencopy protocol | feature |
+| Screen and window capture (`ext-image-copy-capture-v1`, `ext-foreign-toplevel-list-v1`): grim takes screenshots and xdg-desktop-portal-wlr shares the screen or one window, also when it is on another tab | feature, upstream candidate |
 | Each top-level window opens in a pane of its own; `RATSPACE_WINDOW_SLOT` names the component that holds its place | feature, to be redesigned with desks |
 | The API also opens root-owned executables, such as Nix store paths | feature |
 | `ratspace-run-*` components start without a pane (pickers that open a pane only once something is picked) | feature, to be redesigned as a proper action |

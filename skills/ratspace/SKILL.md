@@ -84,7 +84,7 @@ Put the agent's command in a script in the copy (`$dest/playtest.sh`, for exampl
 Tell the playtesting agent, in its task file, how to see and drive the game from its terminal:
 
 - Start the game as a normal command. Its window opens in a pane next to the agent's.
-- `ratspace screenshot shot.pam && magick shot.pam shot.png` captures the screen as a PNG; read the image to see the game. `ratspace app list` shows the open windows.
+- `grim shot.png` captures the screen; read the image to see the game. `ratspace --json app list` shows the open windows, and `grim -T <capture_id> shot.png` captures one of them by its `capture_id`, also when it is on a tab out of view.
 - `wtype` sends keys to the focused window, for example `wtype -k Return` or `wtype -P space -s 500 -p space` (hold space for half a second). Run `ratspace app focus <id>` first to focus the game.
 - The user may be using that screen. Keep sessions short, and stop the game when done.
 

@@ -40,15 +40,8 @@ use smithay::{
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
-use super::cursor::Cursors;
+use super::{OutputElement, capture::render_captures, cursor::Cursors};
 use crate::{compositor::state::State, config::PointerConfig};
-
-smithay::backend::renderer::element::render_elements! {
-    OutputElement<=GlesRenderer>;
-    Terminal=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<GlesRenderer>>,
-    CursorSurface=WaylandSurfaceRenderElement<GlesRenderer>,
-}
 
 type TtyDrmOutput =
     DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
@@ -160,6 +153,9 @@ impl TtyOutput {
             dmabuf_state.create_global::<State>(state.display_handle(), dmabuf_formats);
         }
         state.install_explicit_sync(node);
+        if let Some(render) = node.node_with_type(NodeType::Render).and_then(Result::ok) {
+            state.install_capture_formats(render, renderer.egl_context().dmabuf_render_formats());
+        }
         let render_formats = renderer
             .egl_context()
             .dmabuf_render_formats()
@@ -514,72 +510,17 @@ impl TtyBackend {
         self.needs_redraw = false;
 
         let mut elements = Vec::new();
-        if let Some(((x, y), image)) = state.pointer_cursor() {
-            use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
-            use smithay::reexports::wayland_server::Resource;
-            let scale = self.output.current_scale().fractional_scale();
-            match image {
-                CursorImageStatus::Hidden => {}
-                CursorImageStatus::Surface(surface) if surface.is_alive() => {
-                    let hotspot = smithay::wayland::compositor::with_states(&surface, |states| {
-                        states
-                            .data_map
-                            .get::<CursorImageSurfaceData>()
-                            .and_then(|data| data.lock().ok().map(|attrs| attrs.hotspot))
-                            .unwrap_or_default()
-                    });
-                    let location = (
-                        ((x - f64::from(hotspot.x)) * scale).round() as i32,
-                        ((y - f64::from(hotspot.y)) * scale).round() as i32,
-                    );
-                    elements.extend(
-                        render_elements_from_surface_tree::<
-                            _,
-                            WaylandSurfaceRenderElement<GlesRenderer>,
-                        >(
-                            &mut self.renderer,
-                            &surface,
-                            location,
-                            scale,
-                            1.0,
-                            Kind::Cursor,
-                        )
-                        .into_iter()
-                        .map(OutputElement::CursorSurface),
-                    );
-                }
-                status => {
-                    let icon = match status {
-                        CursorImageStatus::Named(icon) => icon,
-                        _ => smithay::input::pointer::CursorIcon::Default,
-                    };
-                    let cursor = self.cursors.image(icon);
-                    let source = smithay::utils::Rectangle::from_size(
-                        (
-                            f64::from(cursor.source_size.0),
-                            f64::from(cursor.source_size.1),
-                        )
-                            .into(),
-                    );
-                    let size = (
-                        (f64::from(cursor.size.0) / scale).ceil() as i32,
-                        (f64::from(cursor.size.1) / scale).ceil() as i32,
-                    );
-                    elements.push(OutputElement::Terminal(
-                        MemoryRenderBufferRenderElement::from_buffer(
-                            &mut self.renderer,
-                            (x * scale - cursor.hotspot.0, y * scale - cursor.hotspot.1),
-                            &cursor.buffer,
-                            None,
-                            Some(source),
-                            Some(size.into()),
-                            Kind::Cursor,
-                        )
-                        .context("upload pointer cursor")?,
-                    ));
-                }
-            }
+        let scale = self.output.current_scale().fractional_scale();
+        if let Some((location, _)) = state.pointer_cursor() {
+            elements.extend(cursor_elements(
+                &mut self.renderer,
+                &mut self.cursors,
+                state,
+                location,
+                scale,
+            )?);
         }
+        let cursor = elements.len();
         if let Some((pixels, source_size, opacity)) = state.splash_overlay() {
             let logical_size = state
                 .output_geometry_size(&self.output)
@@ -708,7 +649,7 @@ impl TtyBackend {
                     ],
                 )
                 .into_iter()
-                .map(OutputElement::CursorSurface),
+                .map(OutputElement::Surface),
         );
         // Application surfaces render above their pane terminals.
         elements.extend(app_elements.into_iter().map(|element| {
@@ -776,9 +717,17 @@ impl TtyBackend {
                     ],
                 )
                 .into_iter()
-                .map(OutputElement::CursorSurface),
+                .map(OutputElement::Surface),
         );
-        super::screenshot::capture_pending(state, &mut self.renderer, &self.output, &elements);
+        let cursors = &mut self.cursors;
+        render_captures(
+            state,
+            &mut self.renderer,
+            &self.output,
+            &elements,
+            cursor,
+            |renderer, state, location| cursor_elements(renderer, cursors, state, location, scale),
+        );
         let frame = match self.drm_output.render_frame(
             &mut self.renderer,
             &elements,
@@ -825,4 +774,79 @@ impl TtyBackend {
         self.frame_pending = true;
         Ok(())
     }
+}
+
+/// The pointer as it looks now, drawn at `(x, y)` in logical coordinates.
+fn cursor_elements(
+    renderer: &mut GlesRenderer,
+    cursors: &mut Cursors,
+    state: &State,
+    (x, y): (f64, f64),
+    scale: f64,
+) -> Result<Vec<OutputElement>> {
+    let mut elements = Vec::new();
+    let Some((_, image)) = state.pointer_cursor() else {
+        return Ok(elements);
+    };
+    use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
+    use smithay::reexports::wayland_server::Resource;
+    match image {
+        CursorImageStatus::Hidden => {}
+        CursorImageStatus::Surface(surface) if surface.is_alive() => {
+            let hotspot = smithay::wayland::compositor::with_states(&surface, |states| {
+                states
+                    .data_map
+                    .get::<CursorImageSurfaceData>()
+                    .and_then(|data| data.lock().ok().map(|attrs| attrs.hotspot))
+                    .unwrap_or_default()
+            });
+            let location = (
+                ((x - f64::from(hotspot.x)) * scale).round() as i32,
+                ((y - f64::from(hotspot.y)) * scale).round() as i32,
+            );
+            elements.extend(
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
+                    renderer,
+                    &surface,
+                    location,
+                    scale,
+                    1.0,
+                    Kind::Cursor,
+                )
+                .into_iter()
+                .map(OutputElement::Surface),
+            );
+        }
+        status => {
+            let icon = match status {
+                CursorImageStatus::Named(icon) => icon,
+                _ => smithay::input::pointer::CursorIcon::Default,
+            };
+            let cursor = cursors.image(icon);
+            let source = smithay::utils::Rectangle::from_size(
+                (
+                    f64::from(cursor.source_size.0),
+                    f64::from(cursor.source_size.1),
+                )
+                    .into(),
+            );
+            let size = (
+                (f64::from(cursor.size.0) / scale).ceil() as i32,
+                (f64::from(cursor.size.1) / scale).ceil() as i32,
+            );
+            elements.push(OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (x * scale - cursor.hotspot.0, y * scale - cursor.hotspot.1),
+                    &cursor.buffer,
+                    None,
+                    Some(source),
+                    Some(size.into()),
+                    Kind::Cursor,
+                )
+                .context("upload pointer cursor")?,
+            ));
+        }
+    }
+    Ok(elements)
 }
