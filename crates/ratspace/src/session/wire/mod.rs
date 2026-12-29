@@ -71,7 +71,7 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         regions: Vec<[i32; 4]>,
     },
-    /// Two alternating linear ABGR8888 buffers. Only the first use of each
+    /// Two alternating ABGR8888 buffers. Only the first use of each
     /// slot carries a descriptor and stride. Ready releases the previous slot.
     GpuFrame {
         width: i32,
@@ -81,6 +81,9 @@ pub enum Reply {
         regions: Vec<[i32; 4]>,
         slot: usize,
         stride: Option<u32>,
+        /// Buffer layout, sent with the descriptor when it isn't linear.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        modifier: Option<u64>,
     },
     Cursor(Option<String>),
     /// Ask a TTY viewer to re-read its own local pointer settings.

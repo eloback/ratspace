@@ -34,6 +34,8 @@ pub(crate) struct Gpu {
     pub(crate) renderer: Rc<RefCell<GlesRenderer>>,
     allocator: GbmAllocator<std::sync::Arc<File>>,
     node: DrmNode,
+    /// Layouts for frame buffers. Linear unless the driver can't render to it.
+    modifiers: Vec<Modifier>,
 }
 
 impl Gpu {
@@ -56,11 +58,20 @@ impl Gpu {
         let display = unsafe { EGLDisplay::new(gbm.clone()) }?;
         let context = EGLContext::new(&display)?;
         let renderer = unsafe { GlesRenderer::new(context) }?;
+        let modifiers = frame_modifiers(&renderer);
         Ok(Self {
             renderer: Rc::new(RefCell::new(renderer)),
             allocator: GbmAllocator::new(gbm, GbmBufferFlags::RENDERING),
             node,
+            modifiers,
         })
+    }
+
+    /// Whether frames use linear buffers with implicit synchronization. NVIDIA
+    /// has neither: it can't render to linear buffers, and other users of a
+    /// buffer don't wait for its rendering.
+    pub(crate) fn linear(&self) -> bool {
+        self.modifiers == [Modifier::Linear]
     }
 
     pub fn advertise(&self, state: &mut State) {
@@ -87,12 +98,12 @@ impl Gpu {
     fn allocate(&mut self, (width, height): (i32, i32)) -> Result<Dmabuf> {
         let mut buffer = self
             .allocator
-            .create_buffer(width as u32, height as u32, FORMAT, &[Modifier::Linear])?
+            .create_buffer(width as u32, height as u32, FORMAT, &self.modifiers)?
             .export()?;
         ensure!(
             buffer.num_planes() == 1
                 && buffer.offsets().next() == Some(0)
-                && buffer.format().modifier == Modifier::Linear,
+                && self.modifiers.contains(&buffer.format().modifier),
             "unsupported session buffer layout"
         );
         // Probe before advertising the fast path to clients.
@@ -115,9 +126,27 @@ impl Gpu {
     }
 }
 
+/// Linear works for every viewer. Otherwise take the layouts this GPU can both
+/// render to and sample.
+fn frame_modifiers(renderer: &GlesRenderer) -> Vec<Modifier> {
+    let render = renderer.egl_context().dmabuf_render_formats();
+    let sample = renderer.dmabuf_formats();
+    let modifiers: Vec<_> = render
+        .iter()
+        .filter(|f| f.code == FORMAT && f.modifier != Modifier::Invalid && sample.contains(f))
+        .map(|f| f.modifier)
+        .collect();
+    if modifiers.is_empty() || modifiers.contains(&Modifier::Linear) {
+        vec![Modifier::Linear]
+    } else {
+        modifiers
+    }
+}
+
 /// The viewer samples the front slot until it receives the next one.
 /// Smithay flushes GLES work at frame finish. Both processes use implicit
-/// DMA-BUF synchronization on the same render node.
+/// DMA-BUF synchronization on the same render node, or the session waits for
+/// its frame where the driver has none.
 pub(crate) struct GpuSurface {
     tracker: OutputDamageTracker,
     buffers: [Dmabuf; 2],
@@ -191,6 +220,10 @@ impl GpuSurface {
         let Some(damage) = result.damage.and_then(|d| Damage::from_rects(d)) else {
             return Ok(false);
         };
+        if !gpu.linear() {
+            // The viewer can't tell when this frame is drawn, so finish it first.
+            let _ = result.sync.wait();
+        }
         drop(target);
         let first = !self.sent[slot];
         wire::send(
@@ -202,6 +235,7 @@ impl GpuSurface {
                 regions: damage.regions,
                 slot,
                 stride: first.then(|| buffer.strides().next().unwrap()),
+                modifier: (first && !gpu.linear()).then(|| buffer.format().modifier.into()),
             },
             if first { buffer.handles().next() } else { None },
         )?;
