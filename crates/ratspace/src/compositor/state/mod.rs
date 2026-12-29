@@ -79,6 +79,7 @@ mod terminal_pointer;
 mod toplevel;
 mod touchpad;
 pub(in crate::compositor) mod view;
+mod virtual_keyboard;
 mod windows;
 mod xdg_shell;
 mod xwayland;
@@ -370,6 +371,7 @@ impl State {
         let display_handle = display.handle();
         if headless {
             cast::register(&display_handle);
+            virtual_keyboard::init(&display_handle);
         }
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(
