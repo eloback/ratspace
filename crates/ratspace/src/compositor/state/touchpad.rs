@@ -30,7 +30,7 @@ impl State {
         } else {
             1.0
         };
-        let mut frame = AxisFrame::new(Event::time(event) as u32).source(source);
+        let mut frame = AxisFrame::new(Event::time_msec(event)).source(source);
         for axis in [Axis::Horizontal, Axis::Vertical] {
             if let Some(value) = event.amount(axis) {
                 if value == 0.0 && source == AxisSource::Finger {
