@@ -52,6 +52,7 @@ pub(crate) mod cast;
 mod checkpoint;
 mod clipboard;
 mod close;
+mod explicit_sync;
 mod floating_exit;
 mod focus;
 mod fullscreen;
@@ -122,6 +123,10 @@ pub(crate) struct State {
     dmabuf_state: Option<DmabufState>,
     /// Imports client DMA-BUFs into the active output renderer.
     dmabuf_importer: Option<DmabufImporter>,
+    /// The linux-drm-syncobj global, when the GPU supports explicit sync.
+    syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
+    /// Watches the fences of client buffers.
+    loop_handle: smithay::reexports::calloop::LoopHandle<'static, State>,
     /// State and global for Wayland clipboard and drag-and-drop devices.
     data_device_state: DataDeviceState,
     host_locks: Option<host_keyboard::HostLocks>,
@@ -449,6 +454,8 @@ impl State {
             shm_state,
             dmabuf_state: None,
             dmabuf_importer: None,
+            syncobj_state: None,
+            loop_handle: event_loop.handle(),
             data_device_state,
             host_locks: None,
             clipboard,
