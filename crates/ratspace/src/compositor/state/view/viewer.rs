@@ -252,6 +252,7 @@ impl State {
                 regions,
                 slot,
                 stride,
+                modifier,
             } => {
                 let size = (width, height);
                 let resized = slot == 0 && fd.is_some();
@@ -264,7 +265,7 @@ impl State {
                 } else {
                     &regions
                 };
-                if !frame.update(size, changes, slot, stride, fd, |buffer| {
+                if !frame.update(size, changes, slot, stride, modifier, fd, |buffer| {
                     self.dmabuf_importer
                         .as_ref()
                         .is_some_and(|import| import(buffer))

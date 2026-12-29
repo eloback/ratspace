@@ -25,7 +25,10 @@ impl State {
     pub(super) fn capture_device(&self) -> Option<u64> {
         let surface = self.attachment.as_ref()?.surface.as_ref()?.borrow();
         if matches!(*surface, ViewSurface::Direct(_)) {
-            Some(self.session_gpu.as_ref()?.device())
+            // Captures use linear buffers. A GPU that can't render to them
+            // (NVIDIA) copies through shared memory instead.
+            let gpu = self.session_gpu.as_ref()?;
+            gpu.linear().then(|| gpu.device())
         } else {
             None
         }
