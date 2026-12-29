@@ -1,11 +1,12 @@
 //! Hand the same output between live sessions.
 use super::{ReturnPoint, State, Viewer, wire};
-use crate::session::wire::Request;
+use crate::{compositor::state::host_keyboard::pressed_modifiers, session::wire::Request};
 use anyhow::{Context, Result};
 use smithay::reexports::calloop::{
     LoopHandle, channel,
     timer::{TimeoutAction, Timer},
 };
+use smithay::utils::{Clock, Monotonic};
 use std::{io, os::unix::net::UnixStream, sync::Arc};
 
 impl Viewer {
@@ -45,6 +46,16 @@ impl State {
         }
         if let Some(keyboard) = self.seat.get_keyboard() {
             next.send(Request::CapsLock(keyboard.modifier_state().caps_lock))?;
+            // The next session never saw these go down. Without them, a leader
+            // held across the switch does nothing until it's pressed again.
+            let time = Clock::<Monotonic>::new().now().as_millis();
+            for code in pressed_modifiers(&keyboard) {
+                next.send(Request::Key {
+                    code: code.raw(),
+                    pressed: true,
+                    time,
+                })?;
+            }
         }
         next.switching = true;
         let next = next.watch()?;
