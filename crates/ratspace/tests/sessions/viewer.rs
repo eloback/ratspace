@@ -3,6 +3,8 @@
 mod cast;
 #[path = "viewer/notifications.rs"]
 mod notifications;
+#[path = "viewer/pointer.rs"]
+mod pointer;
 #[path = "viewer/xwayland.rs"]
 mod xwayland;
 use super::{Home, client, until};

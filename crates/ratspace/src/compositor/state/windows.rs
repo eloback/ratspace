@@ -59,6 +59,17 @@ pub(super) struct WindowMapping {
 }
 
 impl WindowMapping {
+    /// Left, top, right and bottom on the output.
+    pub(super) fn edges(&self) -> (f64, f64, f64, f64) {
+        let bounds = self.bounds.to_f64();
+        (
+            bounds.loc.x,
+            bounds.loc.y,
+            bounds.loc.x + bounds.size.w,
+            bounds.loc.y + bounds.size.h,
+        )
+    }
+
     fn new(
         geometry: Rectangle<i32, Logical>,
         location: (i32, i32),

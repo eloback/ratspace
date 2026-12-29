@@ -3,7 +3,7 @@ use super::{Generic, Interest, Mode, Pointer, PostAction, Request, Viewer, io, w
 use std::rc::Rc;
 
 impl Viewer {
-    pub(super) fn send(&mut self, request: Request) -> io::Result<()> {
+    pub(super) fn send(&mut self, mut request: Request) -> io::Result<()> {
         if self.closing || self.collapse.is_some() {
             return Ok(());
         }
@@ -16,17 +16,22 @@ impl Viewer {
         }
         // Only adjacent absolute positions are interchangeable. Keep the
         // position preceding every click, key and frame acknowledgement.
-        if let Some(last) = self.pending.back_mut()
-            && matches!(
-                (&*last, &request),
+        if let Some(last) = self.pending.back_mut() {
+            let replace = match (&*last, &mut request) {
                 (
-                    Request::Pointer(Pointer::Motion(_)),
-                    Request::Pointer(Pointer::Motion(_))
-                ) | (Request::Resize { .. }, Request::Resize { .. })
-            )
-        {
-            *last = request;
-            return Ok(());
+                    Request::Pointer(Pointer::Motion(earlier)),
+                    Request::Pointer(Pointer::Motion(motion)),
+                ) => {
+                    motion.merge(earlier);
+                    true
+                }
+                (Request::Resize { .. }, Request::Resize { .. }) => true,
+                _ => false,
+            };
+            if replace {
+                *last = request;
+                return Ok(());
+            }
         }
         if self.pending.len() >= 512 {
             return Err(io::Error::other("session host stopped reading input"));
