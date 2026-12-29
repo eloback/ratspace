@@ -227,7 +227,14 @@ impl State {
                 if self.scroll_terminal::<I>((point.x, point.y), &event) {
                     return None;
                 }
-                self.send_pointer_motion(point, Event::time_msec(&event));
+                // Only when the surface under the pointer changed without a motion.
+                // Xwayland switches pointer devices on a motion before each scroll,
+                // and Chromium over X11 (Steam) drops the scroll after a switch.
+                let under = self.surface_at_pointer((point.x, point.y)).map(|(s, _)| s);
+                let pointer = self.seat.get_pointer().expect("pointer was created");
+                if !pointer.is_grabbed() && pointer.current_focus() != under {
+                    self.send_pointer_motion(point, Event::time_msec(&event));
+                }
                 self.forward_scroll::<I>(&event);
                 None
             }
