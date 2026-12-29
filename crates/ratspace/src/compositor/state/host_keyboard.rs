@@ -10,7 +10,7 @@ use smithay::{
         renderer::gles::GlesRenderer,
         winit::WinitGraphicsBackend,
     },
-    input::keyboard::Keysym,
+    input::keyboard::{KeyboardHandle, Keysym},
     utils::{Clock, Monotonic, SERIAL_COUNTER},
 };
 use wayland_client::{
@@ -106,31 +106,46 @@ impl State {
     }
 }
 
+/// Modifiers held on this keyboard, for a session that takes over the display.
+pub(in crate::compositor::state) fn pressed_modifiers(
+    keyboard: &KeyboardHandle<State>,
+) -> Vec<Keycode> {
+    keyboard.with_pressed_keysyms(|keys| {
+        keys.into_iter()
+            .filter(|key| {
+                key.raw_latin_sym_or_raw_current_sym()
+                    .is_some_and(is_held_modifier)
+            })
+            .map(|key| key.raw_code())
+            .collect()
+    })
+}
+
+fn is_held_modifier(symbol: Keysym) -> bool {
+    matches!(
+        symbol,
+        Keysym::Shift_L
+            | Keysym::Shift_R
+            | Keysym::Control_L
+            | Keysym::Control_R
+            | Keysym::Alt_L
+            | Keysym::Alt_R
+            | Keysym::Super_L
+            | Keysym::Super_R
+            | Keysym::Meta_L
+            | Keysym::Meta_R
+            | Keysym::ISO_Level3_Shift
+            | Keysym::ISO_Level5_Shift
+    )
+}
+
 fn held_modifiers(keys: &[u8], symbol: impl Fn(Keycode) -> Option<Keysym>) -> Vec<Keycode> {
     // wl_keyboard.enter contains native-endian evdev codes. XKB adds 8.
     keys.as_chunks::<4>()
         .0
         .iter()
         .filter_map(|bytes| u32::from_ne_bytes(*bytes).checked_add(8).map(Keycode::from))
-        .filter(|&code| {
-            matches!(
-                symbol(code),
-                Some(
-                    Keysym::Shift_L
-                        | Keysym::Shift_R
-                        | Keysym::Control_L
-                        | Keysym::Control_R
-                        | Keysym::Alt_L
-                        | Keysym::Alt_R
-                        | Keysym::Super_L
-                        | Keysym::Super_R
-                        | Keysym::Meta_L
-                        | Keysym::Meta_R
-                        | Keysym::ISO_Level3_Shift
-                        | Keysym::ISO_Level5_Shift
-                )
-            )
-        })
+        .filter(|&code| symbol(code).is_some_and(is_held_modifier))
         .collect()
 }
 
