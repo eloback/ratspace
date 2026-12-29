@@ -2,7 +2,7 @@
 //! descriptor arrive together. Pixels and clipboard text never go through JSON.
 mod pointer;
 mod touch;
-pub(crate) use pointer::Pointer;
+pub(crate) use pointer::{Motion, Pointer};
 pub(crate) use touch::Touch;
 
 use super::Info;
@@ -105,6 +105,9 @@ pub enum Reply {
         modifier: Option<u64>,
     },
     Cursor(Option<String>),
+    /// Keep the cursor in this part of the output (normalized left, top, right
+    /// and bottom) while an app captures the pointer.
+    Confine(Option<[f64; 4]>),
     /// Ask the viewer to re-read its local pointer and screen lock settings.
     ReloadPointer,
     TouchReady,

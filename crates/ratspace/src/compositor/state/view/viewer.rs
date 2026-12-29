@@ -3,7 +3,10 @@ mod input;
 #[cfg(feature = "tty")]
 mod portals;
 mod switch;
-use super::State;
+use super::{
+    super::pointer_lock::{Area, clamp},
+    State,
+};
 use crate::{
     output::{
         headless::VirtualSize,
@@ -51,6 +54,8 @@ pub(in crate::compositor) struct Viewer {
     fade: Option<crate::compositor::animation::Animation>,
     collapse: Option<crate::compositor::animation::Animation>,
     pub(in crate::compositor::state) cursor: CursorImageStatus,
+    /// Where an app that captures the pointer lets the cursor go.
+    confine: Option<Area>,
     pub(in crate::compositor::state) frame: Option<ViewFrame>,
 }
 
@@ -84,6 +89,7 @@ impl Viewer {
             fade: None,
             collapse: None,
             cursor: CursorImageStatus::default_named(),
+            confine: None,
             frame: None,
         }
     }
@@ -303,6 +309,7 @@ impl State {
                     host.send_png(fd.context("missing clipboard pipe")?);
                 }
             }
+            Reply::Confine(area) => viewer.confine = area,
             Reply::ReadClipboard | Reply::WriteClipboard => self.transfer_viewer_clipboard(
                 fd.context("missing clipboard stream")?,
                 matches!(reply, Reply::ReadClipboard),
@@ -332,10 +339,13 @@ impl State {
             return;
         };
         let extent = (f64::from(size.w.max(1)), f64::from(size.h.max(1)));
-        if let Some(pointer) =
+        if let Some(mut pointer) =
             Pointer::capture(event, self.pointer_location.unwrap_or_default(), extent)
         {
-            if let Pointer::Motion(ref event) = pointer {
+            if let Pointer::Motion(event) = &mut pointer {
+                if let Some(area) = self.viewer.as_ref().and_then(|v| v.confine) {
+                    event.data = clamp(event.data, area);
+                }
                 self.set_pointer_location((event.data[0] * extent.0, event.data[1] * extent.1));
             }
             self.forward(Request::Pointer(pointer));

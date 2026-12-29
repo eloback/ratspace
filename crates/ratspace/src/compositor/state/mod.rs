@@ -75,6 +75,7 @@ mod pane_geometry;
 mod pane_mode;
 mod panes;
 mod pointer;
+mod pointer_lock;
 mod polling;
 mod popups;
 mod reload;
@@ -396,6 +397,7 @@ impl State {
         if headless {
             cast::register(&display_handle);
             virtual_keyboard::init(&display_handle);
+            pointer_lock::init(&display_handle);
         }
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(

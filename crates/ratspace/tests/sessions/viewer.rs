@@ -9,6 +9,8 @@ mod remote;
 mod screenshot;
 #[path = "viewer/touch.rs"]
 mod touch;
+#[path = "viewer/pointer.rs"]
+mod pointer;
 #[path = "viewer/xwayland.rs"]
 mod xwayland;
 use super::{Home, client, until};
