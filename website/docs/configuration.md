@@ -107,6 +107,17 @@ options = "caps:escape" # map Caps Lock to Escape, or e.g. "ctrl:nocaps,compose:
 
 Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.
 
+## Mouse and touchpad
+
+Here is how you can change your mouse acceleration. Touchpads always use the `"adaptive"` profile, and you can set their speed with `touchpad_acceleration`.
+
+```toml
+[pointer]
+mouse_acceleration = -0.2 # -1.0 (slowest) to 1.0 (fastest)
+mouse_acceleration_profile = "flat" # or "adaptive", the default
+touchpad_acceleration = 0.3
+```
+
 ## Status bar
 
 Hold <kbd>Super</kbd> for tab numbers or <kbd>Super</kbd>+<kbd>Shift</kbd> for the full bar.

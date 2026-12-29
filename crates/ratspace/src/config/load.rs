@@ -253,6 +253,26 @@ mod tests {
     }
 
     #[test]
+    fn mouse_acceleration_profile_defaults_to_adaptive_and_rejects_unknown_names() {
+        use crate::config::AccelerationProfile;
+
+        let root = tempfile::tempdir().unwrap();
+        let load = || Config::load_from([root.path().to_owned()]);
+        let profile = || load().unwrap().pointer.mouse_acceleration_profile;
+        assert_eq!(profile(), AccelerationProfile::Adaptive);
+
+        fs::create_dir_all(root.path().join("ratspace")).unwrap();
+        let write = |value: &str| {
+            let text = format!("[pointer]\nmouse_acceleration_profile = \"{value}\"");
+            fs::write(root.path().join(CONFIG_FILE), text).unwrap();
+        };
+        write("flat");
+        assert_eq!(profile(), AccelerationProfile::Flat);
+        write("fast");
+        assert!(load().is_err());
+    }
+
+    #[test]
     fn invalid_config_reports_its_path_instead_of_falling_back() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
