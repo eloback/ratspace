@@ -1,6 +1,6 @@
 //! Accept one interactive viewer. Malformed packets, a crashed window or a
 //! stalled consumer must never block PTYs or terminate the session.
-use super::{State, surface::ViewSurface};
+use super::{super::pointer_lock::Area, State, surface::ViewSurface};
 use crate::{
     output::shared::{self, gpu::Readback},
     session::{
@@ -34,6 +34,7 @@ pub(in crate::compositor::state) struct Attachment {
     socket: Arc<UnixStream>,
     buttons: HashSet<u32>,
     cursor: Option<CursorIcon>,
+    confine: Option<Area>,
     pub(in crate::compositor::state) surface: Option<RefCell<ViewSurface>>,
     resize: Option<(i32, i32, f64)>,
     refresh_mhz: u32,
@@ -164,6 +165,7 @@ impl State {
             socket,
             buttons: HashSet::new(),
             cursor: Some(CursorIcon::Default),
+            confine: None,
             surface: None,
             resize: None,
             refresh_mhz: 60_000,
@@ -310,8 +312,9 @@ impl State {
                 }
                 self.display_handle.flush_clients()?;
             }
-            Request::Pointer(pointer) => {
+            Request::Pointer(mut pointer) => {
                 if self.cast_pointer(&pointer) {
+                    self.confine_viewer(None)?;
                     self.sync_viewer_cursor()?;
                     return Ok(());
                 }
@@ -322,6 +325,16 @@ impl State {
                         attachment.buttons.insert(event.data.code);
                     } else {
                         attachment.buttons.remove(&event.data.code);
+                    }
+                }
+                if let Pointer::Motion(motion) = &mut pointer {
+                    let area = self.constrain_pointer(motion);
+                    self.confine_viewer(area)?;
+                    // A locked pointer stays put and only reports its movement.
+                    if area.is_some_and(|[left, top, right, bottom]| left == right && top == bottom)
+                    {
+                        self.display_handle.flush_clients()?;
+                        return Ok(());
                     }
                 }
                 self.process_input_event(pointer.event());
@@ -426,6 +439,16 @@ impl State {
             eprintln!("ratspace: finish Space transition: {e:#}");
         }
         true
+    }
+
+    fn confine_viewer(&mut self, area: Option<Area>) -> Result<()> {
+        if let Some(peer) = &mut self.attachment
+            && peer.confine != area
+        {
+            peer.confine = area;
+            wire::send(&peer.socket, &Reply::Confine(area), None)?;
+        }
+        Ok(())
     }
 
     fn sync_viewer_cursor(&mut self) -> Result<()> {

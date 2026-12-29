@@ -4,7 +4,7 @@ use smithay::backend::{input::*, winit::WinitVirtualDevice};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Pointer {
-    Motion(Timed<[f64; 2]>),
+    Motion(Motion),
     Button(Timed<Button>),
     Scroll(Timed<Scroll>),
     PinchBegin(Timed<u32>),
@@ -16,6 +16,27 @@ pub enum Pointer {
 pub struct Timed<T> {
     pub time: u64,
     pub data: T,
+}
+
+/// An absolute position, with the mouse's own movement when it has one. That
+/// goes on where the position stops at an edge.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Motion {
+    pub time: u64,
+    pub data: [f64; 2],
+    /// Accelerated x and y, then unaccelerated, in logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<[f64; 4]>,
+}
+
+impl Motion {
+    /// Replace an earlier queued motion without losing its movement.
+    pub fn merge(&mut self, earlier: &Self) {
+        self.delta = match (self.delta, earlier.delta) {
+            (Some(a), Some(b)) => Some(std::array::from_fn(|i| a[i] + b[i])),
+            (a, b) => a.or(b),
+        };
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -49,16 +70,23 @@ impl Pointer {
         (w, h): (f64, f64),
     ) -> Option<Self> {
         Some(match event {
-            InputEvent::PointerMotionAbsolute { event } => Self::Motion(Timed {
+            InputEvent::PointerMotionAbsolute { event } => Self::Motion(Motion {
                 time: event.time(),
                 data: [event.x_transformed(1), event.y_transformed(1)],
+                delta: None,
             }),
-            InputEvent::PointerMotion { event } => Self::Motion(Timed {
+            InputEvent::PointerMotion { event } => Self::Motion(Motion {
                 time: event.time(),
                 data: [
                     ((x + event.delta_x()) / w).clamp(0., 1.),
                     ((y + event.delta_y()) / h).clamp(0., 1.),
                 ],
+                delta: Some([
+                    event.delta_x(),
+                    event.delta_y(),
+                    event.delta_x_unaccel(),
+                    event.delta_y_unaccel(),
+                ]),
             }),
             InputEvent::PointerButton { event } => Self::button(
                 event.time(),
@@ -96,9 +124,10 @@ impl Pointer {
     }
 
     pub fn position(x: f64, y: f64) -> Self {
-        Self::Motion(Timed {
+        Self::Motion(Motion {
             time: 0,
             data: [x, y],
+            delta: None,
         })
     }
 
@@ -125,7 +154,7 @@ pub struct Remote;
 
 impl InputBackend for Remote {
     type Device = WinitVirtualDevice;
-    type PointerMotionAbsoluteEvent = Timed<[f64; 2]>;
+    type PointerMotionAbsoluteEvent = Motion;
     type PointerButtonEvent = Timed<Button>;
     type PointerAxisEvent = Timed<Scroll>;
     type GesturePinchBeginEvent = Timed<u32>;
@@ -161,9 +190,19 @@ impl<T> Event<Remote> for Timed<T> {
     }
 }
 
-impl PointerMotionAbsoluteEvent<Remote> for Timed<[f64; 2]> {}
+impl Event<Remote> for Motion {
+    fn time(&self) -> u64 {
+        self.time
+    }
 
-impl AbsolutePositionEvent<Remote> for Timed<[f64; 2]> {
+    fn device(&self) -> WinitVirtualDevice {
+        WinitVirtualDevice
+    }
+}
+
+impl PointerMotionAbsoluteEvent<Remote> for Motion {}
+
+impl AbsolutePositionEvent<Remote> for Motion {
     fn x(&self) -> f64 {
         self.data[0]
     }

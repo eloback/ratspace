@@ -1,7 +1,7 @@
 //! Private, versioned local viewer protocol. Each packet and its optional file
 //! descriptor arrive together. Pixels and clipboard text never go through JSON.
 mod pointer;
-pub(crate) use pointer::Pointer;
+pub(crate) use pointer::{Motion, Pointer};
 
 use super::Info;
 use anyhow::{Context, Result, bail};
@@ -86,6 +86,9 @@ pub enum Reply {
         modifier: Option<u64>,
     },
     Cursor(Option<String>),
+    /// Keep the cursor in this part of the output (normalized left, top, right
+    /// and bottom) while an app captures the pointer.
+    Confine(Option<[f64; 4]>),
     /// Ask a TTY viewer to re-read its own local pointer settings.
     ReloadPointer,
     ReadClipboard,
