@@ -2459,10 +2459,17 @@ fn unavailable_render_node_falls_back_to_shared_memory() {
 }
 
 #[test]
-#[ignore = "requires a DRM render node with EGL and linear DMA-BUF support"]
+#[ignore = "requires a DRM render node with EGL"]
 fn gpu_session_resizes_and_survives_import_rejection_and_reattach() {
     use std::os::unix::fs::MetadataExt;
-    let node = std::fs::metadata("/dev/dri/renderD128").unwrap().rdev();
+    for n in 128..=191 {
+        if let Ok(meta) = std::fs::metadata(format!("/dev/dri/renderD{n}")) {
+            check_gpu_session(meta.rdev());
+        }
+    }
+}
+
+fn check_gpu_session(node: u64) {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
     let peer = Viewer::connect(&info);

@@ -38,6 +38,7 @@ impl GpuFrame {
         regions: &[[i32; 4]],
         slot: usize,
         stride: Option<u32>,
+        modifier: Option<u64>,
         fd: Option<OwnedFd>,
         import: impl FnOnce(&Dmabuf) -> bool,
     ) -> Result<bool> {
@@ -53,8 +54,8 @@ impl GpuFrame {
                     (size.0 as u32 * 4..=65536).contains(&stride),
                     "invalid GPU frame stride"
                 );
-                let mut builder =
-                    Dmabuf::builder(size, FORMAT, Modifier::Linear, DmabufFlags::empty());
+                let modifier = modifier.map_or(Modifier::Linear, Modifier::from);
+                let mut builder = Dmabuf::builder(size, FORMAT, modifier, DmabufFlags::empty());
                 builder.add_plane(fd, 0, 0, stride);
                 let buffer = builder.build().context("invalid GPU buffer")?;
                 if !import(&buffer) {
@@ -101,6 +102,7 @@ mod tests {
                         &[[0, 0, 800, 480]],
                         slot,
                         Some(3200),
+                        None,
                         descriptor(),
                         |_| true
                     )
@@ -110,7 +112,7 @@ mod tests {
         let previous = frame.damage.current_commit();
         assert!(
             frame
-                .update(size, &[[4, 5, 6, 7]], 0, None, None, |_| panic!(
+                .update(size, &[[4, 5, 6, 7]], 0, None, None, None, |_| panic!(
                     "unexpected import"
                 ))
                 .unwrap()
@@ -131,26 +133,34 @@ mod tests {
         ] {
             assert!(
                 frame
-                    .update(size, &[area], slot, Some(stride), descriptor(), |_| panic!(
-                        "invalid buffer was imported"
-                    ))
+                    .update(
+                        size,
+                        &[area],
+                        slot,
+                        Some(stride),
+                        None,
+                        descriptor(),
+                        |_| panic!("invalid buffer was imported")
+                    )
                     .is_err()
             );
         }
         assert!(
             frame
-                .update(size, &[damage], 0, None, None, |_| true)
+                .update(size, &[damage], 0, None, None, None, |_| true)
                 .is_err()
         );
         assert!(
             frame
-                .update(size, &[damage], 0, Some(3200), descriptor(), |_| true)
+                .update(size, &[damage], 0, Some(3200), None, descriptor(), |_| true)
                 .unwrap()
         );
         let previous = frame.buffer().clone();
         assert!(
             !frame
-                .update(size, &[damage], 1, Some(3200), descriptor(), |_| false)
+                .update(size, &[damage], 1, Some(3200), None, descriptor(), |_| {
+                    false
+                })
                 .unwrap()
         );
         assert_eq!(frame.buffer(), &previous);
