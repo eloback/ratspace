@@ -75,6 +75,7 @@ impl Gpu {
     }
 
     pub fn advertise(&self, state: &mut State) {
+        state.install_explicit_sync(self.node);
         let global = output::dmabuf_global(state, &self.renderer.borrow(), Some(self.node));
         let renderer = self.renderer.clone();
         state.install_dmabuf_support(
