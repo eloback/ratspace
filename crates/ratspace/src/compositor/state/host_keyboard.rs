@@ -31,7 +31,7 @@ impl State {
         // behind the lock should remain unfocused.
         self.clipboard_focus(focused);
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
-        let time = Clock::<Monotonic>::new().now().as_micros() as u32;
+        let time = Clock::<Monotonic>::new().now().as_millis();
         if focused {
             // Wayland reports keys already held on entry without a key press.
             // Restore modifiers only. Never type text or toggle a lock here.

@@ -93,7 +93,7 @@ impl State {
                     } else if self.dragged_pane.is_some() {
                         self.update_drag_target((point.x, point.y));
                     } else {
-                        self.send_pointer_motion(point, Event::time(&event) as u32);
+                        self.send_pointer_motion(point, Event::time_msec(&event));
                     }
                 }
                 self.update_hover_focus();
@@ -118,7 +118,7 @@ impl State {
                 } else if self.dragged_pane.is_some() {
                     self.update_drag_target((point.x, point.y));
                 } else {
-                    self.send_pointer_motion(point, Event::time(&event) as u32);
+                    self.send_pointer_motion(point, Event::time_msec(&event));
                 }
                 self.update_hover_focus();
                 None
@@ -162,11 +162,11 @@ impl State {
                                 }
                                 if !dragging && (!border || surface.is_some()) {
                                     let point = Point::<f64, Logical>::from(location);
-                                    self.send_pointer_motion(point, Event::time(&event) as u32);
+                                    self.send_pointer_motion(point, Event::time_msec(&event));
                                     self.send_pointer_button(
                                         event.button_code(),
                                         event.state(),
-                                        Event::time(&event) as u32,
+                                        Event::time_msec(&event),
                                     );
                                 }
                             }
@@ -176,11 +176,11 @@ impl State {
                                 self.finish_drag(source, location);
                             } else {
                                 let point = Point::<f64, Logical>::from(location);
-                                self.send_pointer_motion(point, Event::time(&event) as u32);
+                                self.send_pointer_motion(point, Event::time_msec(&event));
                                 self.send_pointer_button(
                                     event.button_code(),
                                     event.state(),
-                                    Event::time(&event) as u32,
+                                    Event::time_msec(&event),
                                 );
                             }
                         }
@@ -188,11 +188,11 @@ impl State {
                 } else {
                     let point =
                         Point::<f64, Logical>::from(self.pointer_location.unwrap_or((0.0, 0.0)));
-                    self.send_pointer_motion(point, Event::time(&event) as u32);
+                    self.send_pointer_motion(point, Event::time_msec(&event));
                     self.send_pointer_button(
                         event.button_code(),
                         event.state(),
-                        Event::time(&event) as u32,
+                        Event::time_msec(&event),
                     );
                 }
                 self.update_hover_focus();
@@ -226,7 +226,7 @@ impl State {
                 if self.scroll_terminal::<I>((point.x, point.y), &event) {
                     return None;
                 }
-                self.send_pointer_motion(point, Event::time(&event) as u32);
+                self.send_pointer_motion(point, Event::time_msec(&event));
                 self.forward_scroll::<I>(&event);
                 None
             }

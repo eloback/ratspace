@@ -403,7 +403,7 @@ impl State {
                 return self.process_key(
                     event.key_code(),
                     event.state(),
-                    event.time() as u32,
+                    event.time_msec(),
                     allow_vt_switch,
                 );
             }
@@ -458,7 +458,7 @@ impl State {
         self.process_key(
             event.key_code(),
             event.state(),
-            Event::time(&event) as u32,
+            Event::time_msec(&event),
             allow_vt_switch,
         )
     }

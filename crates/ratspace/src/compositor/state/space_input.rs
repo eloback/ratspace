@@ -46,7 +46,7 @@ impl State {
                     && let Some(geometry) = self.desktop.output_geometry(output)
                 {
                     let point = event.position_transformed(geometry.size);
-                    self.space_motion((point.x, point.y), Event::time(&event) as u32);
+                    self.space_motion((point.x, point.y), Event::time_msec(&event));
                 }
                 None
             }
@@ -64,13 +64,13 @@ impl State {
                         (x + delta.x).clamp(0.0, width),
                         (y + delta.y).clamp(0.0, height),
                     ),
-                    Event::time(&event) as u32,
+                    Event::time_msec(&event),
                 );
                 None
             }
             InputEvent::PointerButton { event } => {
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                let time = Event::time(&event) as u32;
+                let time = Event::time_msec(&event);
                 if self.space.snapshots.is_some() {
                     if event.button() == Some(MouseButton::Left) {
                         self.snapshot_button(location, event.state() == ButtonState::Pressed);
