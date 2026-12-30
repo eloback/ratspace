@@ -358,7 +358,7 @@ Send `session.stream` on the private socket to upgrade directly to binary frames
 
 1. The host writes `RSPC`, a little-endian 16-bit version (1) and 32-bit capability flags. The client replies with the shared capabilities. Both ends require cell updates.
 2. Each packet starts with a kind (1 byte), pane ID (8 bytes), wire length and decoded length (4 bytes each). Integers are little-endian. Different lengths indicate an LZ4 block. Channel zero carries session control.
-3. Read the workspace description, then subscribe to visible pane IDs and set an image size limit. Apply each binary grid update before acknowledging its pane. The host keeps one update in flight per pane and coalesces changes while waiting.
+3. Read the workspace description, then subscribe to visible pane IDs and set an image size limit. Apply each binary grid update before acknowledging its pane. The host keeps one update in flight per pane and coalesces changes while waiting. With the JPEG capability (32), graphical panes send `Picture` packets (kind 13) instead: cell columns, cell rows, image width and height as four 16-bit values, then one JPEG. A picture replaces the pane's grid and image. Acknowledge it like a grid. `ratspace-client` decodes it into the same update.
 4. After reconnecting, check the session generation before reusing pane IDs. Discard old grids and subscribe again. Never replay pending input.
 
 The local graphical viewer keeps its separate shared-memory and DMA-BUF path.
