@@ -95,6 +95,26 @@ For interactive programs, use `ExecPopup` in the multiplexer. Press the shortcut
 { key = "s", with = "alt", action = "ExecPopup", command = ["systemctl-tui"], width = 90, height = 90 },
 ```
 
+## Lock the screen
+
+Ratspace works with Wayland screen lockers such as [swaylock](https://github.com/swaywm/swaylock) and idle daemons such as [swayidle](https://github.com/swaywm/swayidle). Add a shortcut to lock the session:
+
+```toml
+{ key = "escape", action = "Exec", command = ["swaylock", "-f"] },
+```
+
+Run swayidle inside the session to lock it after 10 minutes and turn the display off a minute later with [wlopm](https://sr.ht/~leon_plickat/wlopm/):
+
+```sh
+swayidle -w timeout 600 'swaylock -f' timeout 660 'wlopm --off "*"' resume 'wlopm --on "*"'
+```
+
+- Any key or mouse movement turns the display on again. Only sessions on a [TTY](README.md) can turn it off.
+- Apps such as video players keep the session awake while their window is visible.
+- A lock covers one session and stays after detaching. A detached session never becomes idle. Run swayidle in each session you use.
+- If the locker crashes, the screen stays black. Start it again from another TTY with the session's `WAYLAND_DISPLAY`, shown by `ratspace session inspect NAME`.
+- A lock protects the display, keyboard and mouse. [Remote viewers](remotes.md) and the [API](api.md) keep working.
+
 ## Keyboard layout and options
 
 Set an XKB layout or options and run `ratspace reload`. Omit them to use the XKB defaults.

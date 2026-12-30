@@ -59,8 +59,10 @@ impl State {
     /// constraint. Returns the area the cursor must stay in. An empty area
     /// means the pointer is locked in place.
     pub(super) fn constrain_pointer(&mut self, motion: &mut Motion) -> Option<Area> {
-        // The desktop's own drags and Space move the cursor freely.
-        if self.resize_drag.is_some()
+        // The desktop's own drags and Space move the cursor freely. A game keeps
+        // no hold on the mouse behind a screen locker.
+        if self.locked()
+            || self.resize_drag.is_some()
             || self.dragged_pane.is_some()
             || (self.space.visible && self.fullscreen.is_none())
         {

@@ -31,7 +31,7 @@ use std::{
 };
 
 pub(in crate::compositor::state) struct Attachment {
-    socket: Arc<UnixStream>,
+    pub(in crate::compositor::state) socket: Arc<UnixStream>,
     buttons: HashSet<u32>,
     cursor: Option<CursorIcon>,
     confine: Option<Area>,
@@ -40,6 +40,7 @@ pub(in crate::compositor::state) struct Attachment {
     refresh_mhz: u32,
     render_node: Option<u64>,
     tty: bool,
+    pub(in crate::compositor::state) output_power: bool,
     switching: bool,
     pending: bool,
     dirty: bool,
@@ -171,6 +172,7 @@ impl State {
             refresh_mhz: 60_000,
             render_node: None,
             tty: false,
+            output_power: false,
             switching: false,
             pending: false,
             dirty: false,
@@ -185,6 +187,7 @@ impl State {
         visit: bool,
     ) -> Result<()> {
         ensure!(!self.detached(), "this session has no viewer");
+        ensure!(!self.locked(), "this session is locked");
         let peer = self.attachment.as_mut().unwrap();
         ensure!(!peer.switching, "a session switch is already in progress");
         // The viewer owns the window or VT. Pass the live connection to it
@@ -225,6 +228,13 @@ impl State {
         ) {
             self.schedule_save();
         }
+        // A release doesn't count, or a shortcut couldn't turn the display off.
+        if matches!(
+            &request,
+            Request::Key { pressed: true, .. } | Request::Pointer(_) | Request::Focus(true)
+        ) {
+            self.user_activity()?;
+        }
         let attachment = self.attachment.as_mut().unwrap();
         match request {
             Request::Resize {
@@ -232,6 +242,7 @@ impl State {
                 height,
                 scale,
                 tty,
+                output_power,
                 render_node,
                 refresh_mhz,
                 clipboard_offers,
@@ -250,6 +261,7 @@ impl State {
                     _ => 60_000, // Older viewers omit the refresh rate.
                 };
                 attachment.tty = tty;
+                attachment.output_power = output_power;
                 attachment.resize = Some((width, height, scale));
                 self.request_redraw();
             }
@@ -282,11 +294,11 @@ impl State {
             Request::Ready => {
                 ensure!(attachment.pending, "unexpected frame acknowledgement");
                 attachment.pending = false;
+                let dirty = std::mem::take(&mut attachment.dirty);
+                self.lock_acknowledged();
                 // The frame timer already fired while the viewer was reading.
                 // Reuse that tick instead of waiting a second refresh period.
-                if std::mem::take(&mut attachment.dirty)
-                    && let Some(output) = self.output.clone()
-                {
+                if dirty && let Some(output) = self.output.clone() {
                     self.render_view(&output)?;
                 }
             }
@@ -313,7 +325,7 @@ impl State {
                 } else {
                     KeyState::Released
                 };
-                if self.cast_key(code, pressed) {
+                if !self.locked() && self.cast_key(code, pressed) {
                     self.sync_viewer_cursor()?;
                     return Ok(());
                 }
@@ -324,7 +336,7 @@ impl State {
                 self.display_handle.flush_clients()?;
             }
             Request::Pointer(mut pointer) => {
-                if self.cast_pointer(&pointer) {
+                if !self.locked() && self.cast_pointer(&pointer) {
                     self.confine_viewer(None)?;
                     self.sync_viewer_cursor()?;
                     return Ok(());
@@ -396,6 +408,10 @@ impl State {
         let attachment = self.attachment.take().unwrap();
         let _ = attachment.socket.shutdown(Shutdown::Both);
         drop(attachment);
+        self.drop_output_power();
+        self.refresh_idle_inhibit();
+        // Nothing shows the desktop anymore.
+        self.confirm_lock();
         // Let the next attached session receive desktop messages. History
         // belongs to this host and survives the viewer going away.
         self.viewer_left_inbox();
@@ -414,6 +430,22 @@ impl State {
         }
         // The next viewer may have a different keyboard and pointer. A modal
         // grab left behind would also block control through the workspace API.
+        self.reset_gestures();
+        self.pointer_location = None;
+        self.pane_animations.clear();
+        self.floating_exit = None;
+        self.tab_transition = None;
+        self.window_fade = None;
+        if self.space.visible
+            && let Err(e) = self.animate_space()
+        {
+            eprintln!("ratspace: finish Space transition: {e:#}");
+        }
+        true
+    }
+
+    /// Drop everything a held key or button started.
+    pub(in crate::compositor::state) fn reset_gestures(&mut self) {
         self.pane_mode = None;
         self.pane_repeat = None;
         self.notice = None;
@@ -439,17 +471,6 @@ impl State {
         self.resize_drag = None;
         self.cancel_link();
         self.space.snapshots = None;
-        self.pointer_location = None;
-        self.pane_animations.clear();
-        self.floating_exit = None;
-        self.tab_transition = None;
-        self.window_fade = None;
-        if self.space.visible
-            && let Err(e) = self.animate_space()
-        {
-            eprintln!("ratspace: finish Space transition: {e:#}");
-        }
-        true
     }
 
     fn confine_viewer(&mut self, area: Option<Area>) -> Result<()> {
@@ -513,6 +534,7 @@ impl State {
                 if first {
                     let tty = peer.tty;
                     self.activate_notifications(tty);
+                    self.refresh_idle_inhibit();
                     self.wallpapers.load_or_warn();
                 }
                 self.set_output_size(width, height, scale)?;
@@ -547,6 +569,7 @@ impl State {
             } else {
                 peer.stats.unchanged += 1;
             }
+            self.lock_presented(pending);
             if self.cast.active() {
                 self.present_cast(pending);
             }

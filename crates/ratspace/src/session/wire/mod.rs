@@ -32,6 +32,9 @@ pub enum Request {
         scale: f64,
         #[serde(default)]
         tty: bool,
+        /// Only such a viewer can receive OutputPower.
+        #[serde(default)]
+        output_power: bool,
         #[serde(default)]
         refresh_mhz: u32,
         #[serde(default)]
@@ -99,6 +102,8 @@ pub enum Reply {
     ReloadPointer,
     ClipboardOffers,
     ReadHostPng,
+    /// Turn the display off, or on again.
+    OutputPower(bool),
     ReadClipboard,
     WriteClipboard,
 }

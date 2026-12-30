@@ -65,6 +65,7 @@ impl CompositorHandler for State {
             self.map_toplevel(toplevel);
         }
         self.commit_window(surface);
+        self.refresh_lock_pointer();
         // A tab switch or camera movement will redraw the latest hidden buffer.
         if self
             .output

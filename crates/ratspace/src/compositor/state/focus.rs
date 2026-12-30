@@ -268,6 +268,10 @@ impl State {
             self.forward_pointer(event);
             return None;
         }
+        if self.locked() && !matches!(&event, InputEvent::Keyboard { .. }) {
+            self.lock_pointer(event);
+            return None;
+        }
         if self.idle() && !matches!(&event, InputEvent::Keyboard { .. }) {
             return None;
         }
@@ -313,6 +317,10 @@ impl State {
 
         if self.viewer.is_some() {
             return self.forward_key(key_code, key_state, time, allow_vt_switch);
+        }
+        if self.locked() {
+            self.lock_key(key_code, key_state, time);
+            return None;
         }
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
@@ -1085,15 +1093,10 @@ impl State {
         self.pending_hover = None;
         self.compose.reset();
         self.shell_key_repeat = None;
-        let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let layer = self.exclusive_layer();
         self.layer_focus = layer.clone();
         self.release_popup_grab(layer.as_ref().or(surface.as_ref()));
-        keyboard.set_focus(
-            self,
-            layer.or_else(|| surface.clone()),
-            SERIAL_COUNTER.next_serial(),
-        );
+        self.focus_keyboard(layer.or_else(|| surface.clone()));
         self.app_focus = surface;
     }
 }
