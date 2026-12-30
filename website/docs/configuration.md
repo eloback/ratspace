@@ -169,6 +169,20 @@ Under `[compositor.animations]`, set durations in milliseconds, such as `tab_ms 
 
 Session rendering follows the display refresh rate up to 60 FPS. Change `max_fps` under `[output]` to set a different limit. Check it with `ratspace workspace stats`.
 
+## Remote apps
+
+`[stream]` sets how this session sends graphical apps to [remote and terminal viewers](remotes.md). Viewers that support it get JPEG frames, about 25 times smaller than raw pixels. Older viewers get raw pixels.
+
+```toml
+[stream]
+max_fps = 30 # app frames per second for each viewer, 5 to 240
+jpeg_quality = 85 # 1 to 100, or 0 to always send raw pixels
+max_width = 1600 # largest app frame to ask of a remote session
+max_height = 960
+```
+
+`max_fps` and `jpeg_quality` apply on the machine running the apps. `max_width` and `max_height` apply on the machine viewing them. They go up to 2560 x 1600 for JPEG; raw pixels stop at 1600 x 960. Each frame waits for the viewer to receive the previous one, so a slow link still lowers the frame rate and then the size.
+
 ## Wallpaper
 
 Use a PNG, JPEG or WebP in the multiplexer. Space keeps its starfield.

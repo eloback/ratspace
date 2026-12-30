@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `d8a62c6` (v0.5.0 plus 60 commits)
-- **Patches:** 11 kept, 3 dropped
+- **Patches:** 12 kept, 3 dropped
 - **Upstream status checked:** 2026-12-30
 
 ## Patches
@@ -41,6 +41,12 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 
 The screen lock patch also changes code from the mouse capture patch, so keep
 their order.
+
+### Remote viewers
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **JPEG app frames**<br>`feat(protocol)`, `feat(stream)`, `docs`, merged from `feat/stream-quality` | Remote apps arrive as JPEG, about 25 times smaller than raw pixels, rendered at the viewer's size on the GPU. `[stream]` sets the frame rate, quality and size (up to 2560 x 1600) | To propose | +419 −28 |
 
 ## Dropped
 
