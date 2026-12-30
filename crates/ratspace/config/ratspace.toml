@@ -26,6 +26,7 @@ max_fps = 30 # Frames per second for each app a remote or terminal viewer sees, 
 jpeg_quality = 85 # 1 to 100 for viewers that decode JPEG. 0 sends raw pixels.
 max_width = 1600 # Largest app frame to ask of a remote session, up to 2560 x 1600.
 max_height = 960 # Raw pixels stop at 1600 x 960.
+follow_viewer_size = false # While no local screen shows a session, resize it to the remote desktop viewing it.
 
 [env]
 TERM = "xterm-256color"
