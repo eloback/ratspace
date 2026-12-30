@@ -23,6 +23,12 @@ hover_focus_delay_ms = 0 # 0 to 5000 ms; 0 focuses immediately.
 max_fps = 60 # Session rendering ceiling, also limited by the attached display.
 scale = 1.0 # TTY only, 1.0 to 4.0. Restart or reattach to apply.
 
+[stream]
+max_fps = 30 # Frames per second for each app a remote or terminal viewer sees, 5 to 240.
+jpeg_quality = 85 # 1 to 100 for viewers that decode JPEG. 0 sends raw pixels.
+max_width = 1600 # Largest app frame to ask of a remote session, up to 2560 x 1600.
+max_height = 960 # Raw pixels stop at 1600 x 960.
+
 [env]
 TERM = "xterm-256color"
 XDG_SESSION_TYPE = "wayland"
