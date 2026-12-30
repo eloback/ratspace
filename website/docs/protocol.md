@@ -195,6 +195,7 @@ and clears its state. Session recovery restores links, never payloads.
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `clipboard.list` | None | Entries, newest first |
+| `clipboard.copy` | `text` | Copy the text, adding it to the history |
 | `clipboard.select` | `id` | Make the entry the current clipboard |
 | `clipboard.delete` | `id` | Remove the entry from the history |
 
