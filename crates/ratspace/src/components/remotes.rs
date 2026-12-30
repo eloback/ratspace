@@ -39,6 +39,7 @@ struct Remotes {
     message: String,
     message_scroll: Option<u16>,
     ticket: Option<String>,
+    copied: bool,
 }
 
 pub(super) fn run() -> Result<()> {
@@ -204,7 +205,7 @@ impl Remotes {
             'p' | '+' | 'x' | 'g' => {
                 let req = match key {
                     'p' => json!({"cmd":"pair"}),
-                    '+' => json!({"cmd":"join","ticket":text.trim()}),
+                    '+' => json!({"cmd":"join","ticket":invitation(&text)}),
                     'g' => {
                         json!({"cmd":"allow","host":host,"port":text.trim_start_matches('-').parse::<u16>()?,"remove":text.starts_with('-')})
                     }
@@ -278,6 +279,13 @@ impl Remotes {
             }
             return Ok(());
         }
+        if let Some(ticket) = &self.ticket
+            && matches!(key, Char('y' | 'c'))
+        {
+            copy(ticket)?;
+            self.copied = true;
+            return Ok(());
+        }
         if self.pending || self.ticket.is_some() {
             return Ok(());
         }
@@ -346,6 +354,7 @@ impl Remotes {
             }
             Ok(Reply::Data(v)) if v["invitation"].is_string() => {
                 self.ticket = v["invitation"].as_str().map(String::from);
+                self.copied = false;
                 String::new()
             }
             Ok(Reply::Data(v)) if v["sessions"].is_array() => {
@@ -407,6 +416,19 @@ impl Remotes {
         }
         true
     }
+}
+
+/// Stdout carries the component frame protocol, so copies go through the API.
+fn copy(text: &str) -> Result<()> {
+    workspace::call("clipboard.copy", &json!({"text":text}))?;
+    Ok(())
+}
+
+/// Accepts a bare invitation or the whole `ratspace join` line around it.
+fn invitation(text: &str) -> &str {
+    text.split_whitespace()
+        .find(|word| word.starts_with("rs1-"))
+        .unwrap_or(text.trim())
 }
 
 impl Component for Remotes {

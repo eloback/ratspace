@@ -17,8 +17,9 @@ impl Remotes {
         }
         if let Some(ticket) = &self.ticket {
             ratatui::widgets::Clear.render(buf.area, buf);
+            let copy = if self.copied { "Copied" } else { "y Copy" };
             Paragraph::new(format!(
-                "One use · 5 minutes · Esc to hide\n\nratspace join {ticket}"
+                "One use · 5 minutes · {copy} · Esc to hide\n\nratspace join {ticket}"
             ))
             .style(Style::new().fg(theme.ui.text).bg(theme.ui.background()))
             .wrap(Wrap { trim: false })
@@ -382,6 +383,19 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
         ui.draw(&mut buf);
         buf.content.iter().map(|cell| cell.symbol()).collect()
+    }
+
+    #[test]
+    fn invitation_offers_copy_and_join_accepts_the_copied_line() {
+        let mut ui = tree();
+        ui.complete(Ok(Reply::Data(json!({"invitation":"rs1-abc"}))));
+        let frame = render(&mut ui, 80, 8);
+        assert!(frame.contains("y Copy") && frame.contains("ratspace join rs1-abc"));
+        ui.copied = true;
+        assert!(render(&mut ui, 80, 8).contains("Copied"));
+        for text in ["rs1-abc", " rs1-abc\n", "ratspace join rs1-abc"] {
+            assert_eq!(super::super::invitation(text), "rs1-abc");
+        }
     }
 
     #[test]
