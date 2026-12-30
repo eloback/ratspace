@@ -265,6 +265,8 @@ pub(crate) struct State {
     star_interval: Option<Duration>,
     meteors: meteor::Meteors,
     max_fps: u16,
+    /// App frames for viewers of this session, and the size asked of remote ones.
+    pub(super) stream_config: crate::config::StreamConfig,
     detach_on_close: bool,
     /// A quick quit from the splash should not add an unused desktop to the picker.
     pub(super) discard_checkpoint: bool,
@@ -583,6 +585,7 @@ impl State {
             star_interval: config.theme.space.interval(),
             meteors: Default::default(),
             max_fps: config.output.max_fps,
+            stream_config: config.stream,
             detach_on_close: config.compositor.detach_on_close,
             discard_checkpoint: false,
             failure: None,
