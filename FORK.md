@@ -4,20 +4,19 @@ Upstream [Ratspace](https://github.com/orhun/ratspace) plus a few patches, one
 commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
-- **Based on:** upstream `main` at `d8a62c6` (v0.5.0 plus 60 commits)
-- **Patches:** 14 kept, 3 dropped
+- **Based on:** upstream `main` at `f2fb063` (v0.5.0 plus 76 commits)
+- **Patches:** 13 kept, 4 dropped
 - **Upstream status checked:** 2026-12-30
 
 ## Patches
 
-Find a patch's commit with `git log --oneline d8a62c6..fork`. Lines are those
+Find a patch's commit with `git log --oneline f2fb063..fork`. Lines are those
 added and removed: the bigger the patch, the likelier a conflict when updating.
 
 ### Input
 
 | Patch | What it does | Upstream | Lines |
 | --- | --- | --- | --- |
-| **Flat mouse acceleration**<br>`feat(config)` | Adds `pointer.mouse_acceleration_profile = "flat"`: the pointer moves the same distance at every speed | PR open: [#55](https://github.com/orhun/ratspace/pull/55), for [#49](https://github.com/orhun/ratspace/issues/49) | +57 −2 |
 | **Mouse capture**<br>`feat(input)` | Relative motion and pointer constraints, so games can capture the mouse | To propose | +473 −24 |
 | **Virtual keyboard**<br>`feat(input)` | `zwp_virtual_keyboard_v1`, so `wtype` and `pass-menu` can type into apps | To propose | +17 |
 | **Event times**<br>`fix(input)` | Sends milliseconds. Timestamps jumped, which can confuse double clicks and scrolling | To propose | +20 −20 |
@@ -48,7 +47,7 @@ their order.
 | --- | --- | --- | --- |
 | **JPEG app frames**<br>`feat(protocol)`, `feat(stream)`, `docs`, merged from `feat/stream-quality` | Remote apps arrive as JPEG, about 25 times smaller than raw pixels, rendered at the viewer's size on the GPU. `[stream]` sets the frame rate, quality and size (up to 2560 x 1600) | To propose | +419 −28 |
 | **Follow the viewer's size**<br>`feat(stream)`, merged from `feat/follow-viewer-size` | With `stream.follow_viewer_size`, a session no local screen shows takes the screen size of the remote desktop viewing it. Builds on the JPEG patch | To propose | +193 −2 |
-| **Copy the pairing invitation**<br>`feat(remotes)`, `docs` |  <kbd>y</kbd> in Remotes copies the `rs1-` invitation. Adds the `clipboard.copy` API method, and Join accepts a pasted `ratspace join` line | To propose: branch `feat/copy-pairing-code` has the same commits on upstream `main`, ready for a PR | +67 −2 |
+| **Copy the pairing invitation**<br>`feat(remotes)`, `docs` | <kbd>y</kbd> in Remotes copies the `rs1-` invitation. Adds the `clipboard.copy` API method, and Join accepts a pasted `ratspace join` line | To propose: branch `feat/copy-pairing-code` has the same commits on upstream `main`, ready for a PR | +67 −2 |
 
 ## Dropped
 
@@ -57,6 +56,7 @@ their order.
 | SSH installer test in the Nix sandbox | [#41](https://github.com/orhun/ratspace/pull/41) |
 | Screen sharing turning black (sample the front DMA-BUF via a texture) | [#48](https://github.com/orhun/ratspace/pull/48) |
 | `[env]` can set `DISPLAY` | [#52](https://github.com/orhun/ratspace/pull/52), as part of its own X11 support |
+| Flat mouse acceleration (`pointer.mouse_acceleration_profile = "flat"`) | [#55](https://github.com/orhun/ratspace/pull/55), merged from our PR |
 
 ## Known limits
 
@@ -72,7 +72,7 @@ their order.
 
    ```sh
    git fetch upstream
-   git rebase --onto upstream/main d8a62c6 fork
+   git rebase --rebase-merges --onto upstream/main f2fb063 fork
    ```
 
 2. Build, which also runs the tests. A few upstream session tests are flaky, so
