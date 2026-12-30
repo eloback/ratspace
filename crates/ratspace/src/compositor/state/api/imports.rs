@@ -791,11 +791,35 @@ impl State {
                     .take(128)
             };
             let size = (self.stream_config.max_width, self.stream_config.max_height);
-            if !visible().eq(c.visible.iter().copied()) || c.image_size != size {
+            // A full desktop on a screen offers that screen's size and scale,
+            // which a detached host may take on (stream.follow_viewer_size
+            // there). Without a screen there is nothing to match.
+            let output = (c.desktop && !self.detached()).then(|| {
+                let (w, h) = self.output_size;
+                let scale = self
+                    .output
+                    .as_ref()
+                    .map_or(1., |o| o.current_scale().fractional_scale());
+                (
+                    (
+                        u16::try_from(w).unwrap_or(u16::MAX),
+                        u16::try_from(h).unwrap_or(u16::MAX),
+                    ),
+                    scale,
+                )
+            });
+            if !visible().eq(c.visible.iter().copied())
+                || c.image_size != size
+                || c.output != output
+            {
                 let ids: Vec<_> = visible().collect();
-                if sender.subscribe(ids.clone(), size.0, size.1).is_ok() {
+                if sender
+                    .subscribe_with_output(ids.clone(), size.0, size.1, output)
+                    .is_ok()
+                {
                     c.visible = ids;
                     c.image_size = size;
+                    c.output = output;
                     check_sizes = true;
                     c.focus = c.focus.filter(|n| c.visible.contains(n));
                 }

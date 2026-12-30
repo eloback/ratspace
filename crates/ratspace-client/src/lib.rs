@@ -64,6 +64,18 @@ impl Sender {
     }
 
     pub fn subscribe(&self, panes: Vec<u64>, max_width: u16, max_height: u16) -> Result<()> {
+        self.subscribe_with_output(panes, max_width, max_height, None)
+    }
+
+    /// Subscribe as a viewer of the whole session, offering this screen's size
+    /// in pixels and its display scale.
+    pub fn subscribe_with_output(
+        &self,
+        panes: Vec<u64>,
+        max_width: u16,
+        max_height: u16,
+        output: Option<((u16, u16), f64)>,
+    ) -> Result<()> {
         self.send(
             Kind::Subscribe,
             0,
@@ -71,6 +83,8 @@ impl Sender {
                 panes,
                 max_width,
                 max_height,
+                output: output.map(|(size, _)| size),
+                output_scale: output.map(|(_, scale)| scale),
             },
         )
     }

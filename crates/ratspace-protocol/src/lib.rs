@@ -269,6 +269,13 @@ pub struct Subscription {
     pub panes: Vec<u64>,
     pub max_width: u16,
     pub max_height: u16,
+    /// The viewer's screen size, sent by a viewer showing the whole session.
+    /// A detached host may take it on. Older hosts ignore the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<(u16, u16)>,
+    /// The viewer's display scale, sent with `output`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_scale: Option<f64>,
 }
 
 #[cfg(test)]
@@ -341,6 +348,25 @@ mod tests {
         assert!(Picture::decode(&big.encode(&[1])).is_err());
         assert!(Picture::decode(&p.encode(&[])).is_err());
         assert!(Picture::decode(&[1, 2, 3]).is_err());
+    }
+
+    #[test]
+    fn subscriptions_without_a_screen_size_match_older_peers() {
+        let old: Subscription =
+            serde_json::from_str(r#"{"panes":[1],"max_width":120,"max_height":60}"#).unwrap();
+        assert_eq!(old.output, None);
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("output"), "{json}");
+        assert_eq!(old.output_scale, None);
+        let new = Subscription {
+            output: Some((1920, 1200)),
+            output_scale: Some(1.25),
+            ..old
+        };
+        let back: Subscription =
+            serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
+        assert_eq!(back.output, Some((1920, 1200)));
+        assert_eq!(back.output_scale, Some(1.25));
     }
 
     #[test]

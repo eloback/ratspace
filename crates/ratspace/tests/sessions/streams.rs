@@ -1169,3 +1169,55 @@ fn persistent_viewers_leave_room_for_control_calls() {
     assert_eq!(home.run(&["pane", "list"])[0]["id"], "pane-1");
     drop(viewers);
 }
+
+#[test]
+fn a_detached_session_takes_a_desktop_viewers_size_only_when_enabled() {
+    for follow in [false, true] {
+        let home = Home::new();
+        home.config(&format!("stream.follow_viewer_size = {follow}"));
+        let info = home.run(&["session", "create", "streams", "--size", "1280x720"]);
+        let size = || {
+            let s = home.run(&["session", "inspect", "streams"]);
+            (s["width"].as_i64().unwrap(), s["height"].as_i64().unwrap())
+        };
+        let first = connect(&info);
+        first
+            .sender
+            .subscribe_with_output(vec![1], 120, 60, Some(((960, 600), 1.)))
+            .unwrap();
+        if !follow {
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(size(), (1280, 720));
+            drop(first);
+            home.run(&["session", "stop", "streams"]);
+            continue;
+        }
+        super::until(|| size() == (960, 600));
+        // The latest offer wins, and its viewer leaving hands the size back.
+        let second = connect(&info);
+        second
+            .sender
+            .subscribe_with_output(vec![1], 120, 60, Some(((1440, 900), 1.)))
+            .unwrap();
+        super::until(|| size() == (1440, 900));
+        drop(second);
+        super::until(|| size() == (960, 600));
+        // Switching to a pane import withdraws the offer but keeps the size.
+        let third = connect(&info);
+        third
+            .sender
+            .subscribe_with_output(vec![1], 120, 60, Some(((1000, 700), 1.)))
+            .unwrap();
+        super::until(|| size() == (1000, 700));
+        third.sender.subscribe(vec![1], 120, 60).unwrap();
+        super::until(|| size() == (960, 600));
+        // A size from the network stays within what a local screen may set.
+        first
+            .sender
+            .subscribe_with_output(vec![1], 120, 60, Some(((10, 10), 1.)))
+            .unwrap();
+        super::until(|| size() == (320, 200));
+        drop((first, third));
+        home.run(&["session", "stop", "streams"]);
+    }
+}

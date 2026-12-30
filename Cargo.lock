@@ -4849,6 +4849,7 @@ version = "0.6.0"
 dependencies = [
  "lz4_flex",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
