@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `d8a62c6` (v0.5.0 plus 60 commits)
-- **Patches:** 13 kept, 3 dropped
+- **Patches:** 14 kept, 3 dropped
 - **Upstream status checked:** 2026-12-30
 
 ## Patches
@@ -48,6 +48,7 @@ their order.
 | --- | --- | --- | --- |
 | **JPEG app frames**<br>`feat(protocol)`, `feat(stream)`, `docs`, merged from `feat/stream-quality` | Remote apps arrive as JPEG, about 25 times smaller than raw pixels, rendered at the viewer's size on the GPU. `[stream]` sets the frame rate, quality and size (up to 2560 x 1600) | To propose | +419 −28 |
 | **Follow the viewer's size**<br>`feat(stream)`, merged from `feat/follow-viewer-size` | With `stream.follow_viewer_size`, a session no local screen shows takes the screen size of the remote desktop viewing it. Builds on the JPEG patch | To propose | +193 −2 |
+| **Copy the pairing invitation**<br>`feat(remotes)`, `docs` |  <kbd>y</kbd> in Remotes copies the `rs1-` invitation. Adds the `clipboard.copy` API method, and Join accepts a pasted `ratspace join` line | To propose: branch `feat/copy-pairing-code` has the same commits on upstream `main`, ready for a PR | +67 −2 |
 
 ## Dropped
 
