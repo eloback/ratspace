@@ -202,6 +202,9 @@ pub(crate) struct StreamConfig {
     /// The largest app frame this session asks of a remote session.
     pub(crate) max_width: u16,
     pub(crate) max_height: u16,
+    /// While no screen on this machine shows the session, take the size of
+    /// a remote viewer showing all of it.
+    pub(crate) follow_viewer_size: bool,
 }
 
 impl Default for StreamConfig {
@@ -211,6 +214,7 @@ impl Default for StreamConfig {
             jpeg_quality: 85,
             max_width: ratspace_protocol::MAX_RAW_IMAGE.0,
             max_height: ratspace_protocol::MAX_RAW_IMAGE.1,
+            follow_viewer_size: false,
         }
     }
 }

@@ -441,6 +441,8 @@ impl State {
         {
             eprintln!("ratspace: finish Space transition: {e:#}");
         }
+        // A remote desktop viewer may still be watching at its own size.
+        self.follow_viewer_size();
         true
     }
 

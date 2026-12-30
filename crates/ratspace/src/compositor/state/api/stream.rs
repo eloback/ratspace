@@ -30,6 +30,8 @@ pub(super) struct Peer {
     pictures: FxHashMap<u64, Instant>,
     next_picture: Instant,
     divisor: u16,
+    /// When this viewer last offered a new screen size.
+    output_since: Option<Instant>,
 }
 
 impl Peer {
@@ -78,6 +80,43 @@ impl State {
         }
     }
 
+    /// With `stream.follow_viewer_size`, a session that no local screen shows
+    /// takes the size of the remote viewer that offered one most recently. A
+    /// local screen sets its own size when it attaches.
+    pub(in crate::compositor::state) fn follow_viewer_size(&mut self) {
+        if !self.stream_config.follow_viewer_size || !self.detached() {
+            return;
+        }
+        let Some(view) = self
+            .api
+            .peers
+            .iter()
+            .filter(|p| p.output_since.is_some())
+            .max_by_key(|p| p.output_since)
+            .map(|p| &p.view)
+        else {
+            return;
+        };
+        let Some((w, h)) = view.output else { return };
+        // The size came from the network: keep it within what a local screen
+        // may set, scaling a very large one down to the output budget.
+        let size = crate::output::headless::VirtualSize::fit(i32::from(w), i32::from(h));
+        let scale = view
+            .output_scale
+            .filter(|s| (0.5..=8.).contains(s))
+            .unwrap_or(1.);
+        let current = self
+            .output
+            .as_ref()
+            .map(|o| o.current_scale().fractional_scale());
+        if self.output_size == (size.width, size.height) && current == Some(scale) {
+            return;
+        }
+        if let Err(error) = self.set_output_size(size.width, size.height, scale) {
+            eprintln!("ratspace: follow the viewer's size: {error:#}");
+        }
+    }
+
     pub(in crate::compositor::state) fn viewer_left_inbox(&mut self) {
         // Keep a live D-Bus connection while remote viewers still need it.
         self.api.stream_inbox = !self.api.peers.is_empty();
@@ -106,14 +145,26 @@ impl State {
                     panes: vec![],
                     max_width: 0,
                     max_height: 0,
+                    output: None,
+                    output_scale: None,
                 },
+                output_since: None,
                 seen: FxHashMap::default(),
                 pictures: FxHashMap::default(),
                 next_picture: now,
                 divisor: 1,
             }),
             Message::End => {
+                let offered = self
+                    .api
+                    .peers
+                    .iter()
+                    .any(|p| p.id == cmd.id && p.output_since.is_some());
                 self.api.peers.retain(|p| p.id != cmd.id);
+                if offered {
+                    // Fall back to the next remote viewer's size.
+                    self.follow_viewer_size();
+                }
                 self.api.ports.remove_peer(cmd.id);
                 if self.api.peers.is_empty() && self.api.stream_inbox {
                     self.api.stream_inbox = false;
@@ -193,8 +244,19 @@ impl State {
                         });
                         peer.viewports.retain(|n, _| view.panes.contains(n));
                         peer.focus = peer.focus.filter(|id| view.panes.contains(id));
+                        let offer = (view.output, view.output_scale);
+                        let changed = offer != (peer.view.output, peer.view.output_scale);
+                        let withdrawn = view.output.is_none() && peer.output_since.is_some();
+                        if view.output.is_none() {
+                            peer.output_since = None;
+                        } else if changed {
+                            peer.output_since = Some(now);
+                        }
                         peer.view = view;
                         peer.draw = now;
+                        if changed || withdrawn {
+                            self.follow_viewer_size();
+                        }
                     }
                     Message::Action(n, action)
                         if action.starts_with("answer-")
