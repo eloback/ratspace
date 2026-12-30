@@ -122,6 +122,19 @@ pub struct Encoder {
 }
 
 impl Encoder {
+    /// The peer now shows a full-pane image sent outside this encoder, such
+    /// as a session picture. The next frame resets the cells and replaces or
+    /// clears that image.
+    pub fn image_sent_elsewhere(&mut self) {
+        self.previous = Buffer::empty(Rect::default());
+        self.image = Some(Image {
+            area: Rect::default(),
+            width: 0,
+            height: 0,
+            pixels: std::sync::Arc::from([]),
+        });
+    }
+
     pub fn set_config(&mut self, config: serde_json::Value) {
         if self.config != config {
             self.config = config;
@@ -253,6 +266,19 @@ pub struct Update {
 }
 
 impl Update {
+    /// A full frame holding only an image that covers it, as a session viewer
+    /// builds from a decoded app picture.
+    pub fn picture(image: Image) -> Self {
+        let area = image.area;
+        Self {
+            config: None,
+            image: Some(Some(image)),
+            area,
+            full: Some(Buffer::empty(area)),
+            cells: vec![],
+        }
+    }
+
     pub fn size(&self) -> (u16, u16) {
         (self.area.width, self.area.height)
     }
