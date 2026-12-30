@@ -230,6 +230,23 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
 }
 
 #[test]
+fn components_can_copy_text_to_the_clipboard() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    assert!(call("clipboard.copy", json!({"text": ""})).is_err());
+    let copied = call("clipboard.copy", json!({"text": "rs1-invite"})).unwrap();
+    assert_eq!(copied, json!({"copied": true}));
+    until(|| {
+        let entries = call("clipboard.list", json!({})).unwrap();
+        entries[0]["text"] == "rs1-invite"
+    });
+}
+
+#[test]
 fn holding_delete_removes_one_clipboard_entry() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

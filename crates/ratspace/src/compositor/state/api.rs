@@ -161,6 +161,10 @@ impl State {
                             .import_workspace(open.map(|o| *o), tx, &request.params)
                             .map_err(RpcError::from),
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
+                        server::Transport::Copy(text) if request.method == "clipboard.copy" => {
+                            state.copy_text(text.to_string());
+                            Ok(json!({"copied": true}))
+                        }
                         server::Transport::Copy(text) => {
                             state.offer_text(text);
                             Ok(json!({"selected": true}))
@@ -435,6 +439,7 @@ impl State {
                 {"method":"notification.invoke","description":"Invoke an action by id, revision and zero-based action index"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
                 {"method":"clipboard.list","description":"List clipboard history previews, newest first"},
+                {"method":"clipboard.copy","description":"Copy text to the clipboard and its history"},
                 {"method":"clipboard.select","description":"Make a history entry the current clipboard"},
                 {"method":"clipboard.delete","description":"Remove an entry from the clipboard history"},
                 {"method":"component.ports","description":"Inspect typed inputs, outputs and retained state"},

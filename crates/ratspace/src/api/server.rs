@@ -328,6 +328,10 @@ fn dispatch(
             Ok(paste) => Transport::Paste(paste),
             Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),
         },
+        "clipboard.copy" => match request.params["text"].as_str() {
+            Some(text) if !text.is_empty() => Transport::Copy(text.into()),
+            _ => return Ok(Response::error(request.id, -32602, "text is required")),
+        },
         "clipboard.select" => match clipboard::text(&request, history) {
             Ok(text) => Transport::Copy(text),
             Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
