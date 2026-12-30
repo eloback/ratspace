@@ -1,28 +1,54 @@
-# Patches on top of Ratspace
+# Ratspace fork
 
-The `fork` branch is upstream `main` at **d8a62c6** (v0.5.0 plus 60 commits)
-and the commits below, one per fix, so each can be dropped when upstream has it.
-`git log d8a62c6..fork` explains each one. The old fork, `old-fork` (desks, host
-daemon, web app), is no longer developed.
+Upstream [Ratspace](https://github.com/orhun/ratspace) plus a few patches, one
+commit each, so each can be dropped when upstream has it.
 
-| Commit | Without it | Upstream |
-| --- | --- | --- |
-| `fix(session)`: render on the GPU with NVIDIA | Sessions on NVIDIA render in software | to propose |
-| `fix(render)`: wait for the GPU before showing a window | Apps can flicker or show half-drawn frames on NVIDIA | to propose |
-| `feat(input)`: `zwp_virtual_keyboard_v1` | `wtype` and `pass-menu` can't type into apps | to propose |
-| `feat(config)`: a flat mouse acceleration profile | No flat mouse acceleration | open as [#55](https://github.com/orhun/ratspace/pull/55), for [#49](https://github.com/orhun/ratspace/issues/49) |
-| `fix(input)`: event times in milliseconds | Timestamps jump, which can confuse double clicks and scrolling | to propose |
-| `fix(input)`: drag and drop coordinates | Drops miss windows away from the top left | to propose |
-| `fix(input)`: no pointer motion before each scroll | Steam and other Chromium apps on X11 ignore scrolling | to propose |
-| `fix(costs)`: find agents run through Nix wrappers | Costs and session resume miss Claude Code and Codex | to propose |
-| `feat(input)`: relative motion and pointer constraints | Games can't capture the mouse | to propose |
-| `fix(session)`: keep modifiers held across a switch | A held leader stops working after switching sessions | to propose |
-| `feat(session)`: screen lockers, idle daemons and display power | swaylock, swayidle and wlopm don't work, so the screen never locks or turns off | to propose, from the `session-lock-idle` branch |
+- **Branch:** `fork`
+- **Based on:** upstream `main` at `d8a62c6` (v0.5.0 plus 60 commits)
+- **Patches:** 11 kept, 3 dropped
+- **Upstream status checked:** 2026-12-30
 
-Dropped because upstream has them: the SSH installer test in the Nix sandbox
-([#41](https://github.com/orhun/ratspace/pull/41)), sampling the front DMA-BUF
-via a texture ([#48](https://github.com/orhun/ratspace/pull/48)) and letting
-`[env]` set `DISPLAY` ([#52](https://github.com/orhun/ratspace/pull/52)).
+## Patches
+
+Find a patch's commit with `git log --oneline d8a62c6..fork`. Lines are those
+added and removed: the bigger the patch, the likelier a conflict when updating.
+
+### Input
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **Flat mouse acceleration**<br>`feat(config)` | Adds `pointer.mouse_acceleration_profile = "flat"`: the pointer moves the same distance at every speed | PR open: [#55](https://github.com/orhun/ratspace/pull/55), for [#49](https://github.com/orhun/ratspace/issues/49) | +57 −2 |
+| **Mouse capture**<br>`feat(input)` | Relative motion and pointer constraints, so games can capture the mouse | To propose | +473 −24 |
+| **Virtual keyboard**<br>`feat(input)` | `zwp_virtual_keyboard_v1`, so `wtype` and `pass-menu` can type into apps | To propose | +17 |
+| **Event times**<br>`fix(input)` | Sends milliseconds. Timestamps jumped, which can confuse double clicks and scrolling | To propose | +20 −20 |
+| **Drag and drop position**<br>`fix(input)` | Drops land in windows away from the top left | To propose | +5 −2 |
+| **Scrolling in X11 apps**<br>`fix(input)` | No pointer motion before each scroll, which made Steam and other Chromium apps ignore it | To propose | +8 −1 |
+
+### Rendering
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **NVIDIA GPU rendering**<br>`fix(session)` | Sessions on NVIDIA render on the GPU instead of in software | To propose | +75 −17 |
+| **Wait for the GPU**<br>`fix(render)` | No flicker or half-drawn windows on NVIDIA | To propose | +134 |
+
+### Sessions and agents
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **Screen lock, idle and display power**<br>`feat(session)` | Makes swaylock, swayidle and wlopm work | To propose, from the `session-lock-idle` branch | +1272 −43 |
+| **Held modifiers**<br>`fix(session)` | A held leader keeps working after switching sessions | To propose | +47 −21 |
+| **Agents in Nix wrappers**<br>`fix(costs)` | Costs and session resume find Claude Code and Codex | To propose | +2 −2 |
+
+The screen lock patch also changes code from the mouse capture patch, so keep
+their order.
+
+## Dropped
+
+| Patch | Now in upstream |
+| --- | --- |
+| SSH installer test in the Nix sandbox | [#41](https://github.com/orhun/ratspace/pull/41) |
+| Screen sharing turning black (sample the front DMA-BUF via a texture) | [#48](https://github.com/orhun/ratspace/pull/48) |
+| `[env]` can set `DISPLAY` | [#52](https://github.com/orhun/ratspace/pull/52), as part of its own X11 support |
 
 ## Known limits
 
@@ -33,14 +59,29 @@ via a texture ([#48](https://github.com/orhun/ratspace/pull/48)) and letting
 
 ## Update to a newer upstream
 
-```sh
-git fetch upstream
-git rebase --onto upstream/main d8a62c6 fork # skip commits upstream merged
-nix build .#ratspace                         # runs the tests
-# In `nix develop`, on a machine with a GPU:
-cargo test --features tty --test sessions -- --ignored gpu_session
-```
+1. Rebase. Git skips patches that upstream merged unchanged; skip any others
+   it now covers with `git rebase --skip`.
 
-Then update the base commit above.
+   ```sh
+   git fetch upstream
+   git rebase --onto upstream/main d8a62c6 fork
+   ```
 
-A few upstream session tests are flaky. Rerun before looking for a cause.
+2. Build, which also runs the tests. A few upstream session tests are flaky, so
+   rerun before looking for a cause.
+
+   ```sh
+   nix build .#ratspace
+   ```
+
+3. Test GPU sessions, on a machine with a GPU:
+
+   ```sh
+   nix develop -c cargo test --features tty --test sessions -- --ignored gpu_session
+   ```
+
+4. Update this file: the base commit (also in the commands), the patches and
+   their upstream status.
+
+The old fork (desks, host daemon, web app) is on `old-fork` and no longer
+developed.
