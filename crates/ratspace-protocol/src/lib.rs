@@ -13,7 +13,12 @@ pub const GRAPHICS: u32 = 2;
 pub const INPUT: u32 = 4;
 pub const PORTS: u32 = 8;
 pub const COMPONENTS: u32 = 16;
-pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS;
+/// Graphical app frames may arrive as JPEG `Picture` packets instead of raw pixels.
+pub const JPEG: u32 = 32;
+pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | JPEG;
+/// Largest app image a viewer can ask for. Raw pixels stop at [`MAX_RAW_IMAGE`].
+pub const MAX_IMAGE: (u16, u16) = (2560, 1600);
+pub const MAX_RAW_IMAGE: (u16, u16) = (1600, 960);
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_CONTROL: usize = 1024 * 1024;
 const MAGIC: &[u8; 4] = b"RSPC";
@@ -54,6 +59,9 @@ pub enum Kind {
     Action = 10,
     Stats = 11,
     Component = 12,
+    /// A graphical app frame: cell columns and rows, image width and height
+    /// (four `u16` values), then one JPEG. Sent only after negotiating [`JPEG`].
+    Picture = 13,
 }
 
 impl Kind {
@@ -72,13 +80,14 @@ impl Kind {
             10 => Action,
             11 => Stats,
             12 => Component,
+            13 => Picture,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
 
     fn limit(self) -> usize {
         match self {
-            Self::Grid => MAX_FRAME,
+            Self::Grid | Self::Picture => MAX_FRAME,
             Self::Ack | Self::Close => 0,
             Self::Subscribe | Self::Component => 4096,
             _ => MAX_CONTROL,
@@ -127,7 +136,8 @@ impl Packet {
         }
         let compressed;
         let mut data = &self.bytes;
-        if size >= 512 {
+        // JPEG data is already compressed.
+        if size >= 512 && self.kind != Kind::Picture {
             compressed = lz4_flex::block::compress(data);
             if compressed.len() < size {
                 data = &compressed;
@@ -141,6 +151,47 @@ impl Packet {
         out.write_all(&h)?;
         out.write_all(data)?;
         out.flush()
+    }
+}
+
+/// The size of a [`Kind::Picture`]: the cells it covers and its pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub cols: u16,
+    pub rows: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Picture {
+    pub fn encode(self, jpeg: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + jpeg.len());
+        for n in [self.cols, self.rows, self.width, self.height] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend_from_slice(jpeg);
+        out
+    }
+
+    /// Split a payload into its size and JPEG data, rejecting sizes a viewer
+    /// could not have asked for.
+    pub fn decode(bytes: &[u8]) -> io::Result<(Self, &[u8])> {
+        let (head, jpeg) = bytes.split_at_checked(8).ok_or(ErrorKind::InvalidData)?;
+        let n = |i: usize| u16::from_le_bytes([head[i], head[i + 1]]);
+        let p = Self {
+            cols: n(0),
+            rows: n(2),
+            width: n(4),
+            height: n(6),
+        };
+        if [p.cols, p.rows, p.width, p.height].contains(&0)
+            || p.width > MAX_IMAGE.0
+            || p.height > MAX_IMAGE.1
+            || jpeg.is_empty()
+        {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok((p, jpeg))
     }
 }
 
@@ -181,6 +232,31 @@ mod tests {
             assert_eq!(p.bytes, vec![42; n]);
         }
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn pictures_skip_compression_and_check_their_size() {
+        let p = Picture {
+            cols: 160,
+            rows: 48,
+            width: 1600,
+            height: 960,
+        };
+        let mut buf = vec![];
+        Packet::new(Kind::Picture, 3, p.encode(&[7; 4096]))
+            .write(&mut buf)
+            .unwrap();
+        assert_eq!(buf.len(), 17 + 8 + 4096);
+        let packet = Packet::read(&mut &buf[..]).unwrap();
+        assert_eq!(packet.kind, Kind::Picture);
+        assert_eq!(Picture::decode(&packet.bytes).unwrap(), (p, &[7; 4096][..]));
+        let big = Picture {
+            width: MAX_IMAGE.0 + 1,
+            ..p
+        };
+        assert!(Picture::decode(&big.encode(&[1])).is_err());
+        assert!(Picture::decode(&p.encode(&[])).is_err());
+        assert!(Picture::decode(&[1, 2, 3]).is_err());
     }
 
     #[test]
