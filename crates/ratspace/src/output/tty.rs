@@ -76,6 +76,10 @@ struct TtyBackend {
     frame_pending: bool,
     /// Whether this process currently owns the active VT session.
     session_active: bool,
+    /// Whether the display should be on.
+    powered: bool,
+    /// Whether the CRTC has been turned off.
+    blanked: bool,
     /// Whether changes arrived while a frame was pending.
     needs_redraw: bool,
     /// Whether an idle render callback has already been queued.
@@ -163,6 +167,8 @@ impl TtyOutput {
             crtc,
             frame_pending: false,
             session_active: session.is_active(),
+            powered: true,
+            blanked: false,
             needs_redraw: false,
             redraw_scheduled: false,
             callback_timer: None,
@@ -185,6 +191,16 @@ impl TtyOutput {
         let cursor_backend = Rc::clone(&backend);
         state.enable_software_cursor(move |settings| {
             cursor_backend.borrow_mut().pointer.reload(settings, scale)
+        });
+        let power_backend = Rc::clone(&backend);
+        state.set_power_switch(move |on| {
+            let mut backend = power_backend.borrow_mut();
+            backend.powered = on;
+            if on {
+                backend.blanked = false;
+            } else {
+                backend.blank();
+            }
         });
         let redraw_backend = Rc::clone(&backend);
         let redraw_handle = loop_handle.clone();
@@ -352,6 +368,7 @@ impl TtyOutput {
                             return;
                         }
                         backend.frame_pending = false;
+                        backend.blank();
                         backend.output.clone()
                     };
                     state.send_frame_callbacks(&output);
@@ -409,6 +426,9 @@ impl TtyOutput {
                     }
                     backend.drm_output.reset_buffers();
                     backend.session_active = true;
+                    // Returning to this VT counts as activity. The host agrees on focus.
+                    backend.powered = true;
+                    backend.blanked = false;
                     drop(backend);
                     state.host_focus(true);
                     state.activate_tty_portals();
@@ -435,6 +455,7 @@ impl TtyOutput {
         let should_schedule = {
             let mut backend = backend.borrow_mut();
             if !backend.session_active
+                || !backend.powered
                 || !backend.needs_redraw
                 || backend.frame_pending
                 || backend.redraw_scheduled
@@ -507,6 +528,21 @@ impl TtyBackend {
         }
     }
 
+    /// Turns the CRTC off if asked to, once no page flip is pending. The next
+    /// frame sets the mode again.
+    fn blank(&mut self) {
+        if self.powered || self.blanked || self.frame_pending || !self.session_active {
+            return;
+        }
+        match self.drm_output.with_compositor(|output| output.clear()) {
+            Ok(()) => {
+                self.drm_output.reset_buffers();
+                self.blanked = true;
+            }
+            Err(error) => eprintln!("ratspace: turn the display off: {error}"),
+        }
+    }
+
     /// Renders and queues a frame when the output is ready. Returns whether it was empty.
     fn render(&mut self, state: &mut State) -> Result<bool> {
         self.redraw_scheduled = false;
@@ -514,7 +550,7 @@ impl TtyBackend {
             self.needs_redraw = true;
             return Ok(false);
         }
-        if self.frame_pending {
+        if self.frame_pending || !self.powered {
             self.needs_redraw = true;
             return Ok(false);
         }

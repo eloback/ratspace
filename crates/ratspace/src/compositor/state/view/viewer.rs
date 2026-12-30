@@ -146,6 +146,7 @@ impl Viewer {
         (width, height): (i32, i32),
         scale: f64,
         tty: bool,
+        output_power: bool,
         render_node: Option<u64>,
         mode: Option<smithay::output::Mode>,
     ) -> Result<()> {
@@ -155,6 +156,7 @@ impl Viewer {
             height,
             scale,
             tty,
+            output_power,
             render_node,
             refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
@@ -252,6 +254,7 @@ impl State {
                     }
                 }
             }
+            Reply::OutputPower(on) => self.switch_display(on),
             Reply::Cursor(icon) => {
                 viewer.cursor = match icon {
                     Some(icon) => CursorImageStatus::Named(icon.parse().unwrap_or_default()),

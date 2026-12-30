@@ -1,6 +1,8 @@
 //! Exercise the real session host without requiring a graphics stack in CI.
 #[path = "viewer/cast.rs"]
 mod cast;
+#[path = "viewer/lock.rs"]
+mod lock;
 #[path = "viewer/notifications.rs"]
 mod notifications;
 #[path = "viewer/xwayland.rs"]
@@ -57,6 +59,10 @@ impl Viewer {
     }
 
     fn receive(&self) -> (Value, Option<File>) {
+        self.try_receive().unwrap()
+    }
+
+    fn try_receive(&self) -> std::io::Result<(Value, Option<File>)> {
         let mut bytes = [0; 1024];
         let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut control = RecvAncillaryBuffer::new(&mut storage);
@@ -65,13 +71,12 @@ impl Viewer {
             &mut [IoSliceMut::new(&mut bytes)],
             &mut control,
             RecvFlags::CMSG_CLOEXEC,
-        )
-        .unwrap();
+        )?;
         let file = control.drain().find_map(|msg| match msg {
             RecvAncillaryMessage::ScmRights(mut fds) => fds.next().map(File::from),
             _ => None,
         });
-        (serde_json::from_slice(&bytes[..msg.bytes]).unwrap(), file)
+        Ok((serde_json::from_slice(&bytes[..msg.bytes]).unwrap(), file))
     }
 
     fn attach(info: &Value) -> Self {

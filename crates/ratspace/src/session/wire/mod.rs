@@ -32,6 +32,9 @@ pub enum Request {
         scale: f64,
         #[serde(default)]
         tty: bool,
+        /// Only such a viewer can receive OutputPower.
+        #[serde(default)]
+        output_power: bool,
         #[serde(default)]
         refresh_mhz: u32,
         /// Only a viewer advertising its DRM render node can receive GPU frames.
@@ -85,6 +88,8 @@ pub enum Reply {
     Cursor(Option<String>),
     /// Ask a TTY viewer to re-read its own local pointer settings.
     ReloadPointer,
+    /// Turn the display off, or on again.
+    OutputPower(bool),
     ReadClipboard,
     WriteClipboard,
 }

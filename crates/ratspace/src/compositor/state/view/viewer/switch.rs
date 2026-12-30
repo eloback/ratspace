@@ -35,6 +35,7 @@ impl State {
             self.output_size,
             output.current_scale().fractional_scale(),
             self.tty_pointer.is_some(),
+            self.power_switch.is_some(),
             self.render_node,
             output.current_mode(),
         )?;
@@ -49,6 +50,8 @@ impl State {
         next.switching = true;
         let next = next.watch()?;
         self.viewer = Some(next);
+        // The next session doesn't know that the last one turned the display off.
+        self.switch_display(true);
         #[cfg(feature = "tty")]
         self.activate_tty_portals();
         if let Some(focused) = focus {
