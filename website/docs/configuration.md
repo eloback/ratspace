@@ -280,9 +280,12 @@ max_fps = 30 # app frames per second for each viewer, 5 to 240
 jpeg_quality = 85 # 1 to 100, or 0 to always send raw pixels
 max_width = 1600 # largest app frame to ask of a remote session
 max_height = 960
+follow_viewer_size = false # resize to a remote desktop viewer while no local screen shows the session
 ```
 
 `max_fps` and `jpeg_quality` apply on the machine running the apps. `max_width` and `max_height` apply on the machine viewing them. They go up to 2560 x 1600 for JPEG; raw pixels stop at 1600 x 960. Each frame waits for the viewer to receive the previous one, so a slow link still lowers the frame rate and then the size.
+
+With `follow_viewer_size = true` on the machine running the apps, a session that no local screen shows takes the screen size of the remote desktop viewing it, such as `ratspace attach server:work` from a 16:10 laptop. Apps lay out for that screen and its display scale. Raise `max_width` and `max_height` on the viewer to at least its screen size to get app frames unscaled. Attaching a local screen gives the session that screen's size again, and detaching it hands the size back to the remote viewer. Importing panes leaves the size alone.
 
 ### Wallpaper
 
