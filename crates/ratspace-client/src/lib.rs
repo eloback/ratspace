@@ -169,9 +169,39 @@ impl Client {
                 ensure!(bytes.is_empty(), "unexpected trailing cells");
                 Change::Grid(packet.pane, update)
             }
+            Kind::Picture if self.capabilities & wire::JPEG != 0 => {
+                Change::Grid(packet.pane, Update::picture(picture(&packet.bytes)?))
+            }
             _ => Change::Other(packet),
         })
     }
+}
+
+/// Decode a JPEG app frame into the image a raw frame would have carried.
+fn picture(bytes: &[u8]) -> Result<Image> {
+    use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
+    let (p, jpeg) = wire::Picture::decode(bytes)?;
+    ensure!(
+        u32::from(p.cols) * u32::from(p.rows) <= ratspace_component::protocol::MAX_CELLS,
+        "picture covers too many cells"
+    );
+    let options = DecoderOptions::default()
+        .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_max_width(p.width.into())
+        .set_max_height(p.height.into());
+    let pixels = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(jpeg), options)
+        .decode()
+        .map_err(|e| anyhow::anyhow!("decode app picture: {e:?}"))?;
+    ensure!(
+        pixels.len() == usize::from(p.width) * usize::from(p.height) * 4,
+        "app picture size does not match its header"
+    );
+    Ok(Image {
+        area: ratatui::layout::Rect::new(0, 0, p.cols, p.rows),
+        width: p.width,
+        height: p.height,
+        pixels: pixels.into(),
+    })
 }
 
 impl Drop for Client {
@@ -208,4 +238,27 @@ fn oversized_input_does_not_break_subsequent_keys() {
         packet.bytes,
         serde_json::to_vec(&Event::Paste("ok".into())).unwrap()
     );
+}
+
+#[test]
+fn jpeg_pictures_decode_into_app_images() {
+    let rgba: Vec<u8> = (0..32 * 16).flat_map(|i| [i as u8, 90, 200, 255]).collect();
+    let mut jpeg = vec![];
+    jpeg_encoder::Encoder::new(&mut jpeg, 90)
+        .encode(&rgba, 32, 16, jpeg_encoder::ColorType::Rgba)
+        .unwrap();
+    let size = wire::Picture {
+        cols: 4,
+        rows: 1,
+        width: 32,
+        height: 16,
+    };
+    let image = picture(&size.encode(&jpeg)).unwrap();
+    assert_eq!((image.width, image.height), (32, 16));
+    assert_eq!(image.area, ratatui::layout::Rect::new(0, 0, 4, 1));
+    assert_eq!(image.pixels.len(), 32 * 16 * 4);
+    assert!(image.pixels.chunks(4).all(|p| p[3] == 255));
+    // A header that disagrees with the JPEG is an error, not a panic.
+    let wrong = wire::Picture { width: 64, ..size };
+    assert!(picture(&wrong.encode(&jpeg)).is_err());
 }

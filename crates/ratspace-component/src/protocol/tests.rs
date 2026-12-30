@@ -162,3 +162,25 @@ fn compact_is_an_independent_bounded_delta() {
     assert_eq!(send(None).as_deref(), Some(""));
     assert_eq!(send(None), None);
 }
+
+#[test]
+fn a_frame_after_an_outside_image_resets_and_clears_it() {
+    let frame = Buffer::empty(Rect::new(0, 0, 10, 5));
+    for fresh in [Encoder::default(), {
+        // Same cells as before the outside image, which must not count as unchanged.
+        let mut e = Encoder::default();
+        e.send(&mut Vec::new(), &mut frame.clone()).unwrap();
+        e
+    }] {
+        let mut encoder = fresh;
+        encoder.image_sent_elsewhere();
+        let mut bytes = Vec::new();
+        encoder.send(&mut bytes, &mut frame.clone()).unwrap();
+        let update = read_frame(&mut &bytes[..], &mut vec![]).unwrap();
+        assert!(
+            matches!(update.image, Some(None)),
+            "the image must be cleared"
+        );
+        assert!(update.full.is_some(), "the cells must reset");
+    }
+}
