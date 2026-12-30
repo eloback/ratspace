@@ -25,14 +25,26 @@ pub(super) struct Capture {
 
 enum Reply {
     Screenshot(crate::api::server::CaptureReply),
-    Viewer { peer: u64, pane: u64 },
+    /// Render at most this size, so a viewer frame is scaled on the GPU.
+    Viewer {
+        peer: u64,
+        pane: u64,
+        limit: (u16, u16),
+    },
 }
 
 impl Capture {
-    pub(super) fn viewer(surface: WlSurface, peer: u64, pane: u64) -> Self {
+    pub(super) fn viewer(surface: WlSurface, peer: u64, pane: u64, limit: (u16, u16)) -> Self {
         Self {
             surface,
-            reply: Reply::Viewer { peer, pane },
+            reply: Reply::Viewer { peer, pane, limit },
+        }
+    }
+
+    fn limit(&self) -> Option<(u16, u16)> {
+        match self.reply {
+            Reply::Viewer { limit, .. } => Some(limit),
+            Reply::Screenshot(_) => None,
         }
     }
 
@@ -41,7 +53,7 @@ impl Capture {
             Reply::Screenshot(tx) => {
                 tx.send(result.map(Screenshot::Window));
             }
-            Reply::Viewer { peer, pane } => state.stream_picture(peer, pane, result.ok()),
+            Reply::Viewer { peer, pane, .. } => state.stream_picture(peer, pane, result.ok()),
         }
     }
 }
@@ -88,7 +100,8 @@ impl State {
 
     pub(crate) fn capture_gpu(&mut self, renderer: &mut GlesRenderer) {
         if let Some(job) = self.api.capture.take() {
-            let result = self.capture_window::<_, GlesRenderbuffer>(renderer, &job.surface);
+            let result =
+                self.capture_window::<_, GlesRenderbuffer>(renderer, &job.surface, job.limit());
             job.finish(self, result);
         }
     }
@@ -110,6 +123,7 @@ impl State {
                 self.capture_window(
                     &mut *self.pixman.as_ref().unwrap().borrow_mut(),
                     &job.surface,
+                    job.limit(),
                 )
             })();
             job.finish(self, result);
@@ -120,6 +134,7 @@ impl State {
         &self,
         renderer: &mut R,
         surface: &WlSurface,
+        limit: Option<(u16, u16)>,
     ) -> Result<image::RgbaImage>
     where
         R: ImportAll + Offscreen<T> + ExportMem,
@@ -134,7 +149,17 @@ impl State {
             .context("window closed")?;
         let geometry = window.geometry();
         let output = self.output.as_ref().context("missing output")?;
-        let scale = output.current_scale().fractional_scale();
+        let mut scale = output.current_scale().fractional_scale();
+        // Fit a viewer's limit while rendering: the GPU filters the scaled
+        // surfaces, and less memory crosses back to the CPU.
+        if let Some((max_w, max_h)) = limit {
+            let full = geometry.to_physical_precise_round::<f64, i32>(scale).size;
+            let fit = (f64::from(max_w.max(1)) / f64::from(full.w.max(1)))
+                .min(f64::from(max_h.max(1)) / f64::from(full.h.max(1)));
+            if fit < 1. {
+                scale *= fit;
+            }
+        }
         let geometry = geometry.to_physical_precise_round(scale);
         let (w, h) = (geometry.size.w, geometry.size.h);
         crate::output::shared::check_size(w, h)?;

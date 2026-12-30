@@ -144,6 +144,7 @@ impl State {
         self.host.components = config.components;
         self.window_groups = config.window_groups;
         self.max_fps = config.output.max_fps;
+        self.stream_config = config.stream;
         self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
         if let Some(mux) = &mut self.multiplexer {

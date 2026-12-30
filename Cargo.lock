@@ -4773,6 +4773,7 @@ dependencies = [
  "ignore",
  "image",
  "iroh",
+ "jpeg-encoder",
  "memchr",
  "memmap2",
  "notify",

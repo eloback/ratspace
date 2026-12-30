@@ -33,6 +33,26 @@ pub(super) struct Peer {
     divisor: u16,
 }
 
+impl Peer {
+    /// JPEG quality for this viewer's app frames, or `None` for raw pixels.
+    fn jpeg(&self, quality: u8) -> Option<u8> {
+        (self.caps & ratspace_protocol::JPEG != 0 && quality > 0).then_some(quality)
+    }
+
+    /// The app frame size this viewer gets now, within what its encoding allows.
+    fn picture_size(&self, quality: u8) -> (u16, u16) {
+        let (w, h) = if self.jpeg(quality).is_some() {
+            ratspace_protocol::MAX_IMAGE
+        } else {
+            ratspace_protocol::MAX_RAW_IMAGE
+        };
+        (
+            (self.view.max_width.min(w) / self.divisor).max(1),
+            (self.view.max_height.min(h) / self.divisor).max(1),
+        )
+    }
+}
+
 #[derive(PartialEq, Eq)]
 enum Stamp {
     Grid(u64, usize, u16, u16),
@@ -456,16 +476,13 @@ impl State {
         let Some(peer) = self.api.peers.iter_mut().find(|p| p.id == peer) else {
             return;
         };
+        let quality = self.stream_config.jpeg_quality;
+        let (w, h) = peer.picture_size(quality);
         if let Some(img) = pixels
             && peer.view.panes.contains(&n)
             && peer
                 .tx
-                .try_send(Sample::Picture(
-                    n,
-                    img,
-                    peer.view.max_width / peer.divisor,
-                    peer.view.max_height / peer.divisor,
-                ))
+                .try_send(Sample::Picture(n, img, w, h, peer.jpeg(quality)))
                 .is_ok()
         {
             return;
@@ -505,13 +522,30 @@ impl State {
             }
             // Capture completes on the next render. The encoder can keep serving
             // terminals and control messages while it waits for the GPU.
-            if !peer.window.reserve(n, 6 * 1024 * 1024) {
+            // Raw frames stop at 1600 x 960 and JPEG frames at MAX_PICTURE, so
+            // both fit what is reserved.
+            let quality = self.stream_config.jpeg_quality;
+            if !peer
+                .window
+                .reserve(n, crate::api::server::stream::MAX_PICTURE)
+            {
                 return;
             }
-            self.api.capture = Some(super::capture::Capture::viewer(surface.clone(), peer.id, n));
+            self.api.capture = Some(super::capture::Capture::viewer(
+                surface.clone(),
+                peer.id,
+                n,
+                peer.picture_size(quality),
+            ));
             peer.pictures.insert(n, now);
-            peer.next_picture =
-                now + Duration::from_millis(if peer.view.max_width < 512 { 65 } else { 32 });
+            // Small viewers, such as terminals, get half the rate.
+            let fps = f64::from(self.stream_config.max_fps);
+            let fps = if peer.view.max_width < 512 {
+                fps / 2.
+            } else {
+                fps
+            };
+            peer.next_picture = now + Duration::from_secs_f64(1. / fps);
             peer.seen.insert(n, stamp);
             self.request_redraw();
             return;

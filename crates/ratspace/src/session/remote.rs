@@ -179,6 +179,8 @@ pub(crate) struct Connection {
     pub refreshing: bool,
     pub generation: String,
     pub visible: Vec<u64>,
+    /// The app frame size last asked for, so a reload can ask again.
+    pub image_size: (u16, u16),
     pub focus: Option<u64>,
     pub clipboard: bool,
     pub desktop: bool,
@@ -349,6 +351,7 @@ impl Connection {
             refreshing: false,
             generation: meta.generation.clone(),
             visible: vec![],
+            image_size: (0, 0),
             focus: None,
             clipboard: false,
             desktop: false,

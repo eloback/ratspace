@@ -29,7 +29,8 @@ pub(crate) enum Sample {
     Notice(crate::notifications::remote::Notice),
     Cells(u64, Buffer, Option<Image>, Vec<Link>),
     History(u64, TerminalUpdate),
-    Picture(u64, image::RgbaImage, u16, u16),
+    /// An app capture, its largest size and its JPEG quality, or `None` for raw pixels.
+    Picture(u64, image::RgbaImage, u16, u16, Option<u8>),
 }
 
 pub(crate) struct Command {
@@ -165,9 +166,62 @@ fn read(
     }
 }
 
+/// Fit a capture into `w` by `h`. Captures are usually rendered at that size
+/// already, so this only resizes after a subscription shrinks.
+fn fit(img: image::RgbaImage, w: u16, h: u16) -> image::RgbaImage {
+    let scale = (f64::from(w.max(1)) / img.width() as f64)
+        .min(f64::from(h.max(1)) / img.height() as f64)
+        .min(1.);
+    let width = (img.width() as f64 * scale).round().max(1.) as u32;
+    let height = (img.height() as f64 * scale).round().max(1.) as u32;
+    if img.dimensions() == (width, height) {
+        img
+    } else {
+        image::imageops::resize(&img, width, height, image::imageops::FilterType::Triangle)
+    }
+}
+
+/// Cells covered by an app picture: the grid a raw frame carries.
+fn cells(width: u16, height: u16) -> Rect {
+    Rect::new(0, 0, width.div_ceil(10), height.div_ceil(20))
+}
+
+/// The most a JPEG frame may take: what the host reserves for a frame in
+/// flight, and well inside a packet.
+pub(crate) const MAX_PICTURE: usize = 6 * 1024 * 1024;
+
+/// Encode at `quality`, stepping down while the frame is too large. Noise,
+/// such as a grainy video, can make a high-quality JPEG larger than raw pixels.
+fn jpeg(img: &image::RgbaImage, quality: u8) -> Result<Vec<u8>> {
+    let mut quality = quality.clamp(1, 100);
+    loop {
+        let data = jpeg_at(img, quality)?;
+        if data.len() <= MAX_PICTURE {
+            return Ok(data);
+        }
+        anyhow::ensure!(quality > 30, "app frame too large as JPEG");
+        quality = (quality / 2).max(30);
+    }
+}
+
+fn jpeg_at(img: &image::RgbaImage, quality: u8) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(img.len() / 16);
+    let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
+    // Full chroma keeps colored text sharp.
+    encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+    encoder.encode(
+        img.as_raw(),
+        img.width() as u16,
+        img.height() as u16,
+        jpeg_encoder::ColorType::Rgba,
+    )?;
+    Ok(out)
+}
+
 fn picture(img: image::RgbaImage, w: u16, h: u16) -> (Buffer, Image) {
-    let scale = (f64::from(w.clamp(1, 1600)) / img.width() as f64)
-        .min(f64::from(h.clamp(1, 960)) / img.height() as f64)
+    let (w, h) = (w.min(wire::MAX_RAW_IMAGE.0), h.min(wire::MAX_RAW_IMAGE.1));
+    let scale = (f64::from(w.max(1)) / img.width() as f64)
+        .min(f64::from(h.max(1)) / img.height() as f64)
         .min(1.);
     let width = (img.width() as f64 * scale).round().max(1.) as u16;
     let height = (img.height() as f64 * scale).round().max(1.) as u16;
@@ -178,10 +232,10 @@ fn picture(img: image::RgbaImage, w: u16, h: u16) -> (Buffer, Image) {
             &img,
             width.into(),
             height.into(),
-            image::imageops::FilterType::Nearest,
+            image::imageops::FilterType::Triangle,
         )
     };
-    let area = Rect::new(0, 0, width.div_ceil(10), height.div_ceil(20));
+    let area = cells(width, height);
     (
         Buffer::empty(area),
         Image {
@@ -238,7 +292,31 @@ fn write(
                 continue;
             }
             Sample::Cells(p, g, i, targets) => (p, g, i, targets),
-            Sample::Picture(p, img, w, h) => {
+            Sample::Picture(p, img, w, h, Some(quality)) => {
+                let img = fit(img, w, h);
+                match jpeg(&img, quality) {
+                    Ok(data) => {
+                        let (width, height) = (img.width() as u16, img.height() as u16);
+                        let area = cells(width, height);
+                        let size = wire::Picture {
+                            cols: area.width,
+                            rows: area.height,
+                            width,
+                            height,
+                        };
+                        Packet::new(Kind::Picture, p, size.encode(&data)).write(&mut out)?;
+                        // A later raw frame resets the pane and clears this image.
+                        grids.entry(p).or_default().image_sent_elsewhere();
+                        continue;
+                    }
+                    Err(error) => {
+                        eprintln!("ratspace: encode app frame as JPEG: {error:#}");
+                        let (g, i) = picture(img, w, h);
+                        (p, g, Some(i), Vec::new())
+                    }
+                }
+            }
+            Sample::Picture(p, img, w, h, None) => {
                 let (g, i) = picture(img, w, h);
                 (p, g, Some(i), Vec::new())
             }
@@ -274,4 +352,19 @@ fn write(
         }
     }
     Ok(())
+}
+
+#[test]
+fn noisy_frames_step_down_to_fit_a_picture() {
+    // Noise defeats JPEG: at quality 100 this frame is well over MAX_PICTURE.
+    let mut seed = 1u32;
+    let img = image::RgbaImage::from_fn(2560, 1600, |_, _| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let [a, b, c, _] = seed.to_le_bytes();
+        image::Rgba([a, b, c, 255])
+    });
+    assert!(jpeg_at(&img, 100).unwrap().len() > MAX_PICTURE);
+    assert!(jpeg(&img, 100).unwrap().len() <= MAX_PICTURE);
 }

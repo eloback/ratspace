@@ -38,6 +38,9 @@ pub(crate) struct Config {
     /// Display settings for TTY sessions.
     #[serde(default)]
     pub(crate) output: OutputConfig,
+    /// Graphical app frames for remote and terminal viewers.
+    #[serde(default)]
+    pub(crate) stream: StreamConfig,
     /// Environment variables passed to shell processes.
     #[serde(default)]
     pub(crate) env: HashMap<String, String>,
@@ -228,6 +231,31 @@ impl Default for OutputConfig {
         Self {
             scale: 1.0,
             max_fps: 60,
+        }
+    }
+}
+
+/// How this session sends app frames to viewers, and how large it asks a
+/// remote session's frames to be.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct StreamConfig {
+    /// Frames per second for each app a viewer sees.
+    pub(crate) max_fps: u16,
+    /// JPEG quality from 1 to 100 for viewers that decode it. 0 sends raw pixels.
+    pub(crate) jpeg_quality: u8,
+    /// The largest app frame this session asks of a remote session.
+    pub(crate) max_width: u16,
+    pub(crate) max_height: u16,
+}
+
+impl Default for StreamConfig {
+    fn default() -> Self {
+        Self {
+            max_fps: 30,
+            jpeg_quality: 85,
+            max_width: ratspace_protocol::MAX_RAW_IMAGE.0,
+            max_height: ratspace_protocol::MAX_RAW_IMAGE.1,
         }
     }
 }
