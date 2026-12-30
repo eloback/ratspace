@@ -21,7 +21,7 @@ The **local display** uses a [private Unix socket](../../crates/ratspace/src/ses
 [ratspace-protocol](../../crates/ratspace-protocol/src/lib.rs) defines the [handshake and packets](wire-protocol.md#session-stream). After negotiating capabilities, the host sends the workspace layout. The viewer replies with visible pane IDs and an image size limit.
 
 - **Terminals and components** send an initial grid, then changed cells. Components can also send images.
-- **Graphical apps** send scaled captures when their surfaces change. A pending capture leaves the encoder free to process terminal updates.
+- **Graphical apps** send captures when their surfaces change, rendered on the GPU at the viewer's size limit. Viewers that negotiate JPEG get each one as a JPEG picture, others as raw pixels. Every picture stands alone, so the host can still skip frames. A pending capture leaves the encoder free to process terminal updates. See [Remote apps](configuration.md#remote-apps).
 - **Status and approvals** travel with workspace metadata, so a hidden pane can still ask for attention.
 
 The [compositor](../../crates/ratspace/src/compositor/state/api/stream.rs) samples panes. A [worker](../../crates/ratspace/src/api/server/stream.rs) encodes, compresses and writes updates. The Wayland event loop never waits for a network write.
