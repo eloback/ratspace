@@ -665,10 +665,12 @@ impl State {
                     })
                     .take(128)
             };
-            if !visible().eq(c.visible.iter().copied()) {
+            let size = (self.stream_config.max_width, self.stream_config.max_height);
+            if !visible().eq(c.visible.iter().copied()) || c.image_size != size {
                 let ids: Vec<_> = visible().collect();
-                if sender.subscribe(ids.clone(), 1600, 960).is_ok() {
+                if sender.subscribe(ids.clone(), size.0, size.1).is_ok() {
                     c.visible = ids;
+                    c.image_size = size;
                     check_sizes = true;
                     c.focus = c.focus.filter(|n| c.visible.contains(n));
                 }

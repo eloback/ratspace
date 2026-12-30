@@ -108,6 +108,19 @@ impl Config {
             "output.max_fps must be between 10 and 1000"
         );
         anyhow::ensure!(
+            (5..=240).contains(&self.stream.max_fps),
+            "stream.max_fps must be between 5 and 240"
+        );
+        anyhow::ensure!(
+            self.stream.jpeg_quality <= 100,
+            "stream.jpeg_quality must be between 0 and 100"
+        );
+        let (w, h) = ratspace_protocol::MAX_IMAGE;
+        anyhow::ensure!(
+            (64..=w).contains(&self.stream.max_width) && (64..=h).contains(&self.stream.max_height),
+            "stream.max_width and stream.max_height must be between 64 and {w} x {h}"
+        );
+        anyhow::ensure!(
             (1.0..=4.0).contains(&self.output.scale),
             "output.scale must be between 1.0 and 4.0"
         );
