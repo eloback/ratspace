@@ -135,8 +135,8 @@ impl State {
             }
             _ => return,
         }
-        if !self.detached() && kbd.current_focus() != old {
-            kbd.set_focus(self, old, SERIAL_COUNTER.next_serial());
+        if (self.locked() || !self.detached()) && kbd.current_focus() != old {
+            self.focus_keyboard(old);
         }
         let _ = self.display_handle.flush_clients();
     }

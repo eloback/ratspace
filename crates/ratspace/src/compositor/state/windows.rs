@@ -209,6 +209,9 @@ impl State {
         let Some(id) = self.window_pane_id(surface) else {
             return true;
         };
+        if self.locked() {
+            return false;
+        }
         if let Some(full) = &self.fullscreen {
             return full.app.as_ref() == Some(surface);
         }

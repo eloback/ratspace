@@ -134,9 +134,10 @@ where
         return Ok(elements);
     }
     let scale = output.current_scale().fractional_scale();
-    if let Some((pixels, rect)) = state
-        .cast_panel()
-        .or_else(|| state.snapshot_panel().map(|p| (p.pixels, p.rect)))
+    if !state.locked()
+        && let Some((pixels, rect)) = state
+            .cast_panel()
+            .or_else(|| state.snapshot_panel().map(|p| (p.pixels, p.rect)))
     {
         elements.push(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(
@@ -178,6 +179,12 @@ where
             .into_iter()
             .map(OutputElement::Layer),
         );
+    }
+    // Nothing below may be added to a locked scene.
+    if let Some((surfaces, background)) = state.render_lock(renderer, scale) {
+        elements.extend(surfaces.into_iter().map(OutputElement::Layer));
+        elements.push(OutputElement::Beam(background));
+        return Ok(elements);
     }
     for banner in state.notification_overlays() {
         let scale = output.current_scale().fractional_scale();

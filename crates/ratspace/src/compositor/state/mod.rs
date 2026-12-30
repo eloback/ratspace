@@ -25,8 +25,11 @@ use smithay::{
         compositor::CompositorState,
         cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
+        idle_inhibit::IdleInhibitManagerState,
+        idle_notify::IdleNotifierState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
+        session_lock::SessionLockManagerState,
         shell::{
             wlr_layer::WlrLayerShellState,
             xdg::{ToplevelSurface, XdgShellState},
@@ -58,9 +61,12 @@ mod focus;
 mod fullscreen;
 mod handlers;
 mod host_keyboard;
+mod idle;
 mod layer_shell;
+mod lock;
 mod meteor;
 mod notifications;
+mod output_power;
 mod overlay_input;
 mod pane_geometry;
 mod pane_mode;
@@ -151,6 +157,14 @@ pub(crate) struct State {
     layer_focus: Option<WlSurface>,
     layer_pointer_buttons: HashSet<u32>,
     overlay_pointer_buttons: HashSet<u32>,
+    session_lock_state: SessionLockManagerState,
+    /// Set while a screen locker hides the desktop.
+    lock: Option<lock::Lock>,
+    idle_notifier: IdleNotifierState<State>,
+    idle_inhibitors: Vec<WlSurface>,
+    output_power: output_power::OutputPower,
+    /// Switches the physical display. Only direct outputs have one.
+    power_switch: Option<output_power::PowerSwitch>,
     /// Keeps the wp_viewporter global alive for the display lifetime.
     _viewporter_state: ViewporterState,
     _cursor_shape_state: CursorShapeManagerState,
@@ -365,6 +379,7 @@ impl State {
             cast::register(&display_handle);
             virtual_keyboard::init(&display_handle);
             pointer_lock::init(&display_handle);
+            output_power::register(&display_handle);
         }
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(
@@ -384,6 +399,12 @@ impl State {
         let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
+
+        let session_lock_state = SessionLockManagerState::new::<Self, _>(&display_handle, |_| true);
+        IdleInhibitManagerState::new::<Self>(&display_handle);
+        let mut idle_notifier = IdleNotifierState::new(&display_handle, event_loop.handle());
+        // Until a viewer attaches. See refresh_idle_inhibit.
+        idle_notifier.set_is_inhibited(true);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
@@ -477,6 +498,12 @@ impl State {
             layer_focus: None,
             layer_pointer_buttons: HashSet::new(),
             overlay_pointer_buttons: HashSet::new(),
+            session_lock_state,
+            lock: None,
+            idle_notifier,
+            idle_inhibitors: Vec::new(),
+            output_power: Default::default(),
+            power_switch: None,
             _viewporter_state: viewporter_state,
             _cursor_shape_state: cursor_shape_state,
             desktop: Space::default(),
@@ -597,6 +624,7 @@ impl State {
                 self.output_size,
                 scale_factor,
                 self.tty_pointer.is_some(),
+                self.power_switch.is_some(),
                 self.render_node,
                 self.output
                     .as_ref()
@@ -637,6 +665,7 @@ impl State {
             );
         }
         self.arrange_layers();
+        self.configure_lock();
         if let Some(renderer) = &mut self.terminal_renderer {
             if self.space.visible && old_size != self.output_size {
                 self.space
@@ -756,6 +785,8 @@ impl State {
         let location = self.pointer_location?;
         let image = if let Some(viewer) = &self.viewer {
             viewer.cursor.clone()
+        } else if self.locked() {
+            self.lock_cursor()
         } else if let Some(icon) = self.cast.picker_cursor() {
             smithay::input::pointer::CursorImageStatus::Named(icon)
         } else if let Some(selection) = &self.space.snapshots {
@@ -1054,6 +1085,8 @@ impl State {
                 );
             }
         }
+        self.send_lock_frames(output);
+        self.refresh_idle_inhibit();
         for window in self.desktop.elements() {
             if let Some(top) = window.toplevel()
                 && !self.window_needs_frame(top.wl_surface(), output)
@@ -1084,10 +1117,7 @@ impl State {
             .is_some_and(|grab| grab.has_ended())
         {
             self.release_popup_grab(None);
-            if let Some(keyboard) = self.seat.get_keyboard() {
-                let focus = self.layer_focus.clone().or_else(|| self.app_focus.clone());
-                keyboard.set_focus(self, focus, smithay::utils::SERIAL_COUNTER.next_serial());
-            }
+            self.focus_keyboard(self.layer_focus.clone().or_else(|| self.app_focus.clone()));
         }
         let _ = self.display_handle.flush_clients();
     }
