@@ -134,6 +134,8 @@ pub(crate) struct Connection {
     pub visible: Vec<u64>,
     /// The app frame size last asked for, so a reload can ask again.
     pub image_size: (u16, u16),
+    /// The screen size last offered to a host, for a full desktop.
+    pub output: Option<((u16, u16), f64)>,
     pub focus: Option<u64>,
     pub clipboard: bool,
     pub desktop: bool,
@@ -210,6 +212,7 @@ impl Connection {
             generation: meta.generation.clone(),
             visible: vec![],
             image_size: (0, 0),
+            output: None,
             focus: None,
             clipboard: false,
             desktop: false,
