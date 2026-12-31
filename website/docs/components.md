@@ -159,7 +159,9 @@ Open Window Capture from an app, terminal or component to save and copy a screen
 
 <div class="component-demo" data-example="window-capture"></div>
 
-Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to resize.
+Press <kbd>r</kbd> to crop the capture on display. Move with the arrows, hold <kbd>Shift</kbd> to resize and press <kbd>Enter</kbd> to share and copy the result. <kbd>Esc</kbd> returns to the full capture.
+
+<kbd>c</kbd> copies the capture on display. Captures stay in Ratspace's cache until you press <kbd>s</kbd>, which saves the one on display to `Pictures/Screenshots`. To use another folder, set `save_directory` under `[window_capture]`.
 
 ### Voice
 

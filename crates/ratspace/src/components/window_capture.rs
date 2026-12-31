@@ -3,6 +3,7 @@ use super::{
     automation::{CHANGED, EXIT},
     images::{self, Region},
 };
+use anyhow::Context;
 use std::time::{Duration, Instant};
 const CAPTURE: Port<()> = Port::signal("capture");
 use super::{
@@ -165,10 +166,65 @@ impl Capture {
         manual: bool,
     ) -> anyhow::Result<()> {
         SCREENSHOT.send(&path)?;
-        self.status = format!("{} × {}  {}", image.width(), image.height(), path);
+        self.status = summary(&image, &path);
         self.image = Some(images::prepare(&image, None));
         self.path = Some(path);
         self.forward(manual);
+        Ok(())
+    }
+
+    /// Crop the capture on display, or take one first if there is none.
+    fn start_crop(&mut self) -> anyhow::Result<()> {
+        let Some(path) = &self.path else {
+            return self.grab(Trigger::Region);
+        };
+        let image = images::png(path.as_ref())?;
+        self.choose_region(image);
+        Ok(())
+    }
+
+    fn choose_region(&mut self, image: image::DynamicImage) {
+        self.auto_capture = false;
+        self.image = Some(images::prepare(&image, Some(Region::default())));
+        self.crop = Some((image, Region::default()));
+        self.status = "Choose the area to share".into();
+    }
+
+    /// Return to the capture being cropped, if it was shared before.
+    fn cancel_crop(&mut self) -> bool {
+        let Some(path) = &self.path else { return false };
+        let Some((image, _)) = self.crop.take() else {
+            return false;
+        };
+        self.status = summary(&image, path);
+        self.image = Some(images::prepare(&image, None));
+        true
+    }
+
+    fn copy(&mut self) -> anyhow::Result<()> {
+        if let Some(path) = &self.path {
+            workspace::call("clipboard.image", &json!({"path": path}))?;
+            self.status = "Copied".into();
+        }
+        Ok(())
+    }
+
+    /// Captures stay in the cache. Keep this one in the configured directory.
+    fn save(&mut self) -> anyhow::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let mut source = images::regular(path.as_ref())?;
+        let dir = crate::config::Config::load()?.window_capture.directory()?;
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("Could not create {}", dir.display()))?;
+        let mut file = tempfile::Builder::new()
+            .prefix("Ratspace-")
+            .suffix(".png")
+            .tempfile_in(&dir)
+            .with_context(|| format!("Could not save to {}", dir.display()))?;
+        std::io::copy(&mut source, &mut file)?;
+        self.status = format!("Saved {}", file.keep()?.1.display());
         Ok(())
     }
 
@@ -211,16 +267,16 @@ impl Capture {
         let image = images::png(path.as_ref());
         if matches!(trigger, Trigger::Region) {
             std::fs::remove_file(&path)?;
-            let image = image?;
-            self.auto_capture = false;
-            self.image = Some(images::prepare(&image, Some(Region::default())));
-            self.crop = Some((image, Region::default()));
-            self.status = "Choose the area to share".into();
+            self.choose_region(image?);
             Ok(())
         } else {
             self.publish(path, image?, matches!(trigger, Trigger::Manual))
         }
     }
+}
+
+fn summary(image: &image::DynamicImage, path: &str) -> String {
+    format!("{} × {}  {path}", image.width(), image.height())
 }
 
 impl Component for Capture {
@@ -314,7 +370,9 @@ impl Component for Capture {
             return false;
         }
         if key.code == KeyCode::Esc {
-            self.reset();
+            if !self.cancel_crop() {
+                self.reset();
+            }
             return true;
         }
         if let Some((image, r)) = &mut self.crop
@@ -337,14 +395,16 @@ impl Component for Capture {
             {
                 self.auto_capture = !self.auto_capture
             }
-            KeyCode::Enter | KeyCode::Char(' ' | 'r')
+            KeyCode::Enter | KeyCode::Char(' ' | 'r' | 'c' | 's')
                 if key.kind == crossterm::event::KeyEventKind::Press =>
             {
-                if let Err(e) = self.grab(if key.code == KeyCode::Char('r') {
-                    Trigger::Region
-                } else {
-                    Trigger::Manual
-                }) {
+                let result = match key.code {
+                    KeyCode::Char('r') => self.start_crop(),
+                    KeyCode::Char('c') => self.copy(),
+                    KeyCode::Char('s') => self.save(),
+                    _ => self.grab(Trigger::Manual),
+                };
+                if let Err(e) = result {
                     self.status = e.to_string()
                 }
             }
@@ -388,7 +448,7 @@ impl Component for Capture {
         Line::from(if self.crop.is_some() {
             " arrows move   shift+arrows size   ↵ share   esc cancel"
         } else {
-            " ↵ snap  r crop  a auto-capture  Tab target"
+            " ↵ snap  r crop  c copy  s save  a auto  Tab target"
         })
         .fg(MUTED)
         .render(hint, buf);

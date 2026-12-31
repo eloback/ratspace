@@ -640,6 +640,56 @@ fn capture_signals_require_opt_in_and_region_is_shared_only_after_confirmation()
 }
 
 #[test]
+fn capture_crops_the_shown_image_and_saves_only_on_request() {
+    let home = Home::new();
+    let saved = home.0.path().join("saved");
+    home.config(&format!("window_capture.save_directory = {saved:?}"));
+    home.run(&["open", "work"]);
+    let id = home.run(&["component", "run", "window-capture", "--pane", "pane-1"])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = |key: &str| home.run(&["send", "-b", &id, "--key", key]);
+    let state = || home.run(&["component", "ports", &id])["state"]["screenshot"].clone();
+    let shows = |needle: &str| {
+        home.run(&["component", "inspect", &id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(needle)
+    };
+    until(|| state().is_string());
+    let first = state();
+
+    // Mark the captured file, so a crop of a new capture can't pass for it.
+    let marked = image::RgbaImage::from_pixel(200, 100, image::Rgba([1, 2, 3, 255]));
+    marked.save(first.as_str().unwrap()).unwrap();
+    key("r");
+    until(|| shows("Choose the area"));
+    key("Escape");
+    until(|| shows("200 × 100"));
+    assert_eq!(state(), first);
+
+    key("r");
+    until(|| shows("Choose the area"));
+    key("Enter");
+    until(|| state() != first);
+    let crop = state();
+    let crop = image::open(crop.as_str().unwrap()).unwrap().into_rgba8();
+    assert_eq!(crop.dimensions(), (100, 50));
+    assert_eq!(crop.get_pixel(0, 0).0, [1, 2, 3, 255]);
+
+    assert!(!saved.exists());
+    key("s");
+    until(|| shows("Saved"));
+    let files: Vec<_> = fs::read_dir(&saved).unwrap().collect();
+    assert_eq!(files.len(), 1);
+    let file = files[0].as_ref().unwrap().path();
+    assert_eq!(image::open(file).unwrap().into_rgba8(), crop);
+    key("c");
+    until(|| shows("Copied"));
+}
+
+#[test]
 fn diff_pins_text_and_tracks_second_file_across_live_edits() {
     let home = Home::new();
     home.run(&["open", "work"]);

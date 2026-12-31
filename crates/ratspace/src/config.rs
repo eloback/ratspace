@@ -1,5 +1,6 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, path::PathBuf};
 
+use anyhow::Context;
 use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::multiplexer::MultiplexerAction;
@@ -27,6 +28,9 @@ pub(crate) struct Config {
     pub(crate) spacelock: spacelock::Config,
     #[serde(default)]
     pub(crate) components: Components,
+    /// Where Window Capture keeps the captures you save.
+    #[serde(default)]
+    pub(crate) window_capture: WindowCaptureConfig,
     /// Font settings for the terminal renderer.
     pub(crate) font: FontConfig,
     /// Keyboard repeat behavior.
@@ -96,6 +100,40 @@ fn parse_history_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u
         )));
     }
     Ok(entries)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct WindowCaptureConfig {
+    save_directory: String,
+}
+
+impl Default for WindowCaptureConfig {
+    fn default() -> Self {
+        Self {
+            save_directory: "~/Pictures/Screenshots".into(),
+        }
+    }
+}
+
+impl WindowCaptureConfig {
+    pub(crate) fn directory(&self) -> anyhow::Result<PathBuf> {
+        Ok(match self.save_directory.strip_prefix("~/") {
+            Some(rest) => dirs::home_dir()
+                .context("Cannot locate home directory")?
+                .join(rest),
+            None => self.save_directory.clone().into(),
+        })
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        let dir = &self.save_directory;
+        anyhow::ensure!(
+            (dir.starts_with('/') || dir.starts_with("~/")) && !dir.contains(char::is_control),
+            "window_capture.save_directory must start with / or ~/"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

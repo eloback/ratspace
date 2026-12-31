@@ -97,6 +97,9 @@ partials = true # Preview speech before you stop
 history = 0 # Recent drafts per Voice pane, in memory only (0 to 100)
 reader = ["espeak-ng", "--stdin"] # Or ["whisrs", "speak", "--text", "-"]
 
+[window_capture]
+save_directory = "~/Pictures/Screenshots" # Where s saves a capture
+
 # Screen lock, notifications and status bar
 
 [spacelock]

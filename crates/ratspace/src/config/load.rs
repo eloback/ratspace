@@ -127,6 +127,7 @@ impl Config {
         self.notifications.validate()?;
         self.voice.validate()?;
         self.components.validate()?;
+        self.window_capture.validate()?;
         for (i, command) in self.autostart.commands.iter().enumerate() {
             super::validate_command(command).with_context(|| format!("autostart.commands[{i}]"))?;
         }
