@@ -10,7 +10,7 @@ mod subscription;
 pub(crate) use subscription::Subscriber;
 
 use super::{MAX_REQUEST, REQUEST_TIMEOUT, Request, Response};
-use crate::clipboard_history::SharedHistory;
+use crate::clipboard_history::{Content, SharedHistory};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use smithay::reexports::calloop::{
@@ -231,7 +231,7 @@ fn serve(
         Ok(request)
             if matches!(
                 request.method.as_str(),
-                "clipboard.list" | "clipboard.delete"
+                "clipboard.list" | "clipboard.image" | "clipboard.delete"
             ) =>
         {
             clipboard::handle(request, history)
@@ -343,8 +343,9 @@ fn dispatch(
             Some(text) if !text.is_empty() => Transport::Copy(text.into()),
             _ => return Ok(Response::error(request.id, -32602, "text is required")),
         },
-        "clipboard.select" => match clipboard::text(&request, history) {
-            Ok(text) => Transport::Copy(text),
+        "clipboard.select" => match clipboard::content(&request, history) {
+            Ok(Content::Text(text)) => Transport::Copy(text),
+            Ok(Content::Image(mime, bytes)) => Transport::CopyImage(Paste { mime, bytes }),
             Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
         },
         "pane.screenshot" | "app.capture" => {

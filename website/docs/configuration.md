@@ -136,7 +136,7 @@ font_size = 18.0
 
 ## Clipboard history
 
-Sessions share clipboard history until logout by default.
+Sessions share clipboard history until logout by default. It keeps up to 16 MiB of text and 64 MiB of PNG, JPEG and WebP images.
 
 ```toml
 [clipboard]

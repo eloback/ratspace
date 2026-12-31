@@ -1,19 +1,21 @@
 //! Clipboard history methods. Entries carry previews, never the full text.
-use std::sync::Arc;
-
 use serde_json::{Value, json};
 
 use crate::{
     api::{Request, Response, RpcError},
-    clipboard_history::{Preview, SharedHistory},
+    clipboard_history::{Content, Preview, SharedHistory},
 };
 
 fn entry(preview: &Preview) -> Value {
-    json!({
+    let mut entry = json!({
         "id": format!("clip-{}", preview.id),
         "text": preview.text,
         "lines": preview.lines,
-    })
+    });
+    if let Some(mime) = &preview.mime {
+        entry["mime"] = json!(mime);
+    }
+    entry
 }
 
 fn entry_id(request: &Request) -> Result<i64, RpcError> {
@@ -23,6 +25,7 @@ fn entry_id(request: &Request) -> Result<i64, RpcError> {
 pub(super) fn handle(request: Request, history: &SharedHistory) -> Response {
     let result = match request.method.as_str() {
         "clipboard.list" => list(history),
+        "clipboard.image" => image(&request, history),
         _ => delete(&request, history),
     };
     match result {
@@ -45,10 +48,18 @@ fn delete(request: &Request, history: &SharedHistory) -> Result<Value, RpcError>
     Ok(json!({"deleted": true}))
 }
 
-pub(super) fn text(request: &Request, history: &SharedHistory) -> Result<Arc<str>, RpcError> {
+fn image(request: &Request, history: &SharedHistory) -> Result<Value, RpcError> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    match content(request, history)? {
+        Content::Image(mime, bytes) => Ok(json!({"mime": mime, "data": STANDARD.encode(bytes)})),
+        Content::Text(_) => Err(RpcError::invalid("this entry is not an image")),
+    }
+}
+
+pub(super) fn content(request: &Request, history: &SharedHistory) -> Result<Content, RpcError> {
     let id = entry_id(request)?;
-    let text = history.lock().unwrap().get(id)?;
-    text.ok_or_else(|| RpcError::not_found("clipboard entry"))
+    let content = history.lock().unwrap().get(id)?;
+    content.ok_or_else(|| RpcError::not_found("clipboard entry"))
 }
 
 pub(super) fn set_limit(history: &SharedHistory, max_entries: usize) -> Result<(), RpcError> {
@@ -71,6 +82,7 @@ mod tests {
             id: 7,
             text: "one\ntwo".into(),
             lines: 2,
+            mime: None,
         };
         assert_eq!(
             entry(&preview),

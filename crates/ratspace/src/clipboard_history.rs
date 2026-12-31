@@ -11,9 +11,12 @@ use std::{
 };
 
 const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
+/// Images have a budget of their own, so a few screenshots never evict text.
+const MAX_TOTAL_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 1024;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(1);
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const CONFIGURE: &str = "
     PRAGMA journal_mode = DELETE;
@@ -32,36 +35,61 @@ const CREATE_TABLES: &str = "
         max_entries INTEGER NOT NULL
     );";
 
+/// `text` describes the image in these rows.
+const ADD_IMAGES: &str = "
+    ALTER TABLE entries ADD COLUMN mime TEXT;
+    ALTER TABLE entries ADD COLUMN image BLOB;";
+
 const SAVE_MAX_ENTRIES: &str = "
     INSERT OR REPLACE INTO settings (id, max_entries) VALUES (1, ?1)";
 
 const MOVE_TO_TOP: &str = "
     UPDATE entries SET position = (SELECT max(position) + 1 FROM entries)
-    WHERE text = ?1";
+    WHERE text = ?1 AND image IS NULL";
+
+const MOVE_IMAGE_TO_TOP: &str = "
+    UPDATE entries SET position = (SELECT max(position) + 1 FROM entries)
+    WHERE octet_length(image) = octet_length(?1) AND image = ?1";
 
 const INSERT_AT_TOP: &str = "
     INSERT INTO entries (text, lines, position)
     SELECT ?1, ?2, coalesce(max(position), 0) + 1 FROM entries";
 
-const FIND_OVER_LIMIT: &str = "
-    SELECT max(position) FROM (
-        SELECT
-            position,
-            row_number() OVER newest AS entry_count,
-            sum(octet_length(text)) OVER newest AS total_bytes
-        FROM entries
-        WINDOW newest AS (ORDER BY position DESC)
-    )
-    WHERE entry_count > ?1 OR total_bytes > ?2";
+const INSERT_IMAGE_AT_TOP: &str = "
+    INSERT INTO entries (text, lines, position, mime, image)
+    SELECT ?1, 1, coalesce(max(position), 0) + 1, ?2, ?3 FROM entries";
+
+const DELETE_OVER_LIMIT: &str = "
+    DELETE FROM entries WHERE id IN (
+        SELECT id FROM (
+            SELECT
+                id,
+                image IS NULL AS is_text,
+                row_number() OVER (ORDER BY position DESC) AS entry_count,
+                sum(octet_length(coalesce(image, text))) OVER (
+                    PARTITION BY image IS NULL ORDER BY position DESC
+                ) AS total_bytes
+            FROM entries
+        )
+        WHERE entry_count > ?1 OR total_bytes > iif(is_text, ?2, ?3)
+    )";
 
 const LIST_ENTRIES: &str = "
-    SELECT id, substr(CAST(text AS BLOB), 1, ?1), lines FROM entries
+    SELECT id, substr(CAST(text AS BLOB), 1, ?1), lines, mime FROM entries
     ORDER BY position DESC";
 
 pub(crate) struct Preview {
     pub(crate) id: i64,
     pub(crate) text: String,
     pub(crate) lines: i64,
+    /// Set for images, whose text is only a description.
+    pub(crate) mime: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Content {
+    Text(Arc<str>),
+    Image(&'static str, Arc<[u8]>),
 }
 
 pub(crate) type SharedHistory = Arc<Mutex<History>>;
@@ -133,7 +161,7 @@ impl History {
         database.execute_batch(CONFIGURE)?;
 
         match schema_version(&database)? {
-            0 => create_schema(&mut database)?,
+            0..SCHEMA_VERSION => update_schema(&mut database)?,
             SCHEMA_VERSION => {}
             version => bail!("unsupported clipboard history version {version}"),
         }
@@ -182,6 +210,36 @@ impl History {
         transaction.commit()
     }
 
+    /// Skips anything but a PNG, JPEG or WebP image.
+    pub(crate) fn record_image(&mut self, image: &[u8]) -> Result<()> {
+        if image.len() > MAX_IMAGE_BYTES {
+            return Ok(());
+        }
+        let reader = image::ImageReader::new(std::io::Cursor::new(image)).with_guessed_format();
+        let Some((reader, format)) = reader.ok().and_then(|r| r.format().map(|f| (r, f))) else {
+            return Ok(());
+        };
+        let Ok((width, height)) = reader.into_dimensions() else {
+            return Ok(());
+        };
+        let mime = format.to_mime_type();
+        let kind = mime.trim_start_matches("image/").to_uppercase();
+        let text = format!("{kind} image {width} × {height}");
+
+        let transaction = self
+            .database
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let max_entries = saved_max_entries(&transaction)?.unwrap_or(0);
+        if max_entries == 0 {
+            return Ok(());
+        }
+        if transaction.execute(MOVE_IMAGE_TO_TOP, [image])? == 0 {
+            transaction.execute(INSERT_IMAGE_AT_TOP, params![text, mime, image])?;
+            delete_oldest(&transaction, max_entries)?;
+        }
+        transaction.commit()
+    }
+
     pub(crate) fn list(&self) -> Result<Vec<Preview>> {
         self.database
             .prepare(LIST_ENTRIES)?
@@ -192,15 +250,21 @@ impl History {
                     id: row.get(0)?,
                     text: text.to_owned(),
                     lines: row.get(2)?,
+                    mime: row.get(3)?,
                 })
             })?
             .collect()
     }
 
-    pub(crate) fn get(&self, id: i64) -> Result<Option<Arc<str>>> {
+    pub(crate) fn get(&self, id: i64) -> Result<Option<Content>> {
+        const GET: &str = "SELECT text, mime, image FROM entries WHERE id = ?1";
         self.database
-            .query_row("SELECT text FROM entries WHERE id = ?1", [id], |row| {
-                row.get(0)
+            .query_row(GET, [id], |row| {
+                let mime: Option<String> = row.get(1)?;
+                match mime.and_then(image::ImageFormat::from_mime_type) {
+                    Some(format) => Ok(Content::Image(format.to_mime_type(), row.get(2)?)),
+                    None => Ok(Content::Text(row.get(0)?)),
+                }
             })
             .optional()
     }
@@ -217,10 +281,15 @@ fn schema_version(database: &Connection) -> Result<i64> {
     database.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
-fn create_schema(database: &mut Connection) -> Result<()> {
+fn update_schema(database: &mut Connection) -> Result<()> {
     let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if schema_version(&transaction)? == 0 {
+    // Another instance may have updated it since the first check.
+    let version = schema_version(&transaction)?;
+    if version == 0 {
         transaction.execute_batch(CREATE_TABLES)?;
+    }
+    if version < SCHEMA_VERSION {
+        transaction.execute_batch(ADD_IMAGES)?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
 
@@ -234,13 +303,8 @@ fn saved_max_entries(database: &Connection) -> Result<Option<i64>> {
 }
 
 fn delete_oldest(database: &Connection, max_entries: i64) -> Result<()> {
-    let limits = [max_entries, MAX_TOTAL_BYTES as i64];
-    let position: Option<i64> = database.query_row(FIND_OVER_LIMIT, limits, |row| row.get(0))?;
-    let Some(position) = position else {
-        return Ok(());
-    };
-
-    database.execute("DELETE FROM entries WHERE position <= ?1", [position])?;
+    let (text, image) = (MAX_TOTAL_BYTES as i64, MAX_TOTAL_IMAGE_BYTES as i64);
+    database.execute(DELETE_OVER_LIMIT, [max_entries, text, image])?;
     Ok(())
 }
 
@@ -291,7 +355,7 @@ mod tests {
         let history = history_of(2, &["one", "two", "three"]);
         assert_eq!(ids(&history), [3, 2]);
         assert_eq!(history.get(1).unwrap(), None);
-        assert_eq!(history.get(2).unwrap().as_deref(), Some("two"));
+        assert_eq!(history.get(2).unwrap(), Some(Content::Text("two".into())));
         assert!(ids(&history_of(0, &["one"])).is_empty());
     }
 
@@ -314,9 +378,80 @@ mod tests {
         let preview = previews.first().unwrap();
         assert_eq!(preview.text, "€".repeat(MAX_PREVIEW_BYTES / "€".len()));
         assert_eq!(
-            history.get(preview.id).unwrap().as_deref(),
-            Some(text.as_str())
+            history.get(preview.id).unwrap(),
+            Some(Content::Text(text.into()))
         );
+    }
+
+    fn png(width: u32) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(width, 2)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn images_are_listed_by_size_and_returned_unchanged() {
+        let mut history = history_of(100, &["PNG image 3 × 2"]);
+        for image in [&png(3), &png(4), &png(3), &b"not an image".to_vec()] {
+            history.record_image(image).unwrap();
+        }
+        history.record("PNG image 3 × 2").unwrap();
+        let previews = history.list().unwrap();
+        let previews: Vec<_> = previews
+            .iter()
+            .map(|p| (p.id, p.text.as_str(), p.mime.as_deref()))
+            .collect();
+        assert_eq!(
+            previews,
+            [
+                (1, "PNG image 3 × 2", None),
+                (2, "PNG image 3 × 2", Some("image/png")),
+                (3, "PNG image 4 × 2", Some("image/png")),
+            ]
+        );
+        assert_eq!(
+            history.get(2).unwrap(),
+            Some(Content::Image("image/png", png(3).into()))
+        );
+        history.set_max_entries(0).unwrap();
+        history.record_image(&png(3)).unwrap();
+        assert!(ids(&history).is_empty());
+    }
+
+    #[test]
+    fn images_over_their_limit_do_not_evict_text() {
+        let mut history = history_of(100, &["one"]);
+        // Padding after the image data keeps it a valid PNG.
+        let image = |width| {
+            let mut bytes = png(width);
+            bytes.resize(MAX_IMAGE_BYTES, 0);
+            bytes
+        };
+        for width in 1..=5 {
+            history.record_image(&image(width)).unwrap();
+        }
+        assert_eq!(ids(&history), [6, 5, 4, 3, 1]);
+        history.record_image(&[image(9), vec![0]].concat()).unwrap();
+        assert_eq!(ids(&history), [6, 5, 4, 3, 1]);
+    }
+
+    #[test]
+    fn a_history_from_before_images_keeps_its_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("clipboard.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(CREATE_TABLES).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        old.execute(INSERT_AT_TOP, params!["one", 1]).unwrap();
+        let mut history = History::open_file(&path, 100).unwrap();
+        history.record_image(&png(3)).unwrap();
+        // A session still running the previous version keeps working.
+        old.execute(INSERT_AT_TOP, params!["two", 1]).unwrap();
+        assert_eq!(ids(&history), [3, 2, 1]);
+        drop(history);
+        assert_eq!(ids(&History::open_file(&path, 100).unwrap()), [3, 2, 1]);
     }
 
     #[test]

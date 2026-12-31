@@ -166,7 +166,8 @@ impl State {
                         }
                         server::Transport::CopyImage(image) => {
                             state.offer_image(image.mime, image.bytes);
-                            Ok(json!({"copied": true}))
+                            let selected = request.method == "clipboard.select";
+                            Ok(json!({(if selected { "selected" } else { "copied" }): true}))
                         }
                         server::Transport::Copy(text) => {
                             state.offer_text(text);
@@ -442,6 +443,7 @@ impl State {
                 {"method":"notification.invoke","description":"Invoke an action by id, revision and zero-based action index"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
                 {"method":"clipboard.list","description":"List clipboard history previews, newest first"},
+                {"method":"clipboard.image","description":"Read an image from the clipboard history"},
                 {"method":"clipboard.copy","description":"Copy text, an image file or a private pairing invitation"},
                 {"method":"clipboard.select","description":"Make a history entry the current clipboard"},
                 {"method":"clipboard.delete","description":"Remove an entry from the clipboard history"},
