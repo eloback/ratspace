@@ -92,7 +92,7 @@ Connect a pane for an instant screenshot. <kbd>Tab</kbd> switches targets, <kbd>
 
 <div class="component-demo" data-example="window-capture"></div>
 
-Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to resize.
+Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to resize. Press <kbd>y</kbd> to copy the image to the clipboard.
 
 ### Prompt Builder
 
