@@ -514,6 +514,7 @@ impl State {
                 {"method":"pane.pin","description":"Share a pane across tabs"},
                 {"method":"pane.unpin","description":"Keep a pane in a single tab"},
                 {"method":"pane.move","description":"Move a pane to a numbered tab"},
+                {"method":"pane.place","description":"Move and resize panes in Space"},
                 {"method":"app.move","description":"Move an app and its pane to a numbered tab"},
                 {"method":"pane.screenshot","description":"Save a terminal or component pane as a PNG"},
                 {"method":"pane.capture","description":"Read the visible terminal screen"},
@@ -645,6 +646,7 @@ impl State {
             "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.spawn" | "pane.run"
             | "pane.dismiss" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
             | "workspace.mode" => self.control(request),
+            "pane.place" => self.place_panes(&request.params),
             "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"

@@ -9,6 +9,8 @@ mod pointer;
 mod remote;
 #[path = "viewer/screenshot.rs"]
 mod screenshot;
+#[path = "viewer/space.rs"]
+mod space;
 #[path = "viewer/touch.rs"]
 mod touch;
 #[path = "viewer/xwayland.rs"]

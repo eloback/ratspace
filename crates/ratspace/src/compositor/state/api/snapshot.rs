@@ -244,6 +244,10 @@ impl State {
             snapshot["session"] = json!(lease.info.name);
             snapshot["output"]["attached"] = json!(!self.detached());
         }
+        if self.space.visible {
+            let (width, height) = self.space.layout_size;
+            snapshot["space_grid"] = json!({"width": width, "height": height});
+        }
         snapshot["tabs"] = Value::Array(tabs);
         snapshot["panes"] = Value::Array(panes);
         snapshot["apps"] = Value::Array(apps.into_iter().map(|(_, value)| value).collect());

@@ -85,7 +85,7 @@ impl WorkspaceApi {
 }
 
 impl State {
-    pub(super) fn pane_by_label(&self, label: &str) -> Option<PaneId> {
+    pub(in crate::compositor::state) fn pane_by_label(&self, label: &str) -> Option<PaneId> {
         self.multiplexer
             .as_ref()?
             .panes()

@@ -191,6 +191,29 @@ pub(crate) enum Command {
         #[arg(long)]
         tab: std::num::NonZeroUsize,
     },
+    /// Move and resize panes in Space.
+    ///
+    /// Positions and sizes are in terminal cells, as in `pane list --json`.
+    /// Anything you leave out stays the same.
+    Place {
+        /// Pane ID or command label.
+        #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+        id: Option<String>,
+        #[arg(long, allow_negative_numbers = true, conflicts_with = "stdin")]
+        x: Option<f64>,
+        #[arg(long, allow_negative_numbers = true, conflicts_with = "stdin")]
+        y: Option<f64>,
+        #[arg(long, conflicts_with = "stdin")]
+        width: Option<u16>,
+        #[arg(long, conflicts_with = "stdin")]
+        height: Option<u16>,
+        /// Pan the view to show the pane.
+        #[arg(long, conflicts_with = "stdin")]
+        reveal: bool,
+        /// Read {"panes":[{"id","x","y","width","height"}],"reveal"} to place several at once.
+        #[arg(long)]
+        stdin: bool,
+    },
     /// Show a pane on selected tabs or all tabs.
     Pin {
         id: String,
@@ -598,6 +621,37 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             };
             (method.into(), Some(id))
         }
+        Command::Place { stdin: true, .. } => {
+            params = serde_json::from_reader(std::io::stdin().lock())
+                .context("expected a JSON object on stdin")?;
+            ("pane.place".into(), None)
+        }
+        Command::Place {
+            id,
+            x,
+            y,
+            width,
+            height,
+            reveal,
+            ..
+        } => {
+            let mut pane = json!({"id":id});
+            for (key, value) in [
+                ("x", x.map(|v| json!(v))),
+                ("y", y.map(|v| json!(v))),
+                ("width", width.map(|v| json!(v))),
+                ("height", height.map(|v| json!(v))),
+            ] {
+                if let Some(value) = value {
+                    pane[key] = value;
+                }
+            }
+            params["panes"] = json!([pane]);
+            if reveal {
+                params["reveal"] = json!(id);
+            }
+            ("pane.place".into(), None)
+        }
         Command::Pin { id, tabs, all } => {
             params["tabs"] = if all { json!("*") } else { json!(tabs) };
             ("pane.pin".into(), Some(id))
@@ -946,6 +1000,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("{}", result["id"].as_str().unwrap_or_default());
                 return Ok(());
             }
+            "pane.place" => return Ok(()),
             "pane.pin" | "pane.unpin" | "app.move" | "pane.move" | "pane.send" | "pane.close"
             | "workspace.mode" | "session.detach" | "session.switch" => {
                 return Ok(());

@@ -120,6 +120,9 @@ fn workspace_changes(previous: &Value, current: &Value) -> Vec<Value> {
     if previous["output"] != current["output"] {
         changes.push(json!({"kind":"workspace","change":"updated","fields":["output"]}));
     }
+    if previous["space_grid"] != current["space_grid"] {
+        changes.push(json!({"kind":"workspace","change":"updated","fields":["space_grid"]}));
+    }
     if previous["mode"] != current["mode"] {
         changes.push(json!({"kind": "workspace", "change": "updated", "fields": ["mode"]}));
     }
