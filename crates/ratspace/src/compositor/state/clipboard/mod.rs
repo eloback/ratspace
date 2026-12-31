@@ -53,6 +53,7 @@ fn is_sensitive(types: &[String]) -> bool {
 #[derive(Clone)]
 pub(crate) enum Offer {
     Text(Arc<str>),
+    Image(&'static str, Arc<[u8]>),
     Host,
 }
 
@@ -256,6 +257,12 @@ impl State {
         self.set_offer(Offer::Text(text), types);
     }
 
+    /// Like images copied by apps, these skip history and the outer clipboard,
+    /// which only carry text.
+    pub(super) fn offer_image(&mut self, mime: &'static str, bytes: Arc<[u8]>) {
+        self.set_offer(Offer::Image(mime, bytes), vec![mime.into()]);
+    }
+
     pub(super) fn offer_text(&mut self, text: Arc<str>) {
         let export = self.exports_copies();
         self.clipboard.worker.transfer(
@@ -410,6 +417,8 @@ impl SelectionHandler for State {
             Offer::Host => return,
             Offer::Text(_) if mime == PASSWORD_MANAGER_HINT => Input::Text("secret".into()),
             Offer::Text(text) => Input::Text(text.clone()),
+            Offer::Image(ty, bytes) if mime == *ty => Input::Bytes(bytes.clone()),
+            Offer::Image(..) => return,
         };
         self.clipboard
             .worker

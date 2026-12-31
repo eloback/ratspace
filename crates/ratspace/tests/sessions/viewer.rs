@@ -263,6 +263,59 @@ fn components_can_copy_text_to_the_clipboard() {
 }
 
 #[test]
+fn capture_copies_the_png_to_the_clipboard() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let mut viewer = None;
+    let mut expected = Vec::new();
+    let mut pastes = client::exercise_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            let peer = viewer.insert(Viewer::attach(&info));
+            let capture = home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+            let id = capture["id"].as_str().unwrap();
+            let image = || home.run(&["component", "ports", id])["state"]["screenshot"].clone();
+            until(|| image().is_string());
+            expected = std::fs::read(image().as_str().unwrap()).unwrap();
+            let call = |params: Value| {
+                let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+                request(socket, "clipboard.copy", &params)
+            };
+            assert!(call(json!({"path":"/dev/null"})).is_err());
+            assert!(call(json!({"path":image(),"text":"ambiguous"})).is_err());
+            home.run(&["pane", "focus", id]);
+            peer.key(29, true);
+            peer.key(29, false);
+            until(|| {
+                let pane = home.run(&["component", "inspect", id]);
+                pane["text"].as_str().unwrap().contains("Copied")
+            });
+            home.run(&["app", "focus", "app-1"]);
+            roundtrip();
+            // Unlike a connected paste, the image stays on the clipboard.
+            for _ in 0..2 {
+                peer.key(37, true);
+                peer.key(55, true);
+                peer.key(55, false);
+                peer.key(37, false);
+            }
+            until(|| roundtrip() == 2);
+            // Deliver the last receive request before closing the app.
+            roundtrip();
+            peer.shortcut(25, false);
+        },
+    );
+    for paste in &mut pastes {
+        let mut received = Vec::new();
+        paste
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        paste.read_to_end(&mut received).unwrap();
+        assert!(received == expected);
+    }
+}
+
+#[test]
 fn holding_delete_removes_one_clipboard_entry() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

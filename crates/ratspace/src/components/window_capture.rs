@@ -171,6 +171,14 @@ impl Capture {
         Ok(())
     }
 
+    fn copy(&mut self) -> anyhow::Result<()> {
+        if let Some(path) = &self.path {
+            workspace::call("clipboard.copy", &json!({"path":path}))?;
+            self.status = "Copied".into();
+        }
+        Ok(())
+    }
+
     fn grab(&mut self, trigger: Trigger) -> anyhow::Result<()> {
         let Some((id, _)) = self.windows.get(self.index) else {
             return Ok(());
@@ -311,6 +319,15 @@ impl Component for Capture {
             {
                 self.auto_capture = !self.auto_capture
             }
+            KeyCode::Char('y' | 'c')
+                if self.path.is_some()
+                    && key.modifiers.is_empty()
+                    && key.kind == crossterm::event::KeyEventKind::Press =>
+            {
+                if let Err(e) = self.copy() {
+                    self.status = e.to_string()
+                }
+            }
             KeyCode::Enter | KeyCode::Char(' ' | 'r')
                 if key.kind == crossterm::event::KeyEventKind::Press =>
             {
@@ -361,6 +378,8 @@ impl Component for Capture {
             .render(status, buf);
         Line::from(if self.crop.is_some() {
             " arrows move   shift+arrows size   ↵ share   esc cancel"
+        } else if self.path.is_some() {
+            " ↵ snap  r crop  y copy  a auto-capture  Tab target"
         } else {
             " ↵ snap  r crop  a auto-capture  Tab target"
         })
