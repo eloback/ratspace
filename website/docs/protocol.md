@@ -62,7 +62,7 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `pane.pin` | `id`, `tabs` (number, list or `"*"`) | Share a pane across tabs. Inspect `tabs` and `pinned_all` on the pane |
 | `pane.unpin` | `id` | Keep only the current membership or the first if outside the current tab |
 | `pane.move`, `app.move` | `id`, positive integer `tab` | Move and focus the owning pane. Returns its `id` and tab number |
-| `pane.place` | `panes`, optional `reveal` | Move and resize panes in Space. Returns the new geometry of each |
+| `pane.place` | `panes`, optional `reveal` | [Move and resize panes](#place-panes) in Space. Returns the new geometry of each |
 | `pane.cwd` | `id` | Foreground job or shell directory, or `null` |
 | `timeline.list` | Optional pane `id` | Recent events, newest first |
 | `notification.settings` | None | Current [banner and sound settings](notifications.md#configuration) |
@@ -77,12 +77,38 @@ field gives the desktop name. Check `output.attached` for a connected viewer.
 The session host always runs headless.
 
 In Space, `space_grid` has the `width` and `height` of the tiled layout in cells.
+It's missing in the tiled view.
 
-Each entry in `pane.place` has a pane `id` or label and any of `x`, `y`,
-`width` (at least 8) and `height` (at least 4) in Space cells. Omitted values
-stay the same. Ratspace checks every entry before moving anything. Set `reveal`
-to a pane ID to pan the view to it. A new call replaces a running animation.
-Outside Space it fails with `-32602`, and with `-32000` while you drag a pane.
+#### Place panes
+
+`pane.place` takes a list of `panes` and moves them in one animation:
+
+```json
+{"panes": [{"id": "pane-1", "x": 0, "y": 0, "width": 120, "height": 50}], "reveal": "pane-1"}
+```
+
+| Field | Value |
+| --- | --- |
+| `id` | Pane ID or the label of a running command |
+| `x`, `y` | Top left corner in Space cells. Can be negative or fractional |
+| `width`, `height` | 8 to 4096 and 4 to 2048 cells, up to 262144 cells in total |
+| `reveal` | Optional pane ID or label to pan the view to, without changing the zoom |
+
+Each entry needs at least one value besides `id`. Omitted values stay the same.
+The result lists the new geometry of each pane in the order given.
+
+- Ratspace checks every entry first. After an error, nothing has moved.
+- Positions aren't snapped and panes can overlap. Focus, stacking order and the
+  tiled layout stay the same.
+- A new call during the animation continues from where the panes were heading.
+  `pane.list` reports that position right away. Programs are resized at the end.
+- A folded pane reports a height of 1. Omit `height` to keep its full height.
+
+| Error | Cause |
+| --- | --- |
+| `-32602` | Not in Space, an empty list, a pane listed twice, an unknown field or a value out of range |
+| `-32004` | No such pane, or it's closing |
+| `-32000` | A drag, Move or Resize mode, fullscreen or an overlay with keyboard focus is in the way. Try again |
 
 A filtered snapshot contains only the requested pane, its tabs and its apps.
 A closed pane returns empty lists. If focus fails with `-32000`, exit Move
@@ -133,6 +159,12 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 
 `pane.capture` reads terminal or component text. `app.capture` saves graphical pixels.
 Screenshots also go to the clipboard. Set `clipboard` to `false` to skip that.
+
+`workspace.screenshot` puts the picture together from the panes, so it leaves the
+view alone and works in a detached session. It leaves out connections and the
+wallpaper. Small layouts keep their size and larger ones are scaled down to 2560
+pixels. It fails with `-32602` outside Space and `-32000` while another capture
+is pending.
 
 ## Components
 

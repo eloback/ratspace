@@ -90,7 +90,7 @@ ratspace screenshot space --no-copy
 
 `--no-copy` leaves the clipboard alone. With `--json`, `panes` lists where each pane is in the picture, in pixels.
 
-Ratspace uses the positions as given and lets panes overlap. The tiled layout stays the same. For a pane as large as the screen, use the size in `space_grid` from `ratspace --json workspace snapshot`.
+Ratspace uses the positions as given and lets panes overlap. The tiled layout stays the same. For a pane as large as the screen, use the size in `space_grid` from `ratspace --json workspace snapshot`. See [every field, limit and error](protocol.md#place-panes).
 
 ### Sticky panes
 
