@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `4755881` (v0.6.0)
-- **Patches:** 12 kept, 7 dropped
+- **Patches:** 13 kept, 7 dropped
 - **Upstream status checked:** 2026-12-31
 
 ## Patches
@@ -36,6 +36,12 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 | --- | --- | --- | --- |
 | **Held modifiers**<br>`fix(session)` | A held leader keeps working after switching sessions | To propose | +47 −21 |
 | **Agents in Nix wrappers**<br>`fix(costs)` | Costs and session resume find Claude Code and Codex | To propose | +2 −2 |
+
+### Components
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **Window Capture: crop, copy and save**<br>`feat(capture)` | <kbd>r</kbd> crops the capture on display instead of a new one, <kbd>c</kbd> copies it and <kbd>s</kbd> saves it to `window_capture.save_directory`. On `feat/capture-crop-save` | To propose | +171 −16 |
 
 ### Remote viewers
 
