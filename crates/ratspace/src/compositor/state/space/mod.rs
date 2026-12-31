@@ -9,6 +9,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::time::Instant;
 
 mod alignment;
+mod arrange;
 mod camera;
 mod layout;
 pub(in crate::compositor) mod links;

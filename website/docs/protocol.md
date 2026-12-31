@@ -62,6 +62,7 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `pane.pin` | `id`, `tabs` (number, list or `"*"`) | Share a pane across tabs. Inspect `tabs` and `pinned_all` on the pane |
 | `pane.unpin` | `id` | Keep only the current membership or the first if outside the current tab |
 | `pane.move`, `app.move` | `id`, positive integer `tab` | Move and focus the owning pane. Returns its `id` and tab number |
+| `pane.place` | `panes`, optional `reveal` | Move and resize panes in Space. Returns the new geometry of each |
 | `pane.cwd` | `id` | Foreground job or shell directory, or `null` |
 | `timeline.list` | Optional pane `id` | Recent events, newest first |
 | `notification.settings` | None | Current [banner and sound settings](notifications.md#configuration) |
@@ -74,6 +75,14 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 Snapshots include `output.width` and `output.height` in pixels. The `session`
 field gives the desktop name. Check `output.attached` for a connected viewer.
 The session host always runs headless.
+
+In Space, `space_grid` has the `width` and `height` of the tiled layout in cells.
+
+Each entry in `pane.place` has a pane `id` or label and any of `x`, `y`,
+`width` (at least 8) and `height` (at least 4) in Space cells. Omitted values
+stay the same. Ratspace checks every entry before moving anything. Set `reveal`
+to a pane ID to pan the view to it. A new call replaces a running animation.
+Outside Space it fails with `-32602`, and with `-32000` while you drag a pane.
 
 A filtered snapshot contains only the requested pane, its tabs and its apps.
 A closed pane returns empty lists. If focus fails with `-32000`, exit Move

@@ -61,6 +61,28 @@ ratspace spawn --tab 3
 ratspace move server --tab 2
 ```
 
+### Arrange Space from a script
+
+Read each pane's position and size with `ratspace --json pane list`. They're in terminal cells under `space`. In [Space](key-bindings.md#space), move or resize a pane by setting only the values you want to change.
+
+```sh
+ratspace mode space
+ratspace place pane-1 --x 0 --y 0 --width 120 --height 50 --reveal
+```
+
+`--reveal` pans the view to the pane. To arrange several panes in one step, pass them as JSON. If one is wrong, none of them move.
+
+```sh
+ratspace place --stdin <<'EOF'
+{"panes": [
+  {"id": "pane-1", "x": 0, "y": 0, "width": 120, "height": 50},
+  {"id": "pane-2", "x": 126, "y": 0}
+], "reveal": "pane-1"}
+EOF
+```
+
+Ratspace uses the positions as given and lets panes overlap. The tiled layout stays the same. For a pane as large as the screen, use the size in `space_grid` from `ratspace --json workspace snapshot`.
+
 ### Sticky panes
 
 Share a pane across selected tabs or all tabs. Unpin it to keep it on one tab. Closing a pinned pane closes it everywhere.

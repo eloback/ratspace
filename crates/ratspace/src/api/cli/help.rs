@@ -45,6 +45,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "capture",
             "screenshot",
             "move",
+            "place",
             "pin",
             "unpin",
             "close",
