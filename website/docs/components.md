@@ -234,7 +234,7 @@ Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a 
 
 ### Clipboard
 
-Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [text you copied](configuration.md#clipboard-history). <kbd>Enter</kbd> copies an entry again and <kbd>Delete</kbd> removes it.
+Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [text and images you copied](configuration.md#clipboard-history). Selecting an image shows a preview. <kbd>Enter</kbd> copies an entry again and <kbd>Delete</kbd> removes it.
 
 <div class="component-demo" data-example="clipboard"></div>
 

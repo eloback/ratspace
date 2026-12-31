@@ -243,6 +243,10 @@ impl State {
                             state.copy_text(text);
                             Ok(json!({"selected": true}))
                         }
+                        server::Transport::SelectImage(mime, bytes) => {
+                            state.select_image(mime, bytes);
+                            Ok(json!({"selected": true}))
+                        }
                         server::Transport::CopyImage(bytes) => {
                             state.copy_png(bytes);
                             Ok(json!({"copied": true}))
@@ -530,6 +534,7 @@ impl State {
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
                 {"method":"clipboard.list","description":"List clipboard history previews, newest first"},
                 {"method":"clipboard.copy","description":"Copy text or a private pairing invitation"},
+                {"method":"clipboard.read","description":"Read an image from the clipboard history"},
                 {"method":"clipboard.select","description":"Make a history entry the current clipboard"},
                 {"method":"clipboard.delete","description":"Remove an entry from the clipboard history"},
                 {"method":"component.ports","description":"Inspect typed inputs, outputs and retained state"},

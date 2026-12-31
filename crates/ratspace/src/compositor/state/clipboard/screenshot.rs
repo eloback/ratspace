@@ -89,6 +89,7 @@ impl State {
                     .transfer(Input::Bytes(png.clone()), Destination::Host);
             }
         }
+        self.record_image(png.clone());
         self.offer(Offer::Png(png));
     }
 

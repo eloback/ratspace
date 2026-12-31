@@ -14,7 +14,7 @@ mod subscription;
 pub(crate) use subscription::Subscriber;
 
 use super::{MAX_REQUEST, REQUEST_TIMEOUT, Request, Response};
-use crate::compositor::state::clipboard::SharedHistory;
+use crate::compositor::state::clipboard::{Content, SharedHistory};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use smithay::reexports::calloop::{
@@ -103,6 +103,8 @@ pub(crate) enum Transport {
     Paste(Paste),
     Copy(Arc<str>),
     CopyImage(Arc<[u8]>),
+    /// An image from the clipboard history and its type.
+    SelectImage(&'static str, Arc<[u8]>),
     Capture(mpsc::SyncSender<Result<Captured>>),
     Subscribe(Subscriber),
     Switch(UnixStream),
@@ -317,7 +319,7 @@ fn serve(
         Ok(request)
             if matches!(
                 request.method.as_str(),
-                "clipboard.list" | "clipboard.delete"
+                "clipboard.list" | "clipboard.read" | "clipboard.delete"
             ) =>
         {
             clipboard::handle(request, history)
@@ -459,8 +461,9 @@ fn dispatch(
             Some(text) if !text.is_empty() => Transport::Copy(text.into()),
             _ => return Ok(Response::error(request.id, -32602, "text is required")),
         },
-        "clipboard.select" => match clipboard::text(&request, history) {
-            Ok(text) => Transport::Copy(text),
+        "clipboard.select" => match clipboard::content(&request, history) {
+            Ok(Content::Text(text)) => Transport::Copy(text),
+            Ok(Content::Image(mime, bytes)) => Transport::SelectImage(mime, bytes),
             Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
         },
         "pane.screenshot" | "app.capture" => {

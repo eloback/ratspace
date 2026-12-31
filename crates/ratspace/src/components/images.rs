@@ -25,7 +25,11 @@ pub(super) fn decode(path: &Path) -> Result<DynamicImage> {
         file.metadata()?.len() <= 80 * 1024 * 1024,
         "Image too large"
     );
-    let mut reader = ImageReader::new(BufReader::new(file)).with_guessed_format()?;
+    read(BufReader::new(file))
+}
+
+pub(super) fn read(source: impl std::io::BufRead + std::io::Seek) -> Result<DynamicImage> {
+    let mut reader = ImageReader::new(source).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);

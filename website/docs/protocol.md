@@ -225,7 +225,8 @@ and clears its state. Session recovery restores links, never payloads.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `clipboard.list` | None | Entries, newest first |
+| `clipboard.list` | None | Entries, newest first. Images have a `mime` type and a description as `text`. |
+| `clipboard.read` | `id` | The image's `mime` type and base64 `data` |
 | `clipboard.copy` | `text`, optional `invitation` | Set `invitation: true` for a pairing code to skip Ratspace history and remote clipboard sharing |
 | `clipboard.select` | `id` | Make the entry the current clipboard |
 | `clipboard.delete` | `id` | Remove the entry from the history |

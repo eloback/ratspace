@@ -9,7 +9,7 @@ use super::State;
 use crate::{multiplexer::PaneId, notifications::appearance::Kind};
 use anyhow::Result;
 pub(super) use history::History;
-pub(crate) use history::{Preview, SharedHistory};
+pub(crate) use history::{Content, Preview, SharedHistory};
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
@@ -56,6 +56,8 @@ fn is_sensitive(types: &[String]) -> bool {
 pub(crate) enum Offer {
     Text(Arc<str>),
     Png(Arc<[u8]>),
+    /// A JPEG or WebP from the history, with its type.
+    Image(&'static str, Arc<[u8]>),
     Host,
 }
 
@@ -142,6 +144,12 @@ impl Clipboard {
                 channel::Event::Msg(Message::Copied(generation))
                     if state.clipboard.generation == generation =>
                 {
+                    if state.clipboard.client_type.is_none() {
+                        if state.clipboard.history.is_some() {
+                            state.read_client(Destination::CaptureImage);
+                        }
+                        return;
+                    }
                     let share = (!state.viewing_session() && state.sharing_clipboard())
                         .then_some(generation);
                     let export = state.exports_copies();
@@ -264,6 +272,7 @@ impl State {
     fn offer(&mut self, offer: Offer) {
         let types = match &offer {
             Offer::Png(_) => vec!["image/png".into()],
+            Offer::Image(mime, _) => vec![mime.to_string()],
             _ => TEXT_TYPES.iter().map(|ty| ty.to_string()).collect(),
         };
         self.set_offer(offer, types);
@@ -297,6 +306,22 @@ impl State {
         let mut types: Vec<_> = TEXT_TYPES.iter().map(|ty| ty.to_string()).collect();
         types.push(PASSWORD_MANAGER_HINT.into());
         self.set_offer(Offer::Text(text), types);
+    }
+
+    /// Offer an image from the history again.
+    pub(super) fn select_image(&mut self, mime: &'static str, bytes: Arc<[u8]>) {
+        if mime == "image/png" {
+            self.copy_png(bytes);
+        } else {
+            self.record_image(bytes.clone());
+            self.offer(Offer::Image(mime, bytes));
+        }
+    }
+
+    fn record_image(&self, bytes: Arc<[u8]>) {
+        self.clipboard
+            .worker
+            .transfer(Input::Bytes(bytes), Destination::CaptureImage);
     }
 
     fn offer_text(&mut self, text: Arc<str>) {
@@ -364,7 +389,7 @@ impl State {
                     );
                 }
             }
-            Some(Offer::Png(bytes)) => {
+            Some(Offer::Png(bytes) | Offer::Image(_, bytes)) => {
                 self.drop_file(id, crate::api::server::files::Payload::Image(bytes))
             }
             None if self.clipboard.image_type.is_some() => {
@@ -377,7 +402,7 @@ impl State {
 
     fn read_client(&mut self, destination: Destination) {
         let mime = match destination {
-            Destination::Image(..) => &self.clipboard.image_type,
+            Destination::Image(..) | Destination::CaptureImage => &self.clipboard.image_type,
             _ => &self.clipboard.client_type,
         };
         let Some(mime) = mime.clone() else {
@@ -460,7 +485,9 @@ impl SelectionHandler for State {
             .iter()
             .find_map(|m| types.iter().find(|t| t.eq_ignore_ascii_case(m)))
             .cloned();
-        if self.clipboard.client_type.is_some() && !is_sensitive(&types) {
+        if (self.clipboard.client_type.is_some() || self.clipboard.image_type.is_some())
+            && !is_sensitive(&types)
+        {
             // Smithay installs the new selection after returning from this callback.
             let _ = self
                 .clipboard
@@ -491,7 +518,7 @@ impl SelectionHandler for State {
             Offer::Host => return,
             Offer::Text(_) if mime == PASSWORD_MANAGER_HINT => Input::Text("secret".into()),
             Offer::Text(text) => Input::Text(text.clone()),
-            Offer::Png(bytes) => Input::Bytes(bytes.clone()),
+            Offer::Png(bytes) | Offer::Image(_, bytes) => Input::Bytes(bytes.clone()),
         };
         self.clipboard
             .worker

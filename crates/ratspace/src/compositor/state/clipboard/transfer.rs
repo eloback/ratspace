@@ -1,6 +1,6 @@
 //! Run clipboard I/O off the compositor thread. A client can take time to
 //! respond and may itself need the Wayland event loop to make progress.
-use super::{Message, PaneId, SharedHistory};
+use super::{Message, PaneId, SharedHistory, history::MAX_IMAGE_BYTES};
 use copypasta::ClipboardProvider;
 use smithay::reexports::{
     calloop::channel,
@@ -39,7 +39,12 @@ pub(super) enum Destination {
     PasteClient(OwnedFd),
     Paste(PaneId, u64),
     Image(PaneId, u64),
-    Capture { export: bool, share: Option<u64> },
+    Capture {
+        export: bool,
+        share: Option<u64>,
+    },
+    /// Record an image in the history.
+    CaptureImage,
 }
 
 enum Job {
@@ -64,6 +69,10 @@ impl Worker {
             .name("ratspace-clipboard".into())
             .spawn(move || {
                 let mut host: Option<Box<dyn ClipboardProvider>> = None;
+                let not_saved = |error: rusqlite::Error| {
+                    eprintln!("ratspace: cannot save clipboard history: {error}");
+                    let _ = messages.send(Message::NotSaved(error.to_string()));
+                };
                 for job in receiver {
                     let (input, destination) = match job {
                         Job::Install(provider) => {
@@ -72,6 +81,21 @@ impl Worker {
                         }
                         Job::Transfer(input, destination) => (input, destination),
                     };
+                    if let Destination::CaptureImage = destination {
+                        let image = match input {
+                            Input::Client(reader) => {
+                                read_bytes(reader, MAX_IMAGE_BYTES).ok().map(Arc::from)
+                            }
+                            Input::Bytes(bytes) => Some(bytes),
+                            Input::Host | Input::Text(_) => None,
+                        };
+                        if let (Some(history), Some(image)) = (&history, image)
+                            && let Err(error) = history.lock().unwrap().record_image(&image)
+                        {
+                            not_saved(error);
+                        }
+                        continue;
+                    }
                     if let Destination::PasteClient(fd) = destination {
                         // Only the explicit paste shortcut can ask the outer desktop for an image.
                         // Ordinary clipboard reads and sharing remain text only.
@@ -135,7 +159,8 @@ impl Worker {
                         continue;
                     };
                     match destination {
-                        Destination::Image(..)
+                        Destination::CaptureImage
+                        | Destination::Image(..)
                         | Destination::Paste(..)
                         | Destination::PasteClient(_) => unreachable!(),
                         Destination::Host => {
@@ -154,8 +179,7 @@ impl Worker {
                             if let Some(history) = &history
                                 && let Err(error) = history.lock().unwrap().record(&text)
                             {
-                                eprintln!("ratspace: cannot save clipboard history: {error}");
-                                let _ = messages.send(Message::NotSaved(error.to_string()));
+                                not_saved(error);
                             }
                         }
                         Destination::Terminal(id, generation) => {
@@ -181,7 +205,10 @@ impl Worker {
 
     pub(super) fn transfer(&self, input: Input, destination: Destination) {
         let jobs = self.jobs.as_ref().unwrap();
-        let is_copy = matches!(destination, Destination::Capture { .. });
+        let is_copy = matches!(
+            destination,
+            Destination::Capture { .. } | Destination::CaptureImage
+        );
         if let Err(error) = jobs.try_send(Job::Transfer(input, destination)) {
             eprintln!("ratspace: clipboard copy or paste was dropped: {error}");
             if is_copy {

@@ -3,14 +3,14 @@
 mod cast;
 #[path = "viewer/notifications.rs"]
 mod notifications;
+#[path = "viewer/pointer.rs"]
+mod pointer;
 #[path = "viewer/remote.rs"]
 mod remote;
 #[path = "viewer/screenshot.rs"]
 mod screenshot;
 #[path = "viewer/touch.rs"]
 mod touch;
-#[path = "viewer/pointer.rs"]
-mod pointer;
 #[path = "viewer/xwayland.rs"]
 mod xwayland;
 use super::{Home, client, until};
@@ -377,6 +377,68 @@ fn components_can_copy_text_to_the_clipboard() {
     });
     let entries = call("clipboard.list", json!({})).unwrap();
     assert_eq!(entries.as_array().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore = "requires wl-clipboard"]
+fn images_copied_by_apps_are_kept_and_previewed() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::process::{Command, Stdio};
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(640, 320, image::Rgba([255, 0, 128, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let png = png.into_inner();
+    let copy = |mime: &str, data: &[u8]| {
+        let mut source = Command::new("wl-copy")
+            .env("WAYLAND_DISPLAY", info["wayland_display"].as_str().unwrap())
+            .args(["--foreground", "--type", mime])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        source.stdin.take().unwrap().write_all(data).unwrap();
+        source
+    };
+    let list = || call("clipboard.list", json!({})).unwrap();
+    let mut text = copy("text/plain", b"some text");
+    until(|| list()[0]["text"] == "some text");
+    let mut image = copy("image/png", &png);
+    until(|| list()[0]["text"] == "PNG image 640 × 320");
+    let entries = list();
+    assert_eq!(entries.as_array().unwrap().len(), 2);
+    let read = |entry: &Value| call("clipboard.read", json!({"id":entry["id"]}));
+    let data = read(&entries[0]).unwrap()["data"].take();
+    assert_eq!(STANDARD.decode(data.as_str().unwrap()).unwrap(), png);
+    assert!(read(&entries[1]).is_err());
+    let selected = call("clipboard.select", json!({"id":entries[0]["id"]})).unwrap();
+    assert_eq!(selected, json!({"selected":true}));
+
+    let viewer = Viewer::connect(&info);
+    assert_eq!(viewer.receive().0, json!({"Hello":1}));
+    viewer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    let mut frame = viewer.receive().1.unwrap();
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    let mut pink = || {
+        use std::io::{Seek, SeekFrom};
+        viewer.send(json!("Ready"));
+        while !viewer.receive().0["Frame"].is_object() {}
+        let mut pixels = Vec::new();
+        frame.seek(SeekFrom::Start(0)).unwrap();
+        frame.read_to_end(&mut pixels).unwrap();
+        let pixels = pixels.as_chunks::<4>().0.iter();
+        pixels.filter(|p| p[..3] == [255, 0, 128]).count()
+    };
+    until(|| pink() > 5_000);
+    for child in [&mut text, &mut image] {
+        let _ = child.kill();
+        child.wait().unwrap();
+    }
 }
 
 #[test]

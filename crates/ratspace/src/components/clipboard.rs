@@ -1,5 +1,8 @@
 //! Search recent copies and keep the selection stable as new copies arrive.
-use super::monitor::{BLUE, MUTED, PANEL, SELECTED, TEXT};
+use super::{
+    images,
+    monitor::{BLUE, MUTED, PANEL, SELECTED, TEXT},
+};
 use crossterm::event::KeyEventKind;
 use ratspace_component::prelude::*;
 use serde::Deserialize;
@@ -9,6 +12,8 @@ use serde_json::json;
 struct Entry {
     id: String,
     text: String,
+    /// Set for images.
+    mime: Option<String>,
     #[serde(skip)]
     searchable: String,
 }
@@ -22,12 +27,23 @@ struct Clipboard {
     selected: usize,
     offset: usize,
     visible: usize,
+    list: Rect,
+    /// The last image read, and the entry it belongs to.
+    preview: Option<(String, Option<images::Image>)>,
     error: Option<String>,
 }
 
 fn load_entries() -> anyhow::Result<Vec<Entry>> {
     let entries = workspace::call("clipboard.list", &json!({}))?;
     Ok(serde_json::from_value(entries)?)
+}
+
+fn load_image(id: &str) -> anyhow::Result<images::Image> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let image = workspace::call("clipboard.read", &json!({"id": id}))?;
+    let bytes = STANDARD.decode(image["data"].as_str().unwrap_or_default())?;
+    let image = images::read(std::io::Cursor::new(bytes))?;
+    Ok(images::prepare(&image, None))
 }
 
 fn missing_from_history(id: &str) -> bool {
@@ -40,6 +56,7 @@ fn missing_from_history(id: &str) -> bool {
 pub(super) fn run() -> anyhow::Result<()> {
     let mut menu = Clipboard::default();
     menu.refresh()?;
+    menu.load_preview();
     ratspace_component::run(menu)?;
     Ok(())
 }
@@ -101,6 +118,38 @@ impl Clipboard {
         self.matches.iter().map(|&index| &self.entries[index])
     }
 
+    fn selected_image(&self) -> Option<&str> {
+        let entry = self.choices().nth(self.selected)?;
+        entry.mime.as_ref().map(|_| entry.id.as_str())
+    }
+
+    /// Returns true when there is a new image to show.
+    fn load_preview(&mut self) -> bool {
+        let Some(id) = self.selected_image() else {
+            return false;
+        };
+        if self.preview.as_ref().is_some_and(|(shown, _)| shown == id) {
+            return false;
+        }
+        let id = id.to_owned();
+        let image = load_image(&id).ok();
+        self.preview = Some((id, image));
+        true
+    }
+
+    fn render_preview(&self, area: Rect, buf: &mut Buffer) {
+        let shown = self.preview.as_ref();
+        let shown = shown.filter(|(id, _)| self.selected_image() == Some(id));
+        match shown {
+            Some((_, Some(image))) => images::draw(image, area),
+            Some((_, None)) => Line::from("No preview")
+                .fg(MUTED)
+                .centered()
+                .render(area, buf),
+            None => {}
+        }
+    }
+
     fn choose(&mut self) {
         let Some(entry) = self.choices().nth(self.selected) else {
             return;
@@ -132,10 +181,12 @@ impl Clipboard {
     }
 
     fn render_entries(&mut self, area: Rect, buf: &mut Buffer) {
+        self.list = area;
         self.visible = usize::from(area.height);
         self.offset = self
             .offset
             .min(self.selected)
+            .min(self.matches.len().saturating_sub(self.visible))
             .max((self.selected + 1).saturating_sub(self.visible));
         let entries = self.choices().enumerate().skip(self.offset);
 
@@ -157,7 +208,11 @@ impl Clipboard {
 impl Component for Clipboard {
     fn tick(&mut self) -> bool {
         // Retry transient errors on the next visible tick, keeping the current list usable.
-        self.refresh().unwrap_or(false)
+        let changed = self.refresh().unwrap_or(false);
+        if changed {
+            self.load_preview();
+        }
+        changed
     }
 
     fn render(&mut self, buf: &mut Buffer) {
@@ -173,6 +228,20 @@ impl Component for Clipboard {
             .fg(BLUE)
             .render(search, buf);
 
+        let list = if self.selected_image().is_none() || list.width < 24 || list.height < 4 {
+            list
+        } else {
+            let direction = if list.width >= 60 {
+                Direction::Horizontal
+            } else {
+                Direction::Vertical
+            };
+            let [list, preview] = Layout::new(direction, [Constraint::Fill(1); 2])
+                .spacing(1)
+                .areas(list);
+            self.render_preview(preview, buf);
+            list
+        };
         self.render_entries(list, buf);
 
         if self.matches.is_empty() {
@@ -195,9 +264,12 @@ impl Component for Clipboard {
     }
 
     fn event(&mut self, event: Event) -> bool {
+        // Held keys skip over images. The preview appears on release.
+        let mut held = false;
         if let Event::Key(key) = &event {
+            held = key.kind == KeyEventKind::Repeat;
             match key.kind {
-                KeyEventKind::Release => return false,
+                KeyEventKind::Release => return self.load_preview(),
                 KeyEventKind::Repeat if key.code == KeyCode::Delete => return false,
                 _ => {}
             }
@@ -225,9 +297,9 @@ impl Component for Clipboard {
             },
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left)
-                    if (1..=self.visible).contains(&usize::from(mouse.row)) =>
+                    if self.list.contains(Position::new(mouse.column, mouse.row)) =>
                 {
-                    self.selected = self.offset + usize::from(mouse.row) - 1;
+                    self.selected = self.offset + usize::from(mouse.row - self.list.y);
                     self.choose();
                     self.selected = self.selected.min(last);
                 }
@@ -236,6 +308,9 @@ impl Component for Clipboard {
                 _ => return false,
             },
             _ => return false,
+        }
+        if !held {
+            self.load_preview();
         }
         true
     }
@@ -252,6 +327,7 @@ mod tests {
                 .map(|text| Entry {
                     id: text.into(),
                     text: text.into(),
+                    mime: None,
                     searchable: String::new(),
                 })
                 .into(),
@@ -373,6 +449,38 @@ mod tests {
         for row in [0, 7] {
             assert!(!menu.event(mouse(click, row)));
         }
+    }
+
+    #[test]
+    fn a_selected_image_is_shown_beside_or_below_the_list() {
+        let mut menu = menu(["one", "two", "three", "four"]);
+        menu.entries[1].mime = Some("image/png".into());
+        rendered(&mut menu, 80, 10);
+        assert_eq!(menu.list, Rect::new(0, 1, 80, 8));
+        press(&mut menu, KeyCode::Down);
+        assert!(
+            rendered(&mut menu, 80, 10)[1..9]
+                .concat()
+                .contains("No preview")
+        );
+        assert_eq!((menu.list.height, menu.list.width < 41), (8, true));
+        rendered(&mut menu, 30, 10);
+        assert_eq!((menu.list.height < 5, menu.list.width), (true, 30));
+        for (width, height) in [(0, 0), (24, 6), (60, 3)] {
+            rendered(&mut menu, width, height);
+        }
+        let click = |column| {
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row: 1,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        rendered(&mut menu, 80, 10);
+        assert!(!menu.event(click(70)));
+        assert!(menu.event(click(0)));
+        assert_eq!(menu.selected, 0);
     }
 
     #[test]
