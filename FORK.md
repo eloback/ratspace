@@ -41,8 +41,37 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 
 | Patch | What it does | Upstream | Lines |
 | --- | --- | --- | --- |
-| **Move and resize panes from the API**<br>`feat(space)` | `ratspace place` and `pane.place` set the position and size of one or more panes in one step. Snapshots report the tiled layout's size as `space_grid`. On `feat/space-layout` | To propose | +432 −1 |
+| **Move and resize panes from the API**<br>`feat(space)`, `docs(space)` | `ratspace place` and `pane.place` set the position and size of one or more panes in one step. Snapshots report the tiled layout's size as `space_grid`. On `feat/space-layout` | To propose | +471 −8 |
 | **Picture of all of Space**<br>`feat(capture)` | `ratspace screenshot space` saves every pane in one PNG, also outside the view and without a display. `--no-copy` keeps screenshots out of the clipboard. On `feat/space-layout`, where it applies without the JPEG patch | To propose | +464 −15 |
+
+Try them in a scratch session, not on your desktop:
+
+```sh
+ratspace session create demo
+ratspace -s demo spawn
+ratspace -s demo mode space
+ratspace -s demo place pane-1 --x 0 --y 0 --width 120 --height 40
+ratspace -s demo screenshot space --no-copy
+ratspace session stop demo
+```
+
+Usage is in [api.md](website/docs/api.md#arrange-space-from-a-script), and every
+field, limit and error in [protocol.md](website/docs/protocol.md#place-panes).
+For whoever maintains the patches:
+
+- **Placing** is in `state/space/arrange.rs`. It only does what it's told:
+  collisions, half or full size and undo belong in the calling script, which can
+  read `space_grid` and the positions. It moves panes in Space and never changes
+  the splits of the tiled view.
+- **The picture** is drawn from each pane, not from the screen, so it works
+  without a display. `state/api/capture/space.rs` collects the panes and renders
+  one app at a time. `api/server/screenshot/space.rs` scales and labels them
+  away from the display thread.
+- **Conflict to expect:** the picture and the JPEG patch both change `Reply` in
+  `state/api/capture.rs`. Keep both variants: `Viewer` with its `limit`, and
+  `Space`, which has no limit.
+- **Tests:** `cargo test --features tty --test sessions -- viewer::space::`. Not
+  tested yet on a real screen or with GPU apps.
 
 ### Components
 
@@ -93,7 +122,14 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 2. Build, which also runs the tests. A few upstream session tests are flaky, so
    rerun before looking for a cause.
    Some (`sources::*`, `ports::voice_selects…` at v0.6.0) always fail on NixOS:
-   they need `/usr/bin/sh` and `/usr/bin/cat`. Check failures against upstream.
+   they need `/usr/bin/sh` and `/usr/bin/cat`. In `nix develop` these failed too,
+   with and without the patches (2026-12-31):
+   - `clipboard::tests::failed_delete…` and `held_keys…`
+   - `recovery::recognizes_active_agents…`
+   - `viewer::dragging_capture…`, `remotes_browses…`, `spacebar_hover…` and
+     `remote::voice_and_quick_dictation…`
+
+   For other failures, rerun with `--test-threads 4` and compare with upstream.
 
    ```sh
    nix build .#ratspace
