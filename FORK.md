@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `4755881` (v0.6.0)
-- **Patches:** 13 kept, 7 dropped
+- **Patches:** 15 kept, 7 dropped
 - **Upstream status checked:** 2026-12-31
 
 ## Patches
@@ -36,6 +36,13 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 | --- | --- | --- | --- |
 | **Held modifiers**<br>`fix(session)` | A held leader keeps working after switching sessions | To propose | +47 −21 |
 | **Agents in Nix wrappers**<br>`fix(costs)` | Costs and session resume find Claude Code and Codex | To propose | +2 −2 |
+
+### Space
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **Move and resize panes from the API**<br>`feat(space)` | `ratspace place` and `pane.place` set the position and size of one or more panes in one step. Snapshots report the tiled layout's size as `space_grid`. On `feat/space-layout` | To propose | +432 −1 |
+| **Picture of all of Space**<br>`feat(capture)` | `ratspace screenshot space` saves every pane in one PNG, also outside the view and without a display. `--no-copy` keeps screenshots out of the clipboard. On `feat/space-layout`, where it applies without the JPEG patch | To propose | +464 −15 |
 
 ### Components
 
