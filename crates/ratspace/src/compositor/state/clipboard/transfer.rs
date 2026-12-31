@@ -1,7 +1,7 @@
 //! Run clipboard I/O off the compositor thread. A client can take time to
 //! respond and may itself need the Wayland event loop to make progress.
 use super::{Message, PaneId};
-use crate::clipboard_history::SharedHistory;
+use crate::clipboard_history::{MAX_IMAGE_BYTES, SharedHistory};
 use copypasta::ClipboardProvider;
 use smithay::reexports::{
     calloop::channel,
@@ -36,7 +36,13 @@ pub(super) enum Destination {
     Host,
     Client(OwnedFd),
     Terminal(PaneId),
-    Capture { export: bool, share: Option<u64> },
+    Capture {
+        export: bool,
+        share: Option<u64>,
+    },
+    /// Record an image in the history. Neither the outer clipboard nor remote
+    /// sharing carries images.
+    CaptureImage,
 }
 
 enum Job {
@@ -61,6 +67,10 @@ impl Worker {
             .name("ratspace-clipboard".into())
             .spawn(move || {
                 let mut host: Option<Box<dyn ClipboardProvider>> = None;
+                let not_saved = |error: rusqlite::Error| {
+                    eprintln!("ratspace: cannot save clipboard history: {error}");
+                    let _ = messages.send(Message::NotSaved(error.to_string()));
+                };
                 for job in receiver {
                     let (input, destination) = match job {
                         Job::Install(provider) => {
@@ -69,6 +79,21 @@ impl Worker {
                         }
                         Job::Transfer(input, destination) => (input, destination),
                     };
+                    if let Destination::CaptureImage = destination {
+                        let image = match input {
+                            Input::Client(reader) => {
+                                read_bytes(reader, MAX_IMAGE_BYTES).ok().map(Arc::from)
+                            }
+                            Input::Bytes(bytes) => Some(bytes),
+                            Input::Host | Input::Text(_) => None,
+                        };
+                        if let (Some(history), Some(image)) = (&history, image)
+                            && let Err(error) = history.lock().unwrap().record_image(&image)
+                        {
+                            not_saved(error);
+                        }
+                        continue;
+                    }
                     let text = match input {
                         Input::Host => host.as_mut().and_then(|host| host.get_contents().ok()),
                         Input::Client(reader) => read_client(reader).ok(),
@@ -106,10 +131,10 @@ impl Worker {
                             if let Some(history) = &history
                                 && let Err(error) = history.lock().unwrap().record(&text)
                             {
-                                eprintln!("ratspace: cannot save clipboard history: {error}");
-                                let _ = messages.send(Message::NotSaved(error.to_string()));
+                                not_saved(error);
                             }
                         }
+                        Destination::CaptureImage => {}
                         Destination::Terminal(id) => {
                             let _ = messages.send(Message::Paste(id, text));
                         }
@@ -132,7 +157,10 @@ impl Worker {
 
     pub(super) fn transfer(&self, input: Input, destination: Destination) {
         let jobs = self.jobs.as_ref().unwrap();
-        let is_copy = matches!(destination, Destination::Capture { .. });
+        let is_copy = matches!(
+            destination,
+            Destination::Capture { .. } | Destination::CaptureImage
+        );
         if let Err(error) = jobs.try_send(Job::Transfer(input, destination)) {
             eprintln!("ratspace: clipboard copy or paste was dropped: {error}");
             if is_copy {
@@ -152,7 +180,12 @@ impl Drop for Worker {
     }
 }
 
-pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
+pub(super) fn read_client(reader: UnixStream) -> io::Result<String> {
+    let bytes = read_bytes(reader, MAX_BYTES)?;
+    String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn read_bytes(mut reader: UnixStream, limit: usize) -> io::Result<Vec<u8>> {
     let deadline = Instant::now() + TIMEOUT;
     let mut bytes = Vec::new();
     let mut buf = [0; 8192];
@@ -162,12 +195,12 @@ pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
         if n == 0 {
             break;
         }
-        if bytes.len() + n > MAX_BYTES {
+        if bytes.len() + n > limit {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         bytes.extend_from_slice(&buf[..n]);
     }
-    String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+    Ok(bytes)
 }
 
 pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {

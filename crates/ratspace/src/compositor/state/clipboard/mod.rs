@@ -35,10 +35,11 @@ pub(super) const TEXT_TYPES: &[&str] = &[
     "TEXT",
     "STRING",
 ];
+const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/webp"];
 const PASSWORD_MANAGER_HINT: &str = "x-kde-passwordManagerHint";
 
-fn preferred_type(types: &[String]) -> Option<String> {
-    TEXT_TYPES
+fn preferred_type(types: &[String], known: &[&str]) -> Option<String> {
+    known
         .iter()
         .find_map(|preferred| types.iter().find(|ty| ty.eq_ignore_ascii_case(preferred)))
         .cloned()
@@ -69,6 +70,8 @@ pub(super) struct Clipboard {
     ext: ext_data_control::DataControlState,
     staged: staged::Staged,
     client_type: Option<String>,
+    /// Set when the client offers an image without text.
+    client_image: Option<String>,
     generation: u64,
     sender: channel::Sender<Message>,
     worker: Worker,
@@ -107,11 +110,20 @@ impl Clipboard {
                 channel::Event::Msg(Message::Copied(generation))
                     if state.clipboard.generation == generation =>
                 {
+                    if let Some(mime) = state.clipboard.client_image.clone() {
+                        if state.clipboard.history.is_some() {
+                            state.read_client(mime, Destination::CaptureImage);
+                        }
+                        return;
+                    }
+                    let Some(mime) = state.clipboard.client_type.clone() else {
+                        return;
+                    };
                     let share = (!state.viewing_session() && state.sharing_clipboard())
                         .then_some(generation);
                     let export = state.exports_copies();
                     if export || share.is_some() || state.clipboard.history.is_some() {
-                        state.read_client(Destination::Capture { export, share });
+                        state.read_client(mime, Destination::Capture { export, share });
                     }
                 }
                 _ => {}
@@ -125,6 +137,7 @@ impl Clipboard {
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             staged: Default::default(),
             client_type: None,
+            client_image: None,
             generation: 0,
             worker: Worker::new(sender.clone(), history.clone())?,
             history,
@@ -231,6 +244,7 @@ impl State {
     fn set_offer(&mut self, offer: Offer, types: Vec<String>) {
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         self.clipboard.client_type = None;
+        self.clipboard.client_image = None;
         set_data_device_selection(&self.display_handle, &self.seat, types, offer);
     }
 
@@ -257,9 +271,10 @@ impl State {
         self.set_offer(Offer::Text(text), types);
     }
 
-    /// Like images copied by apps, these skip history and the outer clipboard,
-    /// which only carry text.
     pub(super) fn offer_image(&mut self, mime: &'static str, bytes: Arc<[u8]>) {
+        self.clipboard
+            .worker
+            .transfer(Input::Bytes(bytes.clone()), Destination::CaptureImage);
         self.set_offer(Offer::Image(mime, bytes), vec![mime.into()]);
     }
 
@@ -317,15 +332,16 @@ impl State {
                 .clipboard
                 .worker
                 .transfer(Input::Host, Destination::Terminal(id)),
-            None => self.read_client(Destination::Terminal(id)),
+            None => {
+                if let Some(mime) = self.clipboard.client_type.clone() {
+                    self.read_client(mime, Destination::Terminal(id));
+                }
+            }
             _ => {}
         }
     }
 
-    fn read_client(&mut self, destination: Destination) {
-        let Some(mime) = self.clipboard.client_type.clone() else {
-            return;
-        };
+    fn read_client(&mut self, mime: String, destination: Destination) {
         let Ok((reader, writer)) = std::os::unix::net::UnixStream::pair() else {
             return;
         };
@@ -385,8 +401,14 @@ impl SelectionHandler for State {
         }
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         let types = source.map_or_else(Vec::new, |source| source.mime_types());
-        self.clipboard.client_type = preferred_type(&types);
-        if self.clipboard.client_type.is_some() && !is_sensitive(&types) {
+        self.clipboard.client_type = preferred_type(&types, TEXT_TYPES);
+        self.clipboard.client_image = match self.clipboard.client_type {
+            Some(_) => None,
+            None => preferred_type(&types, IMAGE_TYPES),
+        };
+        if (self.clipboard.client_type.is_some() || self.clipboard.client_image.is_some())
+            && !is_sensitive(&types)
+        {
             // Smithay installs the new selection after returning from this callback.
             let _ = self
                 .clipboard
@@ -449,10 +471,14 @@ mod tests {
     fn prefer_utf8_but_request_the_exact_offered_spelling() {
         let types = ["image/png", "text/plain", "text/plain;charset=UTF-8"].map(String::from);
         assert_eq!(
-            preferred_type(&types).as_deref(),
+            preferred_type(&types, TEXT_TYPES).as_deref(),
             Some("text/plain;charset=UTF-8")
         );
-        assert_eq!(preferred_type(&types[..1]), None);
+        assert_eq!(preferred_type(&types[..1], TEXT_TYPES), None);
+        assert_eq!(
+            preferred_type(&types, IMAGE_TYPES).as_deref(),
+            Some("image/png")
+        );
     }
 
     #[test]
