@@ -4,13 +4,13 @@ Upstream [Ratspace](https://github.com/orhun/ratspace) plus a few patches, one
 commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
-- **Based on:** upstream `main` at `f2fb063` (v0.5.0 plus 76 commits)
-- **Patches:** 13 kept, 4 dropped
-- **Upstream status checked:** 2026-12-30
+- **Based on:** upstream `main` at `6700968` (v0.5.0 plus 83 commits)
+- **Patches:** 13 kept, 5 dropped
+- **Upstream status checked:** 2026-12-31
 
 ## Patches
 
-Find a patch's commit with `git log --oneline f2fb063..fork`. Lines are those
+Find a patch's commit with `git log --oneline 6700968..fork`. Lines are those
 added and removed: the bigger the patch, the likelier a conflict when updating.
 
 ### Input
@@ -47,7 +47,7 @@ their order.
 | --- | --- | --- | --- |
 | **JPEG app frames**<br>`feat(protocol)`, `feat(stream)`, `docs`, merged from `feat/stream-quality` | Remote apps arrive as JPEG, about 25 times smaller than raw pixels, rendered at the viewer's size on the GPU. `[stream]` sets the frame rate, quality and size (up to 2560 x 1600) | To propose | +419 −28 |
 | **Follow the viewer's size**<br>`feat(stream)`, merged from `feat/follow-viewer-size` | With `stream.follow_viewer_size`, a session no local screen shows takes the screen size of the remote desktop viewing it. Builds on the JPEG patch | To propose | +193 −2 |
-| **Copy the pairing invitation**<br>`feat(remotes)`, `docs` | <kbd>y</kbd> in Remotes copies the `rs1-` invitation. Adds the `clipboard.copy` API method, and Join accepts a pasted `ratspace join` line | PR open: [#60](https://github.com/orhun/ratspace/pull/60), from branch `feat/copy-pairing-code` | +67 −2 |
+| **Copy the captured image**<br>`feat(capture)`, merged from `feat/copy-capture` | <kbd>y</kbd> in Window Capture copies the last capture, for pasting into any app. `clipboard.copy` accepts an image `path` | To propose: the branch is on upstream `main`, ready for a PR | +99 −3 |
 
 ## Dropped
 
@@ -57,6 +57,7 @@ their order.
 | Screen sharing turning black (sample the front DMA-BUF via a texture) | [#48](https://github.com/orhun/ratspace/pull/48) |
 | `[env]` can set `DISPLAY` | [#52](https://github.com/orhun/ratspace/pull/52), as part of its own X11 support |
 | Flat mouse acceleration (`pointer.mouse_acceleration_profile = "flat"`) | [#55](https://github.com/orhun/ratspace/pull/55), merged from our PR |
+| Copy the pairing invitation from Remotes (`clipboard.copy`) | [#60](https://github.com/orhun/ratspace/pull/60), merged from our PR |
 
 ## Known limits
 
@@ -72,7 +73,7 @@ their order.
 
    ```sh
    git fetch upstream
-   git rebase --rebase-merges --onto upstream/main f2fb063 fork
+   git rebase --rebase-merges --onto upstream/main 6700968 fork
    ```
 
 2. Build, which also runs the tests. A few upstream session tests are flaky, so
