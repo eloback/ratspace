@@ -7,7 +7,7 @@ pub(crate) mod stream;
 pub(crate) use paste::Paste;
 mod screenshot;
 mod snapshot;
-pub(crate) use screenshot::{Frame, save_capture};
+pub(crate) use screenshot::{Frame, Picture, SpaceFrame, save_capture};
 pub(crate) use snapshot::{RemoteInfo, Restore};
 mod session;
 mod subscription;
@@ -463,7 +463,7 @@ fn dispatch(
             Ok(text) => Transport::Copy(text),
             Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
         },
-        "pane.screenshot" | "app.capture" => {
+        "pane.screenshot" | "app.capture" | "workspace.screenshot" => {
             let (reply, result) = mpsc::sync_channel(1);
             capture = Some(result);
             Transport::Capture(reply)
@@ -532,7 +532,12 @@ fn dispatch(
             .and_then(|image| image);
         return Ok(
             match image.and_then(|capture| {
-                screenshot::save_with_clipboard(capture.frame.image()?, capture.copy)
+                let (image, panes) = capture.frame.render()?;
+                let mut value = screenshot::save_with_clipboard(image, capture.copy)?;
+                if let Some(panes) = panes {
+                    value["panes"] = panes;
+                }
+                Ok(value)
             }) {
                 Ok(value) => Response::success(response.id, value),
                 Err(error) => Response::error(response.id, -32000, format!("{error:#}")),

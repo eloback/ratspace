@@ -1,4 +1,5 @@
 //! Render just the requested window, independently of occlusion, zoom and pane chrome.
+mod space;
 use super::{Request, RpcError, State, WlSurface};
 use crate::api::server::Frame as Screenshot;
 use anyhow::{Context, Result, ensure};
@@ -25,6 +26,7 @@ pub(super) struct Capture {
 
 enum Reply {
     Screenshot(crate::api::server::CaptureReply),
+    Space(Box<space::SpaceCapture>),
     Viewer { peer: u64, pane: u64 },
 }
 
@@ -41,6 +43,7 @@ impl Capture {
             Reply::Screenshot(tx) => {
                 tx.send(result.map(Screenshot::Window));
             }
+            Reply::Space(job) => job.rendered(state, result),
             Reply::Viewer { peer, pane } => state.stream_picture(peer, pane, result.ok()),
         }
     }
@@ -52,6 +55,10 @@ impl State {
         req: &Request,
         reply: crate::api::server::CaptureReply,
     ) -> Result<serde_json::Value, RpcError> {
+        if req.method == "workspace.screenshot" {
+            self.queue_space_capture(reply)?;
+            return Ok(serde_json::Value::Null);
+        }
         if req.method == "pane.screenshot" {
             let pane = super::PaneId::from_external(req.numeric_id("pane")?)
                 .and_then(|id| self.multiplexer.as_ref()?.pane(id))

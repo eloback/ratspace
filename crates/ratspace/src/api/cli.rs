@@ -160,8 +160,14 @@ pub(crate) enum Command {
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
-    /// Save a window, terminal or component as a PNG and print its path.
-    Screenshot { target: String },
+    /// Save a window, terminal, component or all of Space as a PNG and print its path.
+    Screenshot {
+        /// App ID, pane ID or `space` for every pane, even outside the view.
+        target: String,
+        /// Leave the clipboard alone.
+        #[arg(long)]
+        no_copy: bool,
+    },
     /// Read the visible screen of a pane or labeled command.
     Capture {
         #[arg(short = 'b', long)]
@@ -586,15 +592,18 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
             ("pane.run".into(), None)
         }
-        Command::Screenshot { target } => (
-            if target.starts_with("pane-") {
-                "pane.screenshot"
-            } else {
-                "app.capture"
+        Command::Screenshot { target, no_copy } => {
+            if no_copy {
+                params["clipboard"] = json!(false);
             }
-            .into(),
-            Some(target),
-        ),
+            if target == "space" {
+                ("workspace.screenshot".into(), None)
+            } else if target.starts_with("pane-") {
+                ("pane.screenshot".into(), Some(target))
+            } else {
+                ("app.capture".into(), Some(target))
+            }
+        }
         Command::Capture { pane } => ("pane.capture".into(), Some(pane)),
         Command::Send {
             pane,
@@ -988,7 +997,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("Config reloaded");
                 return Ok(());
             }
-            "workspace.send" | "workspace.receive" | "pane.screenshot" | "app.capture" => {
+            "workspace.send"
+            | "workspace.receive"
+            | "pane.screenshot"
+            | "app.capture"
+            | "workspace.screenshot" => {
                 println!("{}", result["path"].as_str().unwrap_or_default());
                 return Ok(());
             }

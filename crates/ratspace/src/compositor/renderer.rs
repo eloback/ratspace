@@ -807,6 +807,15 @@ impl TerminalRenderer {
         }
     }
 
+    /// Font family and default colors for pictures drawn off the display thread.
+    pub(super) fn capture_style(&self) -> (String, [u8; 3], [u8; 3]) {
+        (
+            self.font_family.clone(),
+            self.palette.foreground_rgb(),
+            self.palette.background_rgb(),
+        )
+    }
+
     pub(super) fn font_size(&self) -> f32 {
         self.font_size
     }

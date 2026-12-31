@@ -1,4 +1,4 @@
-use super::{Home, Viewer, until};
+use super::{Home, UnixStream, Viewer, client, until};
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -162,4 +162,53 @@ fn a_folded_pane_keeps_its_full_height_when_moved() {
     press(26); // e
     until(|| pane()["collapsed"] != true);
     assert_eq!(at(&pane()), [200., y, width, height]);
+}
+
+#[test]
+fn space_picture_shows_apps_and_panes_outside_the_view_without_a_display() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let socket = UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap();
+    client::exercise(socket, || {
+        home.run(&["run", "--tab", "1", "--label", "job", "--", "sleep", "60"]);
+        home.fails(&["screenshot", "space"]);
+        home.run(&["mode", "space"]);
+        let app = home.run(&["app", "list"])[0]["pane"].clone();
+        let app = app.as_str().unwrap();
+        home.run(&["place", app, "--x", "0", "--y", "0"]);
+        // Below the view, on a canvas small enough to keep its scale.
+        let grid = home.run(&["workspace", "snapshot"])["space_grid"]["height"].clone();
+        let below = (grid.as_u64().unwrap() + 2).to_string();
+        home.run(&[
+            "place", "job", "--x", "0", "--y", &below, "--width", "20", "--height", "8",
+        ]);
+        let view = home.run(&["workspace", "snapshot"]);
+        let shot = home.run(&["screenshot", "space", "--no-copy"]);
+        assert_eq!(home.run(&["workspace", "snapshot"]), view);
+
+        let image = image::open(shot["path"].as_str().unwrap())
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(shot["width"], image.width());
+        assert!(image.width() <= 2560 && image.height() <= 2560);
+        let panes = shot["panes"].as_array().unwrap();
+        assert_eq!(panes.len(), 2);
+        let area = |id: &Value| {
+            let pane = panes.iter().find(|p| p["id"] == *id).unwrap();
+            assert_eq!(pane["captured"], true, "{shot}");
+            ["x", "y", "width", "height"].map(|key| pane[key].as_u64().unwrap() as u32)
+        };
+        let [x, y, w, h] = area(&json!(app));
+        let red = |p: &image::Rgba<u8>| p.0[0] > 150 && p.0[1] < 60 && p.0[2] < 60;
+        let found: Vec<_> = image.enumerate_pixels().filter(|(.., p)| red(p)).collect();
+        assert!(!found.is_empty());
+        assert!(
+            found
+                .iter()
+                .all(|(u, v, _)| (x..x + w).contains(u) && (y..y + h).contains(v))
+        );
+        let job = home.run(&["pane", "inspect", "job"])["id"].clone();
+        assert!(area(&job)[1] >= y + h);
+        home.run(&["close", app]);
+    });
 }

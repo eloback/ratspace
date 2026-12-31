@@ -107,6 +107,7 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
 | `app.stage` | App `id`, owning `pane` and either `text` or absolute `path`, optional `auto_paste` | Offer a private paste on the next Ctrl+V. A newer transfer replaces the pending one. |
 | `app.capture` | App `id` | PNG `path`, `width` and `height` for one window |
+| `workspace.screenshot` | None | PNG `path`, `width` and `height` for all of Space, up to 2560 pixels per side. `panes` lists the pixel area of each pane, back to front. `captured` is false for a folded pane or an app without a frame |
 | `pane.capture` | `id` | Screen text and cursor. Set `selection` to prefer selected text. |
 | `pane.wait` | `id` | Poll `done` and read `exit_code` on completion |
 | `pane.close` | `id` | Request closure |
@@ -131,6 +132,7 @@ Use `app.stage` for text, PNG, JPEG and WebP images (up to 16 MiB each) or a fil
 Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal.
 
 `pane.capture` reads terminal or component text. `app.capture` saves graphical pixels.
+Screenshots also go to the clipboard. Set `clipboard` to `false` to skip that.
 
 ## Components
 

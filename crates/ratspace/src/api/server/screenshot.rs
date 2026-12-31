@@ -1,4 +1,7 @@
 //! Rasterize pane contents and encode PNGs on the API worker.
+mod space;
+pub(crate) use space::{Picture, SpaceFrame};
+
 use anyhow::{Context, Result, ensure};
 use ratatui::buffer::Buffer;
 use ratspace_component::protocol::Image;
@@ -15,12 +18,22 @@ pub(crate) enum Frame {
         fg: [u8; 3],
         bg: [u8; 3],
     },
+    Space(SpaceFrame),
 }
 
 impl Frame {
+    /// Also returns where each pane is when picturing Space.
+    pub(super) fn render(self) -> Result<(image::RgbaImage, Option<Value>)> {
+        match self {
+            Self::Space(frame) => frame.draw().map(|(image, panes)| (image, Some(panes))),
+            frame => Ok((frame.image()?, None)),
+        }
+    }
+
     pub(super) fn image(self) -> Result<image::RgbaImage> {
         let (cells, overlay, font, size, fg, bg) = match self {
             Self::Window(image) => return Ok(image),
+            Self::Space(frame) => return Ok(frame.draw()?.0),
             Self::Pane {
                 cells,
                 overlay,
