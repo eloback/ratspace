@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `6700968` (v0.5.0 plus 83 commits)
-- **Patches:** 13 kept, 5 dropped
+- **Patches:** 14 kept, 5 dropped
 - **Upstream status checked:** 2026-12-31
 
 ## Patches
@@ -48,6 +48,7 @@ their order.
 | **JPEG app frames**<br>`feat(protocol)`, `feat(stream)`, `docs`, merged from `feat/stream-quality` | Remote apps arrive as JPEG, about 25 times smaller than raw pixels, rendered at the viewer's size on the GPU. `[stream]` sets the frame rate, quality and size (up to 2560 x 1600) | To propose | +419 −28 |
 | **Follow the viewer's size**<br>`feat(stream)`, merged from `feat/follow-viewer-size` | With `stream.follow_viewer_size`, a session no local screen shows takes the screen size of the remote desktop viewing it. Builds on the JPEG patch | To propose | +193 −2 |
 | **Copy the captured image**<br>`feat(capture)`, merged from `feat/copy-capture` | <kbd>y</kbd> in Window Capture copies the last capture, for pasting into any app. `clipboard.copy` accepts an image `path` | To propose: the branch is on upstream `main`, ready for a PR | +99 −3 |
+| **Images in the clipboard history**<br>`feat(clipboard)`, merged from `feat/clipboard-history-images` | <kbd>Super</kbd>+<kbd>Y</kbd> also keeps copied images, with a preview. Builds on the capture patch. The history database gets a new version, which an unpatched Ratspace can't open: it then keeps its history in memory | To propose, after the capture patch | +463 −74 |
 
 ## Dropped
 
