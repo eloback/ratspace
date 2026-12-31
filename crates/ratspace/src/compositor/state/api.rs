@@ -504,6 +504,7 @@ impl State {
                 {"method":"workspace.imports","description":"List imported workspaces"},
                 {"method":"workspace.disconnect","description":"Remove imported panes locally"},
                 {"method":"workspace.stats", "description":"Inspect session rendering counters"},
+                {"method":"workspace.screenshot","description":"Save all of Space as a PNG"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},

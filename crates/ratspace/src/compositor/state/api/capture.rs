@@ -1,4 +1,5 @@
 //! Render just the requested window, independently of occlusion, zoom and pane chrome.
+mod space;
 use super::{Request, RpcError, State, WlSurface};
 use crate::api::server::Frame as Screenshot;
 use anyhow::{Context, Result, ensure};
@@ -25,6 +26,7 @@ pub(super) struct Capture {
 
 enum Reply {
     Screenshot(crate::api::server::CaptureReply),
+    Space(Box<space::SpaceCapture>),
     /// Render at most this size, so a viewer frame is scaled on the GPU.
     Viewer {
         peer: u64,
@@ -44,7 +46,7 @@ impl Capture {
     fn limit(&self) -> Option<(u16, u16)> {
         match self.reply {
             Reply::Viewer { limit, .. } => Some(limit),
-            Reply::Screenshot(_) => None,
+            Reply::Screenshot(_) | Reply::Space(_) => None,
         }
     }
 
@@ -53,6 +55,7 @@ impl Capture {
             Reply::Screenshot(tx) => {
                 tx.send(result.map(Screenshot::Window));
             }
+            Reply::Space(job) => job.rendered(state, result),
             Reply::Viewer { peer, pane, .. } => state.stream_picture(peer, pane, result.ok()),
         }
     }
@@ -64,6 +67,10 @@ impl State {
         req: &Request,
         reply: crate::api::server::CaptureReply,
     ) -> Result<serde_json::Value, RpcError> {
+        if req.method == "workspace.screenshot" {
+            self.queue_space_capture(reply)?;
+            return Ok(serde_json::Value::Null);
+        }
         if req.method == "pane.screenshot" {
             let pane = super::PaneId::from_external(req.numeric_id("pane")?)
                 .and_then(|id| self.multiplexer.as_ref()?.pane(id))

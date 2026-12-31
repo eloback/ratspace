@@ -20,6 +20,7 @@ An asterisk marks the focused row. Use the IDs from these tables in the commands
 | Reveal a terminal | `ratspace pane focus pane-1` |
 | Focus an app | `ratspace app focus app-1` |
 | Save a PNG and copy it to the clipboard | `ratspace screenshot app-1` or `ratspace screenshot pane-1` |
+| Save all of Space as a PNG | `ratspace screenshot space` |
 | Fit the tab in Space | `ratspace mode space --fit` |
 | Return to tiles | `ratspace mode multiplexer` |
 | Inspect the current pane | `ratspace pane inspect` |
@@ -80,6 +81,14 @@ ratspace place --stdin <<'EOF'
 ], "reveal": "pane-1"}
 EOF
 ```
+
+To see the result, save all of Space as one picture. It includes panes outside the view and works without a display. Each pane is labeled with its ID.
+
+```sh
+ratspace screenshot space --no-copy
+```
+
+`--no-copy` leaves the clipboard alone. With `--json`, `panes` lists where each pane is in the picture, in pixels.
 
 Ratspace uses the positions as given and lets panes overlap. The tiled layout stays the same. For a pane as large as the screen, use the size in `space_grid` from `ratspace --json workspace snapshot`.
 
