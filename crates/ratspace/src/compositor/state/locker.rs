@@ -1,5 +1,8 @@
 //! Local display security boundary. A session (including a remote session)
 //! cannot see password input, set the lock image or authorize an unlock.
+#[cfg(feature = "tty")]
+mod sleep;
+
 use super::State;
 use crate::session::wire::Request;
 use anyhow::{Result, anyhow};
@@ -26,6 +29,9 @@ use std::{
 struct Screen {
     lock: Lock,
     after_lock: Option<Arc<[String]>>,
+    /// Dropped once the lock is on the display, which lets the machine sleep.
+    sleep: Option<zbus::zvariant::OwnedFd>,
+    shown: bool,
     compose: Option<compose::State>,
     scene: Scene,
     pixels: MemoryRenderBuffer,
@@ -42,12 +48,21 @@ impl Screen {
         Self {
             compose,
             after_lock: None,
+            sleep: None,
+            shown: false,
             lock: Lock::from_config(config),
             scene,
             pixels,
             size,
             next: Instant::now(),
         }
+    }
+
+    /// An opaque frame is on the display. Returns what had to wait for it.
+    fn presented(&mut self) -> Option<Arc<[String]>> {
+        self.shown = true;
+        self.sleep = None;
+        self.after_lock.take()
     }
 
     fn draw(&mut self, size: (i32, i32)) {
@@ -238,12 +253,7 @@ impl State {
 
     /// Suspend only after the display has accepted an opaque lock frame.
     pub(crate) fn lock_frame_presented(&mut self) {
-        if let Some(args) = self
-            .locker
-            .screen
-            .as_mut()
-            .and_then(|s| s.after_lock.take())
-        {
+        if let Some(args) = self.locker.screen.as_mut().and_then(|s| s.presented()) {
             let mut command = std::process::Command::new(&args[0]);
             command.args(&args[1..]);
             super::PaneHost::launch_background(command);

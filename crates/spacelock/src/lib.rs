@@ -18,6 +18,8 @@ const UNLOCK_DURATION: Duration = Duration::from_millis(320);
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub idle_seconds: u32,
+    /// Lock before the machine suspends or hibernates (Ratspace on a TTY only).
+    pub lock_on_sleep: bool,
     pub position: Position,
     #[serde(deserialize_with = "selection")]
     pub animation: Vec<Animation>,
@@ -63,6 +65,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             idle_seconds: 300,
+            lock_on_sleep: true,
             position: Position::default(),
             animation: vec![Animation::Random],
             shader: vec![Shader::Random],
