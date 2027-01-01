@@ -180,6 +180,8 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) visible: bool,
     pub(in crate::compositor) transition: Option<(Animation, bool)>,
     pub(super) layout_dirty: bool,
+    /// Pane to show when the current animation ends.
+    pub(super) follow_focus: Option<PaneId>,
     pub(super) pending_split: Option<(PaneId, PaneId)>,
     pub(super) camera_animation: Option<CameraAnimation>,
     pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,
@@ -478,8 +480,22 @@ impl State {
             && y.floor() + f64::from(height) > top
     }
 
+    /// Show the pane that took over from a closed one. Call this once the panes
+    /// have their final positions.
+    pub(super) fn follow_new_focus(&mut self) {
+        if let Some(id) = self.space.follow_focus.take()
+            && self
+                .multiplexer
+                .as_ref()
+                .is_some_and(|mux| !mux.active_tab_empty() && mux.active_pane_id() == id)
+            && !self.space_pane_settled_in_view(id)
+        {
+            self.follow_space_pane();
+        }
+    }
+
     /// Whether all of a pane is on screen and the camera stays where it is.
-    pub(super) fn space_pane_settled_in_view(&self, pane: PaneId) -> bool {
+    fn space_pane_settled_in_view(&self, pane: PaneId) -> bool {
         let Some(item) = self.space.item(&Target::Terminal(pane)) else {
             return false;
         };
