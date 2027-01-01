@@ -143,6 +143,9 @@ pub(crate) enum Command {
         /// Start here instead of inheriting the focused pane's directory.
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// Open it in the background. The focused pane, tab and view stay.
+        #[arg(long)]
+        no_focus: bool,
     },
     /// Run a command in a new pane.
     Run {
@@ -156,6 +159,9 @@ pub(crate) enum Command {
         label: Option<String>,
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// Open it in the background. The focused pane, tab and view stay.
+        #[arg(long)]
+        no_focus: bool,
         /// Command and arguments to run after --.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
@@ -567,7 +573,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             return session::run(command, json_output);
         }
         Command::Builtin { name } => return name.run(),
-        Command::Spawn { tab, cwd } => {
+        Command::Spawn { tab, cwd, no_focus } => {
+            if no_focus {
+                params["focus"] = json!(false);
+            }
             if let Some(tab) = tab {
                 params["tab"] = json!(tab);
             }
@@ -584,12 +593,16 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             label,
             cwd,
             resume,
+            no_focus,
         } => {
             let cwd = cwd
                 .unwrap_or(std::env::current_dir()?)
                 .canonicalize()
                 .context("resolve command directory")?;
             params = json!({"argv":argv,"label":label,"cwd":cwd,"resume":resume});
+            if no_focus {
+                params["focus"] = json!(false);
+            }
             if let Some(tab) = tab {
                 params["tab"] = json!(tab);
             }
@@ -752,8 +765,12 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                     pane,
                     scope,
                     popup,
+                    no_focus,
                 },
         } => {
+            if no_focus {
+                params["focus"] = json!(false);
+            }
             if popup {
                 params["popup"] = json!(true);
             }

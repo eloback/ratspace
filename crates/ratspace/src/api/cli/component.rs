@@ -52,6 +52,9 @@ pub(crate) enum ComponentCommand {
         /// Float the component over the workspace instead of splitting the source.
         #[arg(long)]
         popup: bool,
+        /// Open it in the background. The focused pane, tab and view stay.
+        #[arg(long, conflicts_with = "popup")]
+        no_focus: bool,
         /// File to follow in the live preview.
         #[arg(long)]
         file: Option<PathBuf>,

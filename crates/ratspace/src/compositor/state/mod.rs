@@ -51,6 +51,7 @@ use super::{
 };
 
 mod api;
+mod background;
 mod bar;
 pub(crate) mod cast;
 mod checkpoint;

@@ -130,8 +130,8 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `pane.spawn` | Optional `tab` and absolute `cwd` | New shell pane ID |
-| `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume` and `tab` | New pane ID and label |
+| `pane.spawn` | Optional `tab`, absolute `cwd` and `focus` | New shell pane ID |
+| `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume`, `tab` and `focus` | New pane ID and label |
 | `pane.dismiss` | Pane `id` | Clear the stored command when declining a restart |
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
 | `app.stage` | App `id`, owning `pane` and either `text` or absolute `path`, optional `auto_paste` | Offer a private paste on the next Ctrl+V. A newer transfer replaces the pending one. |
@@ -143,6 +143,10 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 
 `pane.spawn` opens a shell in the active tab and inherits the focused pane's
 directory when available. It creates a tab if the session is empty.
+
+Set `focus` to `false` in `pane.spawn`, `pane.run` or `component.open` to leave
+the focused pane, the active tab and the Space camera alone. An empty session or
+tab still focuses its first pane. A popup can't open this way.
 
 `pane.run` passes arguments directly to the executable. Set `tab` to a positive
 integer to [group panes](api.md#group-windows-by-tab) in an existing or new tab.
@@ -176,7 +180,7 @@ See the [display protocol](wire-protocol.md#display-protocol) for the frames a c
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `component.list` | None | Built-in and registered names and descriptions |
-| `component.open` | `component`, optional source `id`, `scope`, `file`, `popup` | Launch or reload a pane. Set `popup` to `true` to float it |
+| `component.open` | `component`, optional source `id`, `scope`, `file`, `popup`, `focus` | Launch or reload a pane. Set `popup` to `true` to float it |
 | `component.popup` | `id` | Float a running component without reloading it |
 | `component.get` | `id`, optional `text` | Metadata, optional `compact` summary, readiness and up to 64 KiB of text |
 | `component.scope` | `id`, `scope` | Set the component's lifetime |

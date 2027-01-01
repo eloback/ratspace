@@ -62,6 +62,8 @@ ratspace spawn --tab 3
 ratspace move server --tab 2
 ```
 
+Add `--no-focus` to `run`, `spawn` or `component run` to open the pane in the background. You keep your pane, tab, fullscreen window and view of Space.
+
 ### Arrange Space from a script
 
 Read each pane's position and size with `ratspace --json pane list`. They're in terminal cells under `space`. In [Space](key-bindings.md#space), move or resize a pane by setting only the values you want to change.

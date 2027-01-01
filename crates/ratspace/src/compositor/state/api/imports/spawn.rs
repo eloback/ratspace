@@ -232,7 +232,7 @@ impl State {
             ShellDirectory::Home => None,
             ShellDirectory::Explorer => selected,
         };
-        let result = self.launch_terminal(None, spec.as_ref());
+        let result = self.launch_terminal(None, spec.as_ref(), true);
         if restore || result.is_err() {
             let _ = self.api_focus_target(original, surface);
         }
