@@ -3,6 +3,8 @@
 mod background;
 #[path = "viewer/cast.rs"]
 mod cast;
+#[path = "viewer/idle.rs"]
+mod idle;
 #[path = "viewer/notifications.rs"]
 mod notifications;
 #[path = "viewer/pointer.rs"]

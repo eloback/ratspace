@@ -244,6 +244,8 @@ With `"random"`, the ASCII logo animates between scenes every 15 seconds. Use a 
 
 On a TTY, Ratspace also locks before the machine sleeps, for example when you close the lid or run `systemctl suspend`. This needs systemd-logind or elogind.
 
+A visible app, such as a playing video, can hold off automatic locking. Hide it or pause it and the idle time starts again. Locking by hand always works, and an app can't hold off the lock while the machine sleeps.
+
 > Spacelock locks the local display only. In windowed mode it covers just the Ratspace window. Other connected devices keep their access.
 
 ## Appearance

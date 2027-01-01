@@ -51,6 +51,9 @@ pub enum Request {
         /// ignore this field and would disconnect on an unknown request.
         #[serde(default)]
         touch: bool,
+        /// The viewer locks when idle and wants to know when to hold it off.
+        #[serde(default)]
+        idle_inhibit: bool,
     },
     Ready,
     /// Reject the pending buffer and use shared memory for this attachment.
@@ -111,6 +114,8 @@ pub enum Reply {
     /// Ask the viewer to re-read its local pointer and screen lock settings.
     ReloadPointer,
     TouchReady,
+    /// Whether a visible app wants the display to stay unlocked while idle.
+    IdleInhibit(bool),
     ClipboardOffers,
     ReadHostPng,
     ReadClipboard,

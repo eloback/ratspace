@@ -16,6 +16,9 @@ use wayland_client::{
         wl_surface, wl_touch,
     },
 };
+use wayland_protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1,
+};
 use wayland_protocols::xdg::foreign::zv2::client::{
     zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2,
 };
@@ -710,3 +713,43 @@ delegate_noop!(Client: ignore xdg_wm_base::XdgWmBase);
 delegate_noop!(Client: ignore wl_shm::WlShm);
 delegate_noop!(Client: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(Client: ignore wl_buffer::WlBuffer);
+
+delegate_noop!(Client: ignore zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1);
+delegate_noop!(Client: ignore zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1);
+
+/// A video player. The callback starts and pauses it.
+#[allow(dead_code)]
+pub(super) fn exercise_video(socket: UnixStream, inspect: impl FnOnce(&mut dyn FnMut(bool))) {
+    let connection = Connection::from_socket(socket).unwrap();
+    let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
+    let q = queue.handle();
+    let compositor: wl_compositor::WlCompositor = registry.bind(&q, 1..=1, ()).unwrap();
+    let wm: xdg_wm_base::XdgWmBase = registry.bind(&q, 1..=1, ()).unwrap();
+    let shm: wl_shm::WlShm = registry.bind(&q, 1..=1, ()).unwrap();
+    let idle: zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1 =
+        registry.bind(&q, 1..=1, ()).unwrap();
+    let file = tempfile::tempfile().unwrap();
+    file.set_len(64 * 64 * 4).unwrap();
+    let pool = shm.create_pool(file.as_fd(), 64 * 64 * 4, &q, ());
+    let mut client = Client::default();
+    let surface = compositor.create_surface(&q, ());
+    let xdg = wm.get_xdg_surface(&surface, &q, ());
+    let window = xdg.get_toplevel(&q, ());
+    window.set_app_id("video".into());
+    surface.commit();
+    queue.roundtrip(&mut client).unwrap();
+    let buffer = pool.create_buffer(0, 64, 64, 256, wl_shm::Format::Xrgb8888, &q, ());
+    surface.attach(Some(&buffer), 0, 0);
+    surface.commit();
+    queue.roundtrip(&mut client).unwrap();
+    let mut playing = None;
+    inspect(&mut |play| {
+        if play {
+            playing = Some(idle.create_inhibitor(&surface, &q, ()));
+        } else if let Some(inhibitor) = playing.take() {
+            inhibitor.destroy();
+        }
+        queue.roundtrip(&mut client).unwrap();
+    });
+    // Disconnect without any cleanup, like a crash.
+}

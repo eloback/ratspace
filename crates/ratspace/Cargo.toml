@@ -88,5 +88,5 @@ zbus = "5.19.2"
 
 [dev-dependencies]
 zbus = { version = "5.19.2", features = ["p2p"] }
-wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 x11rb = "0.13"

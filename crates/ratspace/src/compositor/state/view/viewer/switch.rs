@@ -61,6 +61,9 @@ impl State {
         let next = next.watch()?;
         self.cancel_touches();
         self.viewer = Some(next);
+        // The next session reports its own apps.
+        #[cfg(feature = "lock")]
+        self.inhibit_lock(false);
         #[cfg(feature = "tty")]
         self.activate_tty_portals();
         if let Some(focused) = focus {

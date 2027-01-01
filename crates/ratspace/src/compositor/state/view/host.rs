@@ -44,6 +44,8 @@ pub(in crate::compositor::state) struct Attachment {
     clipboard_offers: bool,
     reload_display: bool,
     touch: bool,
+    /// The last state sent, or None if the viewer doesn't support it.
+    idle_inhibit: Option<bool>,
     switching: bool,
     pending: bool,
     dirty: bool,
@@ -199,6 +201,7 @@ impl State {
             clipboard_offers: false,
             reload_display: false,
             touch: false,
+            idle_inhibit: None,
             switching: false,
             pending: false,
             dirty: false,
@@ -239,6 +242,15 @@ impl State {
         }
     }
 
+    pub(in crate::compositor::state) fn report_idle_inhibit(&mut self, inhibited: bool) {
+        if let Some(peer) = &mut self.attachment
+            && peer.idle_inhibit.is_some_and(|sent| sent != inhibited)
+            && wire::send(&peer.socket, &Reply::IdleInhibit(inhibited), None).is_ok()
+        {
+            peer.idle_inhibit = Some(inhibited);
+        }
+    }
+
     fn is_viewer(&self, peer: &Arc<UnixStream>) -> bool {
         self.attachment
             .as_ref()
@@ -266,7 +278,11 @@ impl State {
                 reload_display,
                 touch,
                 clipboard_offers,
+                idle_inhibit,
             } => {
+                if idle_inhibit {
+                    attachment.idle_inhibit.get_or_insert(false);
+                }
                 if touch && !attachment.touch {
                     wire::send(&attachment.socket, &Reply::TouchReady, None)?;
                     attachment.touch = true;
@@ -549,6 +565,7 @@ impl State {
     }
 
     fn render_view(&mut self, output: &Output) -> Result<()> {
+        self.refresh_idle_inhibit();
         let Some(peer) = self.attachment.as_mut() else {
             return Ok(());
         };
@@ -656,6 +673,7 @@ impl State {
                     clipboard_offers: peer.clipboard_offers,
                     reload_display: peer.reload_display,
                     touch: peer.touch,
+                    idle_inhibit: peer.idle_inhibit.is_some(),
                     render_node: peer.render_node,
                     refresh_mhz: peer.refresh_mhz,
                 },
