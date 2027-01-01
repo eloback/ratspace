@@ -241,6 +241,8 @@ position = "center"  # center, top, bottom or a corner such as bottom-left
 
 With `"random"`, the ASCII logo animates between scenes every 15 seconds. Use a list to rotate through favorites or a single name to keep an effect fixed.
 
+A visible app, such as a playing video, can hold off automatic locking. Hide it or pause it and the idle time starts again. Locking by hand always works, and an app can't hold off the lock while the machine sleeps.
+
 > Spacelock locks the local display only. In windowed mode it covers just the Ratspace window. Other connected devices keep their access.
 
 ## Appearance

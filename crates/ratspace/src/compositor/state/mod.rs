@@ -63,6 +63,7 @@ mod fullscreen;
 mod handlers;
 mod host_keyboard;
 mod hover_focus;
+mod idle;
 mod layer_shell;
 #[cfg(feature = "lock")]
 mod locker;
@@ -111,6 +112,7 @@ pub(crate) struct State {
     window_groups: std::collections::HashMap<String, crate::multiplexer::Membership>,
     pub(in crate::compositor) viewer: Option<view::Viewer>,
     attachment: Option<view::Attachment>,
+    idle_inhibitors: Vec<WlSurface>,
     voice: crate::voice::Settings,
     dictation: Option<Box<api::dictation::Dictation>>,
     cast: cast::Capture,
@@ -407,6 +409,7 @@ impl State {
         let xdg_foreign_state = XdgForeignState::new::<Self>(&display_handle);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
+        smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&display_handle);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
 
         let mut seat_state = SeatState::new();
@@ -590,6 +593,7 @@ impl State {
             edge_revealed: false,
             layer_insets: [0; 4],
             attachment: None,
+            idle_inhibitors: Vec::new(),
             cast: cast::Capture::new(&config.pointer),
             viewer,
             render_node: None,

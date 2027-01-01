@@ -73,6 +73,10 @@ pub(super) struct Locker {
     screen: Option<Box<Screen>>,
     timer: Option<Arc<OwnedFd>>,
     last: Duration,
+    /// CLOCK_MONOTONIC at `last`, to tell time asleep from time idle.
+    last_awake: Duration,
+    /// A visible app, such as a video, holds off the idle timer.
+    inhibited: bool,
     // A held key's release can reveal the last character of a password.
     suppressed: HashSet<Keycode>,
 }
@@ -80,6 +84,11 @@ pub(super) struct Locker {
 // BOOTTIME includes suspend. A timerfd wakes a quiescent display on resume.
 fn now() -> Duration {
     time::clock_gettime(ClockId::Boottime).try_into().unwrap()
+}
+
+// Stops during suspend.
+fn awake() -> Duration {
+    time::clock_gettime(ClockId::Monotonic).try_into().unwrap()
 }
 
 impl Locker {
@@ -94,6 +103,8 @@ impl Locker {
             screen: None,
             timer: None,
             last: now(),
+            last_awake: awake(),
+            inhibited: false,
             suppressed: HashSet::new(),
         }
     }
@@ -101,6 +112,29 @@ impl Locker {
     fn deadline(&self) -> Option<Duration> {
         (self.config.idle_seconds != 0)
             .then(|| self.last + Duration::from_secs(self.config.idle_seconds.into()))
+    }
+
+    fn active(&mut self) {
+        (self.last, self.last_awake) = (now(), awake());
+    }
+
+    /// Whether to lock now. An inhibitor renews the deadline, but it can't
+    /// leave the desktop open to whoever wakes the machine hours later.
+    fn expired(&mut self) -> bool {
+        self.expired_at(now(), awake())
+    }
+
+    fn expired_at(&mut self, now: Duration, awake: Duration) -> bool {
+        if self.deadline().is_none_or(|due| now < due) {
+            return false;
+        }
+        let idle = now.saturating_sub(self.last);
+        let asleep = idle.saturating_sub(awake.saturating_sub(self.last_awake));
+        if self.inhibited && asleep.as_secs() < u64::from(self.config.idle_seconds) {
+            (self.last, self.last_awake) = (now, awake);
+            return false;
+        }
+        true
     }
 
     fn arm(&self) -> Result<()> {
@@ -147,7 +181,7 @@ impl State {
                 |_, fd, state| {
                     let _ = rustix::io::read(&**fd, &mut [0u8; 8]);
                     if !state.locked() {
-                        if state.locker.deadline().is_some_and(|due| now() >= due) {
+                        if state.locker.expired() {
                             state.lock_screen(None);
                         } else if let Err(e) = state.locker.arm() {
                             eprintln!("spacelock: idle timer: {e}");
@@ -159,8 +193,27 @@ impl State {
             )
             .map_err(|e| anyhow!("register lock timer: {e:?}"))?;
         self.locker.timer = Some(fd);
-        self.locker.last = now();
+        self.locker.active();
         self.locker.arm()
+    }
+
+    /// The session says whether a visible app wants to stay unlocked. Count
+    /// the idle time again from when it stops.
+    pub(super) fn inhibit_lock(&mut self, inhibited: bool) {
+        if self.locker.inhibited == inhibited || self.locked() {
+            self.locker.inhibited = inhibited;
+            return;
+        }
+        if self.locker.expired() {
+            self.lock_screen(None);
+        } else if !inhibited {
+            self.locker.active();
+            if let Err(e) = self.locker.arm() {
+                eprintln!("spacelock: idle timer: {e}");
+                self.lock_screen(None);
+            }
+        }
+        self.locker.inhibited = inhibited;
     }
 
     pub(crate) fn locked(&self) -> bool {
@@ -226,11 +279,10 @@ impl State {
             return false;
         }
         if !self.locked() {
-            let at = now();
-            if self.locker.deadline().is_some_and(|due| at >= due) {
+            if self.locker.expired() {
                 self.lock_screen(None);
             } else {
-                self.locker.last = at;
+                self.locker.active();
             }
         }
         self.locked() && !matches!(event, InputEvent::Keyboard { .. })
@@ -261,7 +313,7 @@ impl State {
         let screen = self.locker.screen.as_mut()?;
         if screen.next <= Instant::now() {
             if screen.lock.poll() {
-                self.locker.last = now();
+                self.locker.active();
                 if let Err(e) = self.locker.arm() {
                     eprintln!("spacelock: idle timer: {e}");
                     return Some(Duration::from_secs(1));
@@ -324,6 +376,24 @@ mod tests {
         assert_eq!(locker.deadline(), Some(Duration::from_secs(340)));
         locker.config.idle_seconds = 0;
         assert_eq!(locker.deadline(), None);
+    }
+
+    #[test]
+    fn inhibitors_hold_off_idle_time_but_not_sleep() {
+        let at = Duration::from_secs;
+        let mut locker = Locker::new(Config::default());
+        (locker.last, locker.last_awake) = (at(1000), at(40));
+        assert!(!locker.expired_at(at(1299), at(339)));
+        assert!(locker.expired_at(at(1300), at(340)));
+        locker.inhibited = true;
+        assert!(!locker.expired_at(at(1300), at(340)));
+        assert_eq!(locker.deadline(), Some(at(1600)), "checked again later");
+        // A short sleep counts as idle, like watching on.
+        assert!(!locker.expired_at(at(1700), at(640)));
+        // Closing the lid on a video for an hour.
+        assert!(locker.expired_at(at(5300), at(640)));
+        locker.config.idle_seconds = 0;
+        assert!(!locker.expired_at(at(9999), at(640)));
     }
 
     #[test]

@@ -165,6 +165,7 @@ impl Viewer {
             image_paste: !tty,
             reload_display: true,
             touch: true,
+            idle_inhibit: cfg!(feature = "lock"),
             clipboard_offers: !tty && !self.clipboard_offers,
             refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
@@ -277,6 +278,8 @@ impl State {
                 }
                 self.accept_view_frame(resized);
             }
+            #[cfg(feature = "lock")]
+            Reply::IdleInhibit(inhibited) => self.inhibit_lock(inhibited),
             Reply::ReloadPointer => {
                 if let Err(error) = self.reload_display_settings() {
                     eprintln!("ratspace: reload display settings: {error:#}");
