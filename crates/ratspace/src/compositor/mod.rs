@@ -86,6 +86,10 @@ impl Compositor {
         state.activate_tty_portals();
         #[cfg(feature = "lock")]
         state.install_lock_timer(&event_loop)?;
+        #[cfg(all(feature = "lock", feature = "tty"))]
+        if tty {
+            state.lock_before_sleep(&event_loop)?;
+        }
         // A session ending behind the lock must not return to a logged-in VT.
         while !state.stopped || state.locked() {
             #[cfg(feature = "lock")]

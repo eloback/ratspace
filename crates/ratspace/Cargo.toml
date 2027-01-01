@@ -86,5 +86,6 @@ xcursor = "0.3.11"
 zbus = "5.19.2"
 
 [dev-dependencies]
+zbus = { version = "5.19.2", features = ["p2p"] }
 wayland-protocols = { version = "0.32", features = ["client"] }
 x11rb = "0.13"
