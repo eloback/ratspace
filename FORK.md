@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `4755881` (v0.6.0)
-- **Patches:** 15 kept, 7 dropped
+- **Patches:** 16 kept, 7 dropped
 - **Upstream status checked:** 2026-12-31
 
 ## Patches
@@ -43,8 +43,9 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 | --- | --- | --- | --- |
 | **Move and resize panes from the API**<br>`feat(space)`, `docs(space)` | `ratspace place` and `pane.place` set the position and size of one or more panes in one step. Snapshots report the tiled layout's size as `space_grid`. On `feat/space-layout` | To propose | +471 −8 |
 | **Picture of all of Space**<br>`feat(capture)` | `ratspace screenshot space` saves every pane in one PNG, also outside the view and without a display. `--no-copy` keeps screenshots out of the clipboard. On `feat/space-layout`, where it applies without the JPEG patch | To propose | +464 −15 |
+| **Camera after closing a pane**<br>`fix(space)` | Centers the pane that gets focus unless all of it is already on screen. Upstream stays put if even one column of it shows. On `fix/space-close-camera` | To propose | +51 −3 |
 
-Try them in a scratch session, not on your desktop:
+Try placing and the picture in a scratch session, not on your desktop:
 
 ```sh
 ratspace session create demo
