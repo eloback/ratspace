@@ -180,6 +180,8 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) visible: bool,
     pub(in crate::compositor) transition: Option<(Animation, bool)>,
     pub(super) layout_dirty: bool,
+    /// Earlier positions of panes moved with pane.place, newest last.
+    pub(super) undo: Vec<arrange::Undo>,
     pub(super) pending_split: Option<(PaneId, PaneId)>,
     pub(super) camera_animation: Option<CameraAnimation>,
     pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,
