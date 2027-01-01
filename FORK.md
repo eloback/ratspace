@@ -5,8 +5,8 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `4755881` (v0.6.0)
-- **Patches:** 16 kept, 7 dropped
-- **Upstream status checked:** 2026-12-31
+- **Patches:** 22 kept, 7 dropped
+- **Upstream status checked:** 2027-01-01
 
 ## Patches
 
@@ -36,6 +36,31 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 | --- | --- | --- | --- |
 | **Held modifiers**<br>`fix(session)` | A held leader keeps working after switching sessions | To propose | +47 −21 |
 | **Agents in Nix wrappers**<br>`fix(costs)` | Costs and session resume find Claude Code and Codex | To propose | +2 −2 |
+| **Open panes without focus**<br>`feat(api)` | `--no-focus` on `run`, `spawn` and `component run` (`focus: false` in the API) leaves the focused pane, tab, fullscreen window and Space camera alone. On `feat/open-without-focus` | To propose | +394 −18 |
+| **Workflow warnings**<br>`feat(snapshots)` | `snapshot import` points out misspelled settings and missing directories, which restoring skips. On `feat/snapshot-warnings` | To propose | +233 −6 |
+
+For whoever maintains them:
+
+- **Without focus:** `state/background.rs` adds the pane without focusing it, rather
+  than going back afterwards, so nothing flickers and menus stay open.
+- **Warnings:** `multiplexer/snapshot/warnings.rs` lists the settings of each
+  component. Update it when a component's `restore_config` changes, or import
+  warns about a setting that works.
+
+### Screen lock
+
+All three add to upstream's own lock, Spacelock. The last two conflict with each
+other and with the first in `locker.rs` and the docs: keep both sides.
+
+| Patch | What it does | Upstream | Lines |
+| --- | --- | --- | --- |
+| **Lock before sleep**<br>`feat(lock)` | Locks when the lid closes or anything else suspends the machine, and holds sleep back until the lock shows. Only on a TTY. `spacelock.lock_on_sleep = false` turns it off. On `feat/lock-before-sleep` | To propose | +223 −6 |
+| **Videos hold off the lock**<br>`feat(lock)` | `idle-inhibit-unstable-v1`: a visible app, such as a video, holds off the idle lock. Time asleep still counts. On `feat/idle-inhibit` | To propose | +268 −7 |
+| **Display off**<br>`feat(lock)` | `spacelock.display_off_seconds` turns the display off behind the lock. Only on a TTY, off by default. On `feat/lock-display-off` | To propose | +124 −1 |
+
+**Not tested on real hardware (2027-01-01):** an actual suspend, and the display
+turning off and on again. The logic has unit tests, and sleep ran against a fake
+logind. Before proposing the display patch, try it on NVIDIA.
 
 ### Space
 
@@ -43,7 +68,8 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 | --- | --- | --- | --- |
 | **Move and resize panes from the API**<br>`feat(space)`, `docs(space)` | `ratspace place` and `pane.place` set the position and size of one or more panes in one step. Snapshots report the tiled layout's size as `space_grid`. On `feat/space-layout` | To propose | +471 −8 |
 | **Picture of all of Space**<br>`feat(capture)` | `ratspace screenshot space` saves every pane in one PNG, also outside the view and without a display. `--no-copy` keeps screenshots out of the clipboard. On `feat/space-layout`, where it applies without the JPEG patch | To propose | +464 −15 |
-| **Camera after closing a pane**<br>`fix(space)` | Centers the pane that gets focus unless all of it is already on screen. Upstream stays put if even one column of it shows. On `fix/space-close-camera` | To propose | +51 −3 |
+| **Camera after closing a pane**<br>`fix(space)` | Centers the pane that gets focus unless all of it is already on screen. Upstream stays put if even one column of it shows. A close during an animation is followed when it ends On `fix/space-close-camera` | To propose | +92 −5 |
+| **Undo placements**<br>`feat(space)` | `ratspace place --undo` puts back the panes moved by the last `place`, up to 32 times. On `feat/place-undo`, which builds on `feat/space-layout` | To propose | +131 −15 |
 
 Try placing and the picture in a scratch session, not on your desktop:
 
@@ -61,9 +87,11 @@ field, limit and error in [protocol.md](website/docs/protocol.md#place-panes).
 For whoever maintains the patches:
 
 - **Placing** is in `state/space/arrange.rs`. It only does what it's told:
-  collisions, half or full size and undo belong in the calling script, which can
+  collisions and half or full size belong in the calling script, which can
   read `space_grid` and the positions. It moves panes in Space and never changes
   the splits of the tiled view.
+- **Undo** keeps the previous positions in memory, until the session stops. It
+  covers `pane.place` only, not panes moved by mouse or keyboard.
 - **The picture** is drawn from each pane, not from the screen, so it works
   without a display. `state/api/capture/space.rs` collects the panes and renders
   one app at a time. `api/server/screenshot/space.rs` scales and labels them
@@ -98,7 +126,7 @@ For whoever maintains the patches:
 | Flat mouse acceleration (`pointer.mouse_acceleration_profile = "flat"`) | [#55](https://github.com/orhun/ratspace/pull/55), merged from our PR |
 | Copy the pairing invitation from Remotes (`clipboard.copy`) | [#60](https://github.com/orhun/ratspace/pull/60), merged from our PR |
 | Copy the captured image | v0.6.0 copies captures as they are taken, and `clipboard.image` copies a PNG file |
-| Screen lock, idle and display power (swaylock, swayidle, wlopm) | v0.6.0 has its own lock, Spacelock. Not covered: a playing video doesn't hold off the lock, the display isn't turned off, and suspending without <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> doesn't lock. The old patch is on `session-lock-idle` |
+| Screen lock, idle and display power (swaylock, swayidle, wlopm) | v0.6.0 has its own lock, Spacelock. The three patches under [Screen lock](#screen-lock) add what it was missing. The old patch is on `session-lock-idle` |
 
 ## Known limits
 
