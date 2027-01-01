@@ -24,7 +24,7 @@ pub(crate) struct Workflow {
     references: Vec<Reference>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) manual_import: bool,
-    panes: Vec<SavedPane>,
+    pub(super) panes: Vec<SavedPane>,
     placements: Vec<Placement>,
 }
 

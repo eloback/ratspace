@@ -44,6 +44,8 @@ ratspace snapshot import review.json team-review
 ratspace snapshot restore team-review
 ```
 
+Import warns about parts of the file that restoring would skip, such as an unknown setting or a directory that doesn't exist on this machine.
+
 For a file you trust, add `--trust-remotes` to `snapshot import` to allow automatic connections to the hosts in the file.
 
 **Check the JSON before sharing.** It may contain paths, agent IDs, commands and prompt templates.

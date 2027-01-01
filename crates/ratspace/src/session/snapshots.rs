@@ -48,6 +48,18 @@ fn path(name: &Name) -> Result<PathBuf> {
 }
 
 pub(crate) fn read(file: &Path) -> Result<Workflow> {
+    parse(&contents(file)?)
+}
+
+/// Also point out parts of a hand-written file that a restore would skip.
+pub(crate) fn review(file: &Path) -> Result<(Workflow, Vec<String>)> {
+    let data = contents(file)?;
+    let workflow = parse(&data)?;
+    let warnings = workflow.warnings(&serde_json::from_slice(&data)?);
+    Ok((workflow, warnings))
+}
+
+fn contents(file: &Path) -> Result<Vec<u8>> {
     ensure!(
         fs::symlink_metadata(file)?.is_file(),
         "expected a regular snapshot file"
@@ -57,7 +69,11 @@ pub(crate) fn read(file: &Path) -> Result<Workflow> {
         .take(LIMIT + 1)
         .read_to_end(&mut data)?;
     ensure!(data.len() <= LIMIT as usize, "snapshot exceeds 1 MiB");
-    let workflow: Workflow = serde_json::from_slice(&data)?;
+    Ok(data)
+}
+
+fn parse(data: &[u8]) -> Result<Workflow> {
+    let workflow: Workflow = serde_json::from_slice(data)?;
     workflow.validate()?;
     Ok(workflow)
 }

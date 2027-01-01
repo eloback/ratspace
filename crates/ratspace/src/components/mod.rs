@@ -15,7 +15,7 @@ mod ports;
 mod processes;
 mod prompt_builder;
 mod remotes;
-mod runner;
+pub(crate) mod runner;
 mod sessions;
 mod snapshots;
 mod voice;

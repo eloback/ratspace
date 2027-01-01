@@ -13,7 +13,7 @@ fn copies_have_private_links_and_preserve_relative_geometry() {
     home.run(&["snapshot", "save", "review", "--panes", "pane-1,pane-2"]);
     home.fails(&["snapshot", "save", "review"]);
     home.run(&["snapshot", "export", "review", "review.json"]);
-    home.run(&["snapshot", "import", "review.json", "shared"]);
+    assert_eq!(warnings(&home, "review.json", "shared"), "");
     home.run(&["snapshot", "duplicate", "shared", "copy"]);
     assert_eq!(
         home.run(&["snapshot", "list"]),
@@ -43,6 +43,76 @@ fn copies_have_private_links_and_preserve_relative_geometry() {
     fs::write(&path, serde_json::to_vec(&broken).unwrap()).unwrap();
     home.fails(&["snapshot", "import", "review.json", "bad"]);
     home.fails(&["snapshot", "restore", "bad"]);
+}
+
+/// Import a file and return its warnings.
+fn warnings(home: &Home, file: &str, name: &str) -> String {
+    let output = home
+        .command(&["snapshot", "import", file, name])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn importing_points_out_what_a_restore_would_skip() {
+    let home = Home::new();
+    let dir = home.0.path().to_str().unwrap();
+    let component = |name: &str, config: Value| json!({"name": name, "scope": "workspace", "sources": [], "config": config});
+    let import = |name: &str, panes: [Value; 6]| {
+        let places: Vec<_> = (0..6)
+            .map(|i| json!({"id": i, "position": [i * 50, 0], "size": [40, 20]}))
+            .collect();
+        let panes: Vec<_> = panes
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut pane)| {
+                pane["id"] = json!(i);
+                pane["font_scale"] = json!(1.0);
+                pane
+            })
+            .collect();
+        let file = json!({"version": 1, "panes": panes, "placements": places});
+        fs::write(home.0.path().join("flow.json"), file.to_string()).unwrap();
+        warnings(&home, "flow.json", name)
+    };
+    let good = import(
+        "good",
+        [
+            json!({"cwd": dir, "resume": ["true"]}),
+            json!({"cwd": dir, "component": component("watcher", json!({"pattern": "*.rs", "watching": true}))}),
+            json!({"cwd": dir, "component": component("runner", json!({"command": "true\nfalse", "interval": 30}))}),
+            json!({"cwd": dir, "component": component("prompt-builder", json!({"template": ""}))}),
+            json!({"cwd": dir, "component": component("notifications", json!(null))}),
+            json!({"cwd": dir, "component": component("/opt/tool", json!({"anything": 1}))}),
+        ],
+    );
+    assert_eq!(good, "");
+
+    let bad = import(
+        "bad",
+        [
+            json!({"cwd": "/missing/app", "resume": ["true"]}),
+            json!({"cwd": dir, "comand": ["true"]}),
+            json!({"cwd": dir, "component": component("watcher", json!({"patern": "*.rs"}))}),
+            json!({"cwd": dir, "component": component("runner", json!({"command": "true", "interval": 7}))}),
+            json!({"resume": ["true"]}),
+            json!({"cwd": dir, "component": component("costs", json!("all"))}),
+        ],
+    );
+    for (line, expected) in bad.lines().zip([
+        "pane 0: no directory /missing/app here, so it opens in the home directory without its command",
+        "pane 1: unknown key \"comand\" is ignored",
+        "pane 2, watcher config: unknown key \"patern\" is ignored",
+        "pane 2, watcher config: without \"pattern\" all of it is ignored",
+        "pane 3, runner config: \"interval\" can't be 7 and is ignored",
+        "pane 4: \"resume\" needs \"cwd\", so its command is dropped",
+        "pane 5, costs config: expected an object, so it is ignored",
+    ]) {
+        assert_eq!(line, format!("Warning: {expected}"));
+    }
+    assert_eq!(bad.lines().count(), 7, "{bad}");
 }
 
 #[test]
@@ -130,6 +200,7 @@ fn shared_workflows_restore_settings_without_running_commands_or_replaying_outpu
             .unwrap()
             .contains("{{errors}}")
     );
+    assert_eq!(warnings(&home, "check.json", "same"), "");
     // Imported files cannot opt into command execution.
     data["panes"][2]["component"]["config"]["auto_run"] = json!(true);
     data["panes"][2]["component"]["config"]["interval"] = json!(5);

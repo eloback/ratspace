@@ -1,5 +1,6 @@
 //! Durable layout and launch data. Live PTYs, buffers and process IDs never go on disk.
 mod validate;
+mod warnings;
 mod workflow;
 pub(crate) use workflow::Workflow;
 
