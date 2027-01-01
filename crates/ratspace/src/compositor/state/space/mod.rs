@@ -182,6 +182,8 @@ pub(in crate::compositor) struct Space {
     pub(super) layout_dirty: bool,
     /// Pane to show when the current animation ends.
     pub(super) follow_focus: Option<PaneId>,
+    /// Earlier positions of panes moved with pane.place, newest last.
+    pub(super) undo: Vec<arrange::Undo>,
     pub(super) pending_split: Option<(PaneId, PaneId)>,
     pub(super) camera_animation: Option<CameraAnimation>,
     pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,

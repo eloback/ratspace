@@ -82,6 +82,8 @@ ratspace place --stdin <<'EOF'
 EOF
 ```
 
+`ratspace place --undo` puts back the panes moved by the last `place`. Repeat it to go further back.
+
 To see the result, save all of Space as one picture. It includes panes outside the view and works without a display. Each pane is labeled with its ID.
 
 ```sh

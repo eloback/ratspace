@@ -203,7 +203,7 @@ pub(crate) enum Command {
     /// Anything you leave out stays the same.
     Place {
         /// Pane ID or command label.
-        #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+        #[arg(required_unless_present_any = ["stdin", "undo"], conflicts_with = "stdin")]
         id: Option<String>,
         #[arg(long, allow_negative_numbers = true, conflicts_with = "stdin")]
         x: Option<f64>,
@@ -219,6 +219,9 @@ pub(crate) enum Command {
         /// Read {"panes":[{"id","x","y","width","height"}],"reveal"} to place several at once.
         #[arg(long)]
         stdin: bool,
+        /// Put back the panes moved by the last `place`. Repeat to go further back.
+        #[arg(long, conflicts_with_all = ["id", "x", "y", "width", "height", "reveal", "stdin"])]
+        undo: bool,
     },
     /// Show a pane on selected tabs or all tabs.
     Pin {
@@ -633,6 +636,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Place { stdin: true, .. } => {
             params = serde_json::from_reader(std::io::stdin().lock())
                 .context("expected a JSON object on stdin")?;
+            ("pane.place".into(), None)
+        }
+        Command::Place { undo: true, .. } => {
+            params["undo"] = json!(true);
             ("pane.place".into(), None)
         }
         Command::Place {

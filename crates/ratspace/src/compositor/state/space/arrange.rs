@@ -21,11 +21,19 @@ struct Change {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Params {
+    #[serde(default)]
     panes: Vec<Change>,
     reveal: Option<String>,
+    #[serde(default)]
+    undo: bool,
 }
 
 type Geometry = (f64, f64, u16, u16);
+
+/// Where panes were before a call, and whether they had been moved by then.
+pub(in crate::compositor) type Undo = Vec<(PaneId, Geometry, bool)>;
+
+const MAX_UNDO: usize = 32;
 
 impl Change {
     fn apply(&self, (x, y, width, height): Geometry) -> Result<Geometry, RpcError> {
@@ -76,7 +84,10 @@ impl State {
     ) -> Result<Value, RpcError> {
         let params: Params = serde_json::from_value(params.clone())
             .map_err(|e| RpcError::invalid(&e.to_string()))?;
-        if params.panes.is_empty() {
+        if params.undo && (!params.panes.is_empty() || params.reveal.is_some()) {
+            return Err(RpcError::invalid("undo takes no panes or reveal"));
+        }
+        if params.panes.is_empty() && !params.undo {
             return Err(RpcError::invalid("no panes to place"));
         }
         // Let a repeated key press replace the running animation, but never
@@ -93,6 +104,9 @@ impl State {
         if self.fullscreen.is_some() || self.workspace_focus_blocked() {
             return Err(RpcError::new(-32000, "workspace is busy, try again"));
         }
+        if params.undo {
+            return self.undo_place();
+        }
 
         let mut order = Vec::with_capacity(params.panes.len());
         let mut placed = FxHashMap::default();
@@ -103,7 +117,7 @@ impl State {
                 .item(&Target::Terminal(id))
                 .ok_or_else(|| RpcError::not_found("pane"))?;
             let next = change.apply((item.x, item.y, item.width, item.height))?;
-            if placed.insert(id, next).is_some() {
+            if placed.insert(id, (next, true)).is_some() {
                 return Err(RpcError::invalid(&format!("{} is listed twice", change.id)));
             }
             order.push(id);
@@ -114,7 +128,43 @@ impl State {
             .map(|name| self.space_pane(name))
             .transpose()?;
 
-        let mut changed = false;
+        let before = self.apply_places(&placed, reveal)?;
+        if !before.is_empty() {
+            if self.space.undo.len() == MAX_UNDO {
+                self.space.undo.remove(0);
+            }
+            self.space.undo.push(before);
+        }
+        Ok(places(&order, &placed))
+    }
+
+    /// Take back the last call that changed something. Panes closed since then
+    /// are skipped.
+    fn undo_place(&mut self) -> Result<Value, RpcError> {
+        while let Some(mut before) = self.space.undo.pop() {
+            before.retain(|(id, ..)| {
+                self.space.item(&Target::Terminal(*id)).is_some()
+                    && !self.closing_panes.contains(id)
+            });
+            let order: Vec<_> = before.iter().map(|(id, ..)| *id).collect();
+            let placed = before
+                .into_iter()
+                .map(|(id, geometry, moved)| (id, (geometry, moved)))
+                .collect();
+            if !self.apply_places(&placed, None)?.is_empty() {
+                return Ok(places(&order, &placed));
+            }
+        }
+        Err(RpcError::invalid("nothing to undo"))
+    }
+
+    /// Returns the previous state of each pane that changed.
+    fn apply_places(
+        &mut self,
+        placed: &FxHashMap<PaneId, (Geometry, bool)>,
+        reveal: Option<PaneId>,
+    ) -> Result<Undo, RpcError> {
+        let mut before = Undo::new();
         for item in &mut self.space.items {
             // The transition interpolates every item, including those that stay.
             let old = (item.x, item.y, item.width, item.height);
@@ -126,12 +176,17 @@ impl State {
                     .iter()
                     .find_map(|(s, id)| (s == surface).then_some(*id)),
             };
-            if let Some(&next) = id.and_then(|id| placed.get(&id)) {
-                changed |= old != next;
+            if let Some(&(next, moved)) = id.and_then(|id| placed.get(&id)) {
+                if old != next
+                    && let Target::Terminal(id) = item.target
+                {
+                    before.push((id, old, item.moved));
+                }
                 (item.x, item.y, item.width, item.height) = next;
-                item.moved = true;
+                item.moved = moved;
             }
         }
+        let changed = !before.is_empty();
         if changed {
             self.cancel_link();
             self.space.guides = Default::default();
@@ -155,13 +210,17 @@ impl State {
         }
         self.animate_space()?;
         self.request_redraw();
-        let panes: Vec<_> = order
-            .into_iter()
-            .map(|id| {
-                let (x, y, width, height) = placed[&id];
-                json!({"id": id.external(), "x": x, "y": y, "width": width, "height": height})
-            })
-            .collect();
-        Ok(json!({"panes": panes}))
+        Ok(before)
     }
+}
+
+fn places(order: &[PaneId], placed: &FxHashMap<PaneId, (Geometry, bool)>) -> Value {
+    let panes: Vec<_> = order
+        .iter()
+        .map(|id| {
+            let ((x, y, width, height), _) = placed[id];
+            json!({"id": id.external(), "x": x, "y": y, "width": width, "height": height})
+        })
+        .collect();
+    json!({"panes": panes})
 }

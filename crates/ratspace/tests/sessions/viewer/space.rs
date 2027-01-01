@@ -212,3 +212,46 @@ fn space_picture_shows_apps_and_panes_outside_the_view_without_a_display() {
         home.run(&["close", app]);
     });
 }
+
+#[test]
+fn undo_steps_back_through_placements_and_skips_closed_panes() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["spawn"]);
+    home.run(&["spawn"]);
+    home.run(&["mode", "space", "--fit"]);
+    home.fails(&["place", "--undo"]);
+    let all = || -> Vec<_> {
+        let panes = home.run(&["pane", "list"]);
+        panes.as_array().unwrap().iter().map(at).collect()
+    };
+    let start = all();
+    let both =
+        json!({"panes": [{"id": "pane-1", "x": -200}, {"id": "pane-2", "y": 90, "height": 12}]});
+    assert!(place(&home, &both).status.success());
+    let first = all();
+    home.run(&["place", "pane-1", "--x", "500", "--width", "70"]);
+    // A call that changes nothing isn't a step.
+    home.run(&["place", "pane-1", "--x", "500"]);
+
+    let undone = home.run(&["place", "--undo"]);
+    assert_eq!(undone["panes"].as_array().unwrap().len(), 1);
+    assert_eq!(undone["panes"][0]["x"], -200.);
+    assert_eq!(all(), first);
+    home.run(&["place", "--undo"]);
+    assert_eq!(all(), start);
+    home.fails(&["place", "--undo"]);
+
+    // Undo takes nothing else.
+    let mixed = json!({"undo": true, "panes": [{"id": "pane-1", "x": 1}]});
+    assert!(!place(&home, &mixed).status.success());
+
+    // The step for a closed pane is gone, but earlier ones still work.
+    home.run(&["place", "pane-1", "--x", "-50"]);
+    home.run(&["place", "pane-3", "--x", "300"]);
+    home.run(&["close", "pane-3"]);
+    until(|| all().len() == 2);
+    let undone = home.run(&["place", "--undo"]);
+    assert_eq!(undone["panes"][0]["id"], "pane-1");
+    assert_eq!(all()[0][0], start[0][0]);
+}

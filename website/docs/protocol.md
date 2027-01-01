@@ -103,6 +103,9 @@ The result lists the new geometry of each pane in the order given.
 - A new call during the animation continues from where the panes were heading.
   `pane.list` reports that position right away. Programs are resized at the end.
 - A folded pane reports a height of 1. Omit `height` to keep its full height.
+- `{"undo": true}` alone puts back the panes moved by the last call that changed
+  something, even if they were dragged since. Ratspace keeps the last 32 until
+  the session stops and skips closed panes. `-32602` means nothing is left to undo.
 
 | Error | Cause |
 | --- | --- |
