@@ -135,6 +135,35 @@ fn pane_screenshot_clips_at_the_space_viewport() {
 }
 
 #[test]
+fn closing_a_pane_in_space_brings_all_of_the_next_one_into_view() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
+    home.run(&["mode", "space", "--fit"]);
+    // A picture of the focused pane shows only the part on screen.
+    let size = || {
+        let latest = || notifications::list(&info)[0]["body"].clone();
+        let before = latest();
+        viewer.shortcut(PRINT, false);
+        viewer.send(json!("Ready"));
+        until(|| latest() != before);
+        image::image_dimensions(capture(&info, &viewer)).unwrap()
+    };
+    let whole = size();
+    viewer.shortcut(57, false);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["active"] == true);
+    home.run(&["pane", "focus", "pane-2"]);
+    for _ in 0..2 {
+        viewer.shortcut(113, false); // Pan left until the edge of pane-1 shows.
+    }
+    until(|| size().0 < 600);
+    home.run(&["close", "pane-2"]);
+    until(|| home.run(&["pane", "inspect", "pane-1"])["active"] == true);
+    assert_eq!(size(), whole);
+}
+
+#[test]
 fn pasting_a_screenshot_copies_pixels_to_the_imported_terminal_host_without_submitting() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

@@ -477,6 +477,21 @@ impl State {
             && y.floor() + f64::from(height) > top
     }
 
+    /// Whether all of a pane is on screen and the camera stays where it is.
+    pub(super) fn space_pane_settled_in_view(&self, pane: PaneId) -> bool {
+        let Some(item) = self.space.item(&Target::Terminal(pane)) else {
+            return false;
+        };
+        let (x, y, width, height) = self.space.geometry(item);
+        let (cols, rows) = self.terminal_size();
+        let (left, top) = (self.space.x.floor(), self.space.y.floor());
+        self.space.camera_animation.is_none()
+            && x.floor() >= left
+            && y.floor() >= top
+            && x.floor() + f64::from(width) <= left + f64::from(cols)
+            && y.floor() + f64::from(height) <= top + f64::from(rows)
+    }
+
     /// Ease accumulated zoom input in small steps without rendering every input event.
     pub(super) fn update_space_zoom(&mut self) -> Result<()> {
         let now = Instant::now();
