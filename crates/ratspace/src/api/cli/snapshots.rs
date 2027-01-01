@@ -68,10 +68,13 @@ impl Action {
                 name,
                 trust_remotes,
             } => {
-                let mut workflow = snapshots::read(&file)?;
+                let (mut workflow, warnings) = snapshots::review(&file)?;
                 // Never trust a flag supplied by someone else's JSON file.
                 workflow.manual_import = !trust_remotes && workflow.remotes().next().is_some();
                 snapshots::save(&name, &workflow)?;
+                for warning in warnings {
+                    eprintln!("Warning: {warning}");
+                }
             }
             Self::Export { name, file } => snapshots::write(&file, &snapshots::load(&name)?)?,
             Self::Duplicate { name, copy } => {

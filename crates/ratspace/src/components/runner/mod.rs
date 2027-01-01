@@ -34,7 +34,7 @@ const PRESETS: &[&str] = &[
     "git status --short",
     "",
 ];
-const PERIODS: [u64; 5] = [0, 5, 30, 60, 300];
+pub(crate) const PERIODS: [u64; 5] = [0, 5, 30, 60, 300];
 
 #[derive(Clone, Copy)]
 enum Output {
