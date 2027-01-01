@@ -27,6 +27,7 @@ impl State {
         self.space.exits.clear();
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;
+        self.space.follow_focus = None;
         let entering = !self.space.visible;
         if entering {
             self.space.resize_anchor = None;
@@ -430,6 +431,7 @@ impl State {
                 if self.space.layout_dirty {
                     self.sync_space_layout();
                 }
+                self.follow_new_focus();
             }
             self.update_space_placements(finished)?;
             self.request_redraw();

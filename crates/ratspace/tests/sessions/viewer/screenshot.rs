@@ -134,10 +134,10 @@ fn pane_screenshot_clips_at_the_space_viewport() {
     assert!(w < 600 && h < 480, "{w}x{h}");
 }
 
-#[test]
-fn closing_a_pane_in_space_brings_all_of_the_next_one_into_view() {
+fn close_beside_a_partly_hidden_pane(animated: bool) {
     let home = Home::new();
-    home.config("compositor.animations.enabled = false");
+    let still = "compositor.animations.enabled = false";
+    home.config(still);
     let info = home.run(&["open", "work"]);
     let viewer = Viewer::attach(&info);
     home.run(&["mode", "space", "--fit"]);
@@ -158,9 +158,32 @@ fn closing_a_pane_in_space_brings_all_of_the_next_one_into_view() {
         viewer.shortcut(113, false); // Pan left until the edge of pane-1 shows.
     }
     until(|| size().0 < 600);
-    home.run(&["close", "pane-2"]);
+    if animated {
+        // Close it while Space is still opening.
+        home.run(&["mode", "multiplexer"]);
+        home.config("[compositor.animations]\nspace_ms = 30000\nclose_ms = 0");
+        home.run(&["reload"]);
+        home.run(&["mode", "space"]);
+        viewer.shortcut(24, false);
+    } else {
+        home.run(&["close", "pane-2"]);
+    }
     until(|| home.run(&["pane", "inspect", "pane-1"])["active"] == true);
+    if animated {
+        home.config(still);
+        home.run(&["reload"]); // This ends the animation.
+    }
     assert_eq!(size(), whole);
+}
+
+#[test]
+fn closing_a_pane_in_space_brings_all_of_the_next_one_into_view() {
+    close_beside_a_partly_hidden_pane(false);
+}
+
+#[test]
+fn closing_a_pane_during_an_animation_moves_the_camera_when_it_ends() {
+    close_beside_a_partly_hidden_pane(true);
 }
 
 #[test]

@@ -327,14 +327,12 @@ impl State {
                 self.space_focus(target);
                 if active.is_none() {
                     self.pan_space_tab();
-                } else if let Some(id) = active
-                    && previous != active
-                    && self.space.transition.is_none()
-                {
-                    // Aim at where the remaining panes end up, not where they were.
-                    self.sync_space_layout();
-                    if !self.space_pane_settled_in_view(id) {
-                        self.follow_space_pane();
+                } else if previous != active {
+                    // Another animation may still be moving the panes.
+                    self.space.follow_focus = active;
+                    if self.space.transition.is_none() {
+                        self.sync_space_layout();
+                        self.follow_new_focus();
                     }
                 }
             } else {
