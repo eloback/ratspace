@@ -4,7 +4,7 @@ use std::{io::Read, os::unix::net::UnixStream, path::PathBuf, time::Duration};
 
 const PRINT: u32 = 107;
 
-fn capture(info: &Value, viewer: &Viewer) -> PathBuf {
+pub(super) fn capture(info: &Value, viewer: &Viewer) -> PathBuf {
     viewer.send(json!("Ready"));
     until(|| {
         notifications::list(info)[0]["summary"]

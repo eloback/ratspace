@@ -105,8 +105,9 @@ impl State {
         &mut self,
         tab: Option<usize>,
         spec: Option<&CommandSpec>,
+        focus: bool,
     ) -> Result<Value, RpcError> {
-        let id = self.launch_terminal(tab, spec)?;
+        let id = self.launch_terminal(tab, spec, focus)?;
         Ok(json!({"id":id.external(),"label":spec.and_then(|s| s.label.as_ref())}))
     }
 
@@ -114,14 +115,27 @@ impl State {
         &mut self,
         tab: Option<usize>,
         spec: Option<&CommandSpec>,
+        focus: bool,
     ) -> Result<PaneId, RpcError> {
-        let id = self
+        let mux = self
             .multiplexer
             .as_ref()
-            .ok_or_else(|| RpcError::not_found("workspace"))?
-            .next_pane_id();
-        self.exit_fullscreen()?;
+            .ok_or_else(|| RpcError::not_found("workspace"))?;
+        let id = mux.next_pane_id();
         let command = spec.is_some_and(|s| !s.argv.is_empty());
+        let active = mux.active_tab_number();
+        let number = tab.unwrap_or_else(|| {
+            if command {
+                mux.next_tab_number()
+            } else {
+                active
+            }
+        });
+        // There is nothing to stay on in an empty session or tab.
+        if !focus && !self.idle() && !(mux.active_tab_empty() && number == active) {
+            return Ok(self.launch_in_background(number, spec, tab.is_some())?);
+        }
+        self.exit_fullscreen()?;
         if !command && tab.is_none() && !self.idle() {
             self.split_active_pane(crate::compositor::state::panes::Split::Shell(spec), None)?;
         } else {
@@ -179,6 +193,7 @@ impl State {
                     .ok_or_else(|| RpcError::invalid("tab must be a positive number"))
             })
             .transpose()?;
+        let focus = super::focus_requested(req)?;
         if matches!(req.method.as_str(), "pane.pin" | "pane.unpin") {
             let id = if req.selector()?.is_some_and(|s| s.starts_with("app-")) {
                 self.app_target(req)?.0
@@ -227,7 +242,7 @@ impl State {
                     Some(CommandSpec::shell(cwd))
                 }
             };
-            return self.launch_pane(tab, spec.as_ref());
+            return self.launch_pane(tab, spec.as_ref(), focus);
         }
         if req.method == "pane.run" {
             let spec: CommandSpec = serde_json::from_value(req.params.clone())
@@ -249,7 +264,7 @@ impl State {
             {
                 return Err(RpcError::invalid("invalid or already running pane label"));
             }
-            return self.launch_pane(tab, Some(&spec));
+            return self.launch_pane(tab, Some(&spec), focus);
         }
         let id = PaneId::from_external(req.numeric_id("pane")?)
             .ok_or_else(|| RpcError::invalid("invalid pane id"))?;

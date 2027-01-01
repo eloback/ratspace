@@ -2,7 +2,7 @@
 
 use ratatui::layout::Rect;
 
-use super::{LayoutMode, Multiplexer, PaneId, SplitAxis, Tab};
+use super::{LayoutMode, Multiplexer, Pane, PaneId, SplitAxis, Tab};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PaneMove {
@@ -81,6 +81,60 @@ impl Multiplexer {
         } else if focused != pane {
             self.select_pane_anywhere(focused);
         }
+        true
+    }
+
+    /// Split the newest tile of a tab, as if each pane had been focused when it
+    /// opened. Always halving the pane in use would soon leave it tiny.
+    pub(crate) fn newest_tile(&self, index: usize) -> Option<PaneId> {
+        let tab = self.tabs.get(index)?;
+        tab.layout
+            .pane_ids()
+            .into_iter()
+            .filter(|id| !tab.floating.contains(id) && !self.pinned(*id))
+            .max()
+            .or_else(|| (!tab.layout.is_empty()).then_some(tab.active_pane))
+    }
+
+    /// Where a pane is in its own tab, even while another tab is active.
+    pub(crate) fn arrange_tab_of(&self, pane: PaneId, area: Rect) -> Option<Rect> {
+        self.tabs[self.tab_for_pane(pane)?]
+            .arrange(area)
+            .into_iter()
+            .find_map(|(id, rect)| (id == pane).then_some(rect))
+    }
+
+    /// Add a pane beside another without focusing it in either tab.
+    pub(crate) fn split_in_background(
+        &mut self,
+        pane: Pane,
+        target: PaneId,
+        axis: SplitAxis,
+    ) -> bool {
+        let id = self.next_pane_id();
+        let Some(index) = self.tab_for_pane(target) else {
+            return false;
+        };
+        let tab = &mut self.tabs[index];
+        let focused = tab.active_pane;
+        if !tab.split(target, id, axis) {
+            return false;
+        }
+        tab.active_pane = focused;
+        self.insert_pane(pane);
+        true
+    }
+
+    /// The active tab stays even if it is empty. The number must be unused.
+    pub(crate) fn add_background_tab(&mut self, pane: Pane, number: usize) -> bool {
+        if self.numbered_tab(number).is_some() {
+            return false;
+        }
+        let active = self.active_tab().id;
+        let id = self.next_pane_id();
+        self.insert_pane(pane);
+        self.insert_tab(Tab::new(id, number), number);
+        self.active_tab = self.tabs.iter().position(|tab| tab.id == active).unwrap();
         true
     }
 

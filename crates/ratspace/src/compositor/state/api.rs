@@ -119,6 +119,15 @@ impl WorkspaceApi {
     }
 }
 
+/// Clients that open panes for later can leave the user where they are.
+fn focus_requested(request: &Request) -> Result<bool, RpcError> {
+    match request.params.get("focus") {
+        None => Ok(true),
+        Some(Value::Bool(focus)) => Ok(*focus),
+        _ => Err(RpcError::invalid("focus must be a boolean")),
+    }
+}
+
 impl State {
     pub(in crate::compositor) fn start_api(
         &mut self,

@@ -61,6 +61,8 @@ ratspace spawn --tab 3
 ratspace move server --tab 2
 ```
 
+Add `--no-focus` to `run`, `spawn` or `component run` to open the pane in the background. You keep your pane, tab, fullscreen window and view of Space.
+
 ### Sticky panes
 
 Share a pane across selected tabs or all tabs. Unpin it to keep it on one tab. Closing a pinned pane closes it everywhere.

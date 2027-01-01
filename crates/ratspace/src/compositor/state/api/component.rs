@@ -171,7 +171,12 @@ impl State {
             Some(Value::Bool(value)) => *value,
             _ => return Err(RpcError::invalid("standalone must be a boolean")),
         };
-        self.open_component(launch, target, popup_requested(request)?, standalone)
+        let popup = popup_requested(request)?;
+        let focus = super::focus_requested(request)?;
+        if !focus && popup == Some(true) {
+            return Err(RpcError::invalid("a popup always takes focus"));
+        }
+        self.open_component(launch, target, popup, standalone, focus)
     }
 
     pub(in crate::compositor::state) fn split_component(
@@ -217,7 +222,7 @@ impl State {
         target: PaneId,
         popup: Option<bool>,
     ) -> Result<Value, RpcError> {
-        self.open_component(launch, target, popup, false)
+        self.open_component(launch, target, popup, false, true)
     }
 
     fn open_component(
@@ -226,6 +231,7 @@ impl State {
         target: PaneId,
         popup: Option<bool>,
         standalone: bool,
+        focus: bool,
     ) -> Result<Value, RpcError> {
         let name = launch.name;
         let mux = self
@@ -311,14 +317,18 @@ impl State {
                 .record(source.unwrap_or(id), "Component opened", name);
             self.shell_key_repeat = None;
             let visible = self.space.visible && self.space_pane_in_view(id);
-            self.api_focus_target(id, None)?;
+            if focus {
+                self.api_focus_target(id, None)?;
+            }
             if from_picker || popup.is_some() {
                 self.place_component(id, anchor, popup.unwrap_or(false))?;
             }
-            if visible && !from_picker && popup.is_none() {
+            if focus && visible && !from_picker && popup.is_none() {
                 self.cancel_space_camera();
             }
             id
+        } else if !focus {
+            self.open_component_in_background(launch, target)?
         } else {
             if active != target {
                 let window = self
