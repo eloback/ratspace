@@ -107,6 +107,7 @@ idle_seconds = 300 # 0 disables automatic locking
 animation = "random" # background, e.g. saturn, galaxy or eclipse
 shader = "random" # lettering, e.g. moonlight, stardust or solar
 position = "center" # ASCII logo: center, top, bottom, top-left, top-right, bottom-left or bottom-right
+display_off_seconds = 0 # without input on the lock screen, 0 keeps it on
 lock_on_sleep = true
 
 [notifications]

@@ -235,6 +235,7 @@ Preview effects in `ratspace config` under **Desktop → Screen lock** or edit `
 [spacelock]
 idle_seconds = 300   # 0 disables automatic locking
 lock_on_sleep = true # lock before suspending, on a TTY
+display_off_seconds = 60 # 0 (the default) keeps it on
 animation = "random" # background, e.g. "saturn" or ["galaxy", "eclipse"]
 shader = "random"    # lettering, e.g. "moonlight", "stardust" or "solar"
 position = "center"  # center, top, bottom or a corner such as bottom-left
@@ -245,6 +246,8 @@ With `"random"`, the ASCII logo animates between scenes every 15 seconds. Use a 
 On a TTY, Ratspace also locks before the machine sleeps, for example when you close the lid or run `systemctl suspend`. This needs systemd-logind or elogind.
 
 A visible app, such as a playing video, can hold off automatic locking. Hide it or pause it and the idle time starts again. Locking by hand always works, and an app can't hold off the lock while the machine sleeps.
+
+On a TTY, `display_off_seconds` turns the display off after that long without input on the lock screen. Any key, click or movement turns it on again. That first key isn't typed into the password.
 
 > Spacelock locks the local display only. In windowed mode it covers just the Ratspace window. Other connected devices keep their access.
 

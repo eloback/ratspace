@@ -20,6 +20,9 @@ pub struct Config {
     pub idle_seconds: u32,
     /// Lock before the machine suspends or hibernates (Ratspace on a TTY only).
     pub lock_on_sleep: bool,
+    /// Turn the display off after this long without input on the lock screen
+    /// (Ratspace on a TTY only). 0 keeps it on.
+    pub display_off_seconds: u32,
     pub position: Position,
     #[serde(deserialize_with = "selection")]
     pub animation: Vec<Animation>,
@@ -66,6 +69,7 @@ impl Default for Config {
         Self {
             idle_seconds: 300,
             lock_on_sleep: true,
+            display_off_seconds: 0,
             position: Position::default(),
             animation: vec![Animation::Random],
             shader: vec![Shader::Random],
@@ -164,6 +168,11 @@ impl Lock {
         }
         self.changed = Instant::now();
         self.prompt = Prompt::Password(self.password.len());
+    }
+
+    /// Whether a password is being checked or was just accepted.
+    pub fn busy(&self) -> bool {
+        matches!(self.prompt, Prompt::Checking | Prompt::Accepted)
     }
 
     /// Verification never blocks input, painting or output hotplug.
