@@ -18,6 +18,9 @@ const UNLOCK_DURATION: Duration = Duration::from_millis(320);
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub idle_seconds: u32,
+    /// Turn the display off after this long without input on the lock screen
+    /// (Ratspace on a TTY only). 0 keeps it on.
+    pub display_off_seconds: u32,
     pub position: Position,
     #[serde(deserialize_with = "selection")]
     pub animation: Vec<Animation>,
@@ -63,6 +66,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             idle_seconds: 300,
+            display_off_seconds: 0,
             position: Position::default(),
             animation: vec![Animation::Random],
             shader: vec![Shader::Random],
@@ -161,6 +165,11 @@ impl Lock {
         }
         self.changed = Instant::now();
         self.prompt = Prompt::Password(self.password.len());
+    }
+
+    /// Whether a password is being checked or was just accepted.
+    pub fn busy(&self) -> bool {
+        matches!(self.prompt, Prompt::Checking | Prompt::Accepted)
     }
 
     /// Verification never blocks input, painting or output hotplug.

@@ -8,7 +8,7 @@ use smithay::input::keyboard::xkb::compose;
 use smithay::{
     backend::{
         allocator::Fourcc,
-        input::{InputBackend, InputEvent, Keycode},
+        input::{InputBackend, InputEvent, KeyState, KeyboardKeyEvent, Keycode},
         renderer::element::memory::MemoryRenderBuffer,
     },
     input::keyboard::Keysym,
@@ -31,6 +31,11 @@ struct Screen {
     pixels: MemoryRenderBuffer,
     size: (i32, i32),
     next: Instant,
+    /// Last input, to turn the display off after a while.
+    active: Instant,
+    display_off: bool,
+    /// The key that turned the display on isn't part of the password.
+    skip_key: bool,
 }
 
 impl Screen {
@@ -47,7 +52,31 @@ impl Screen {
             pixels,
             size,
             next: Instant::now(),
+            active: Instant::now(),
+            display_off: false,
+            skip_key: false,
         }
+    }
+
+    /// Returns whether the display is off. `seconds` is 0 to keep it on.
+    fn rest(&mut self, seconds: u32, now: Instant) -> bool {
+        let idle = now.saturating_duration_since(self.active);
+        if seconds != 0 && !self.lock.busy() && idle >= Duration::from_secs(seconds.into()) {
+            self.lock.clear();
+            self.display_off = true;
+        }
+        self.display_off
+    }
+
+    /// Returns whether the display was off.
+    fn wake(&mut self, pressed: bool) -> bool {
+        self.active = Instant::now();
+        let off = std::mem::take(&mut self.display_off);
+        self.skip_key |= off && pressed;
+        if off {
+            self.next = self.active;
+        }
+        off
     }
 
     fn draw(&mut self, size: (i32, i32)) {
@@ -188,6 +217,9 @@ impl State {
         let Some(screen) = &mut self.locker.screen else {
             return;
         };
+        if std::mem::take(&mut screen.skip_key) {
+            return;
+        }
         let mut key = sym;
         if let Some(state) = &mut screen.compose {
             if matches!(
@@ -233,7 +265,23 @@ impl State {
                 self.locker.last = at;
             }
         }
+        self.wake_display(
+            matches!(event, InputEvent::Keyboard { event } if event.state() == KeyState::Pressed),
+        );
         self.locked() && !matches!(event, InputEvent::Keyboard { .. })
+    }
+
+    pub(crate) fn wake_display(&mut self, pressed: bool) {
+        if let Some(screen) = &mut self.locker.screen
+            && screen.wake(pressed)
+        {
+            self.request_redraw();
+        }
+    }
+
+    #[cfg(feature = "tty")]
+    pub(crate) fn display_off(&self) -> bool {
+        self.locker.screen.as_ref().is_some_and(|s| s.display_off)
     }
 
     /// Suspend only after the display has accepted an opaque lock frame.
@@ -259,6 +307,18 @@ impl State {
     /// exist on the session host or while the display is unlocked.
     pub(in crate::compositor) fn tick_lock(&mut self) -> Option<Duration> {
         let screen = self.locker.screen.as_mut()?;
+        // Only a TTY can turn its display off.
+        let seconds = match self.tty_pointer {
+            Some(_) => self.locker.config.display_off_seconds,
+            None => 0,
+        };
+        let was_off = screen.display_off;
+        if screen.rest(seconds, Instant::now()) {
+            if !was_off {
+                self.request_redraw();
+            }
+            return None;
+        }
         if screen.next <= Instant::now() {
             if screen.lock.poll() {
                 self.locker.last = now();
@@ -324,6 +384,26 @@ mod tests {
         assert_eq!(locker.deadline(), Some(Duration::from_secs(340)));
         locker.config.idle_seconds = 0;
         assert_eq!(locker.deadline(), None);
+    }
+
+    #[test]
+    fn display_turns_off_when_idle_and_the_waking_key_is_not_typed() {
+        let mut screen = Screen::new(&Config::default(), (800, 600));
+        let after = |s| Instant::now() + Duration::from_secs(s);
+        assert!(!screen.rest(0, after(9999)), "disabled");
+        assert!(!screen.rest(60, after(50)));
+        assert!(screen.rest(60, after(61)));
+        assert!(screen.rest(60, after(0)), "stays off until input");
+        assert!(screen.wake(true));
+        assert!(screen.skip_key);
+        assert!(!screen.rest(60, after(50)));
+        // Typing while it is on, or moving the mouse while it is off.
+        screen.skip_key = false;
+        assert!(!screen.wake(true));
+        assert!(!screen.skip_key);
+        assert!(screen.rest(60, after(61)));
+        assert!(screen.wake(false));
+        assert!(!screen.skip_key);
     }
 
     #[test]

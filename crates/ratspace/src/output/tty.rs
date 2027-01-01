@@ -76,6 +76,9 @@ struct TtyBackend {
     frame_pending: bool,
     /// Whether this process currently owns the active VT session.
     session_active: bool,
+    /// Whether the CRTC is off. The next frame sets the mode again.
+    #[cfg(feature = "lock")]
+    display_off: bool,
     /// Whether changes arrived while a frame was pending.
     needs_redraw: bool,
     /// Whether an idle render callback has already been queued.
@@ -163,6 +166,8 @@ impl TtyOutput {
             crtc,
             frame_pending: false,
             session_active: session.is_active(),
+            #[cfg(feature = "lock")]
+            display_off: false,
             needs_redraw: false,
             redraw_scheduled: false,
             callback_timer: None,
@@ -414,7 +419,13 @@ impl TtyOutput {
                     }
                     backend.drm_output.reset_buffers();
                     backend.session_active = true;
+                    #[cfg(feature = "lock")]
+                    {
+                        backend.display_off = false;
+                    }
                     drop(backend);
+                    #[cfg(feature = "lock")]
+                    state.wake_display(false);
                     state.host_focus(true);
                     state.activate_tty_portals();
                     Self::request_redraw(&redraw_handle, &redraw_backend);
@@ -512,6 +523,17 @@ impl TtyBackend {
         }
     }
 
+    #[cfg(feature = "lock")]
+    fn turn_off(&mut self) {
+        if std::mem::replace(&mut self.display_off, true) {
+            return;
+        }
+        match self.drm_output.with_compositor(|output| output.clear()) {
+            Ok(()) => self.drm_output.reset_buffers(),
+            Err(error) => eprintln!("spacelock: turn the display off: {error}"),
+        }
+    }
+
     /// Renders and queues a frame when the output is ready. Returns whether it was empty.
     fn render(&mut self, state: &mut State) -> Result<bool> {
         self.redraw_scheduled = false;
@@ -524,6 +546,14 @@ impl TtyBackend {
             return Ok(false);
         }
         self.needs_redraw = false;
+        #[cfg(feature = "lock")]
+        {
+            if state.display_off() {
+                self.turn_off();
+                return Ok(false);
+            }
+            self.display_off = false;
+        }
         state.capture_gpu(&mut self.renderer);
         state.prepare_frame()?;
 

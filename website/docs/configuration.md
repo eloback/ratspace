@@ -234,12 +234,15 @@ Preview effects in `ratspace config` under **Desktop → Screen lock** or edit `
 ```toml
 [spacelock]
 idle_seconds = 300   # 0 disables automatic locking
+display_off_seconds = 60 # 0 (the default) keeps it on
 animation = "random" # background, e.g. "saturn" or ["galaxy", "eclipse"]
 shader = "random"    # lettering, e.g. "moonlight", "stardust" or "solar"
 position = "center"  # center, top, bottom or a corner such as bottom-left
 ```
 
 With `"random"`, the ASCII logo animates between scenes every 15 seconds. Use a list to rotate through favorites or a single name to keep an effect fixed.
+
+On a TTY, `display_off_seconds` turns the display off after that long without input on the lock screen. Any key, click or movement turns it on again. That first key isn't typed into the password.
 
 > Spacelock locks the local display only. In windowed mode it covers just the Ratspace window. Other connected devices keep their access.
 
