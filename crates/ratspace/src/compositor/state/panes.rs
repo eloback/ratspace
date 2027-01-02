@@ -638,8 +638,11 @@ impl State {
                 launch.name,
             );
         } else if let Split::Popup(spec, _) = split {
-            self.command_popups.push((spec.argv.clone(), id));
-            self.api.record(id, "Terminal opened", &spec.argv[0]);
+            self.api.record(
+                id,
+                "Terminal opened",
+                spec.label.as_ref().unwrap_or(&spec.argv[0]),
+            );
         } else {
             self.api.record(id, "Terminal opened", "Split pane");
         }
@@ -945,7 +948,10 @@ impl State {
             resume: false,
             confirm: false,
         };
-        self.split_active_pane(Split::Popup(&spec, popup), Some(SplitAxis::LeftRight))
+        let id = mux.next_pane_id();
+        self.split_active_pane(Split::Popup(&spec, popup), Some(SplitAxis::LeftRight))?;
+        self.command_popups.push((spec.argv, id));
+        Ok(())
     }
 
     pub(super) fn toggle_floating_pane(&mut self) -> Result<()> {

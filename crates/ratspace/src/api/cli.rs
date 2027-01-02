@@ -156,6 +156,15 @@ pub(crate) enum Command {
         label: Option<String>,
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// Float it over the current tab, or the one in --tab, instead of opening a new tab.
+        #[arg(long)]
+        popup: bool,
+        /// Width of the popup in percent (defaults to 80).
+        #[arg(long, requires = "popup", value_parser = clap::value_parser!(u8).range(10..=100))]
+        width: Option<u8>,
+        /// Height of the popup in percent (defaults to 80).
+        #[arg(long, requires = "popup", value_parser = clap::value_parser!(u8).range(10..=100))]
+        height: Option<u8>,
         /// Command and arguments to run after --.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
@@ -552,6 +561,9 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             label,
             cwd,
             resume,
+            popup,
+            width,
+            height,
         } => {
             let cwd = cwd
                 .unwrap_or(std::env::current_dir()?)
@@ -560,6 +572,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             params = json!({"argv":argv,"label":label,"cwd":cwd,"resume":resume});
             if let Some(tab) = tab {
                 params["tab"] = json!(tab);
+            }
+            if popup {
+                params["popup"] = json!(true);
+                params["width"] = json!(width);
+                params["height"] = json!(height);
             }
             ("pane.run".into(), None)
         }
