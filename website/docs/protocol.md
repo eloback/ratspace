@@ -131,7 +131,7 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `pane.spawn` | Optional `tab`, absolute `cwd` and `focus` | New shell pane ID |
-| `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume`, `tab` and `focus` | New pane ID and label |
+| `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume`, `tab`, `focus`, `popup`, `width` and `height` | New pane ID and label |
 | `pane.dismiss` | Pane `id` | Clear the stored command when declining a restart |
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
 | `app.stage` | App `id`, owning `pane` and either `text` or absolute `path`, optional `auto_paste` | Offer a private paste on the next Ctrl+V. A newer transfer replaces the pending one. |
@@ -155,6 +155,9 @@ among running commands, at most 96 bytes and can't start with `pane-`.
 Ratspace keeps up to 64 KiB of text for each of the last 32 completed commands in memory.
 Set `resume` to `true` to save the arguments in plain text and
 prompt before restarting the command. The default is `false`.
+Set `popup` to `true` to float the pane over `tab` or, without one, the current tab.
+Its `width` and `height` are percentages from 10 to 100 and default to 80.
+In an empty session, the command opens as a regular pane.
 
 A successful send means the input is queued. Components accept keys only.
 Use `paste: true` with `text` alone for a draft. Terminals with bracketed paste

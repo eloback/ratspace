@@ -9,6 +9,8 @@ mod idle;
 mod notifications;
 #[path = "viewer/pointer.rs"]
 mod pointer;
+#[path = "viewer/popup.rs"]
+mod popup;
 #[path = "viewer/remote.rs"]
 mod remote;
 #[path = "viewer/screenshot.rs"]

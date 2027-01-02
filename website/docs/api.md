@@ -46,6 +46,12 @@ ratspace capture -b greet
 - `wait` returns the exit code. A timeout leaves the command running.
 - `capture` reads visible text. Both `send` and `capture` target the shell even when an app covers it.
 
+Add `--popup` to float the command over the current tab, for example to pick something and return. `--width` and `--height` set its size in percent and default to 80.
+
+```sh
+ratspace run --popup --width 50 --height 40 -- htop
+```
+
 Use [`--resume`](sessions.md#resume-a-command) to offer a restart after reboot.
 
 ## Group windows by tab

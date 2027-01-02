@@ -121,6 +121,20 @@ impl PopupSize {
         height: 80,
     };
 
+    pub(super) fn new(width: Option<u8>, height: Option<u8>) -> Result<Self> {
+        let percent = |value: Option<u8>, default: u8, name: &str| {
+            let value = value.unwrap_or(default);
+            if !(10..=100).contains(&value) {
+                bail!("popup {name} must be between 10 and 100 (percent)");
+            }
+            Ok(value)
+        };
+        Ok(Self {
+            width: percent(width, Self::DEFAULT.width, "width")?,
+            height: percent(height, Self::DEFAULT.height, "height")?,
+        })
+    }
+
     pub(super) fn cells(self, (cols, rows): (u16, u16), picker: bool) -> (u16, u16) {
         let percent =
             |cells: u16, percent: u8| (u32::from(cells) * u32::from(percent) / 100).max(1) as u16;
@@ -301,17 +315,7 @@ fn popup_size(binding: &MultiplexerBinding) -> Result<Option<PopupSize>> {
         }
         return Ok(None);
     }
-    let percent = |value: Option<u8>, name: &str| {
-        let value = value.unwrap_or(80);
-        if !(10..=100).contains(&value) {
-            bail!("popup {name} must be between 10 and 100 (percent)");
-        }
-        Ok(value)
-    };
-    Ok(Some(PopupSize {
-        width: percent(binding.width, "width")?,
-        height: percent(binding.height, "height")?,
-    }))
+    PopupSize::new(binding.width, binding.height).map(Some)
 }
 
 /// Keyboard modes that temporarily take over pane input.

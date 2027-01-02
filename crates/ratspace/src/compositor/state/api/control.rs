@@ -1,8 +1,11 @@
 //! Explicit, owner-local control of individual terminals. Screen text never enters events.
 use super::{PaneId, Request, RpcError, State, WorkspaceApi};
 use crate::{
-    compositor::input,
-    multiplexer::Pane,
+    compositor::{
+        input::{self, PopupSize},
+        state::panes::Split,
+    },
+    multiplexer::{Pane, SplitAxis},
     terminal::{self, pty::CommandSpec},
 };
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
@@ -13,6 +16,28 @@ pub(super) struct Completed {
     label: Option<String>,
     code: u32,
     text: String,
+}
+
+fn popup_requested(req: &Request) -> Result<Option<PopupSize>, RpcError> {
+    let percent = |name: &str| match &req.params[name] {
+        Value::Null => Ok(None),
+        value => value
+            .as_u64()
+            .and_then(|n| u8::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| RpcError::invalid(&format!("{name} must be a percentage"))),
+    };
+    let (width, height) = (percent("width")?, percent("height")?);
+    match &req.params["popup"] {
+        Value::Bool(true) => PopupSize::new(width, height)
+            .map(Some)
+            .map_err(|error| RpcError::invalid(&error.to_string())),
+        Value::Null | Value::Bool(false) if width.or(height).is_some() => {
+            Err(RpcError::invalid("width and height require a popup"))
+        }
+        Value::Null | Value::Bool(false) => Ok(None),
+        _ => Err(RpcError::invalid("popup must be a boolean")),
+    }
 }
 
 fn capture(pane: &Pane, tail: Option<usize>) -> String {
@@ -137,7 +162,7 @@ impl State {
         }
         self.exit_fullscreen()?;
         if !command && tab.is_none() && !self.idle() {
-            self.split_active_pane(crate::compositor::state::panes::Split::Shell(spec), None)?;
+            self.split_active_pane(Split::Shell(spec), None)?;
         } else {
             self.spawn_tab(tab, spec)?;
         }
@@ -151,6 +176,41 @@ impl State {
             self.api_focus_target(id, None)?;
         }
         Ok(id)
+    }
+
+    /// Float a command over a tab, the current one by default.
+    fn launch_popup(
+        &mut self,
+        tab: Option<usize>,
+        spec: &CommandSpec,
+        size: PopupSize,
+    ) -> Result<Value, RpcError> {
+        // There is nothing to float over in an empty session.
+        if self.idle() {
+            return self.launch_pane(tab, Some(spec), true);
+        }
+        self.exit_fullscreen()?;
+        if let Some(number) = tab {
+            self.select_numbered_tab(number)?;
+        }
+        let id = self
+            .multiplexer
+            .as_ref()
+            .ok_or_else(|| RpcError::not_found("workspace"))?
+            .next_pane_id();
+        self.split_active_pane(Split::Popup(spec, size), Some(SplitAxis::LeftRight))?;
+        let pane = self
+            .multiplexer
+            .as_mut()
+            .and_then(|mux| mux.pane_mut(id))
+            .ok_or_else(|| RpcError::invalid("not enough space"))?;
+        pane.explicit_tab = tab.is_some();
+        if self.space.visible {
+            self.sync_space_layout();
+            self.update_space_placements(true)?;
+            self.api_focus_target(id, None)?;
+        }
+        Ok(json!({"id":id.external(),"label":spec.label}))
     }
 
     pub(super) fn control(&mut self, req: &Request) -> Result<Value, RpcError> {
@@ -264,7 +324,11 @@ impl State {
             {
                 return Err(RpcError::invalid("invalid or already running pane label"));
             }
-            return self.launch_pane(tab, Some(&spec), focus);
+            return match popup_requested(req)? {
+                Some(_) if !focus => Err(RpcError::invalid("a popup always takes focus")),
+                Some(size) => self.launch_popup(tab, &spec, size),
+                None => self.launch_pane(tab, Some(&spec), focus),
+            };
         }
         let id = PaneId::from_external(req.numeric_id("pane")?)
             .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
