@@ -5,7 +5,7 @@ commit each, so each can be dropped when upstream has it.
 
 - **Branch:** `fork`
 - **Based on:** upstream `main` at `4755881` (v0.6.0)
-- **Patches:** 22 kept, 7 dropped
+- **Patches:** 23 kept, 7 dropped
 - **Upstream status checked:** 2027-01-01
 
 ## Patches
@@ -37,12 +37,15 @@ added and removed: the bigger the patch, the likelier a conflict when updating.
 | **Held modifiers**<br>`fix(session)` | A held leader keeps working after switching sessions | To propose | +47 −21 |
 | **Agents in Nix wrappers**<br>`fix(costs)` | Costs and session resume find Claude Code and Codex | To propose | +2 −2 |
 | **Open panes without focus**<br>`feat(api)` | `--no-focus` on `run`, `spawn` and `component run` (`focus: false` in the API) leaves the focused pane, tab, fullscreen window and Space camera alone. On `feat/open-without-focus` | To propose | +394 −18 |
+| **Popups from scripts**<br>`feat(api)` | `ratspace run --popup --width 50 --height 40` opens a command in a floating pane, as `ExecPopup` shortcuts do. On `feat/run-popup` | To propose | +177 −19 |
 | **Workflow warnings**<br>`feat(snapshots)` | `snapshot import` points out misspelled settings and missing directories, which restoring skips. On `feat/snapshot-warnings` | To propose | +233 −6 |
 
 For whoever maintains them:
 
 - **Without focus:** `state/background.rs` adds the pane without focusing it, rather
   than going back afterwards, so nothing flickers and menus stay open.
+- **Popups:** conflicts with the patch above in `cli.rs`, `control.rs` and
+  `protocol.md`. Keep both, and refuse `--popup` with `--no-focus`, as components do.
 - **Warnings:** `multiplexer/snapshot/warnings.rs` lists the settings of each
   component. Update it when a component's `restore_config` changes, or import
   warns about a setting that works.
